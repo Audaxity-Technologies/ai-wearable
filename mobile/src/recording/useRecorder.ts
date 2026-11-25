@@ -26,7 +26,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { AudaxityApi } from '../api/client';
+import { ApiError, AudaxityApi } from '../api/client';
 import { useSettings } from '../store/settings';
 import * as outbox from './outbox';
 import { capturePlace, hasPlacePermission } from './place';
@@ -35,6 +35,24 @@ import {
   SegmentActivity,
   describeSkip,
 } from './vad';
+
+/**
+ * Whether the server has refused this segment for good.
+ *
+ * A 4xx means the request itself is wrong, and sending the identical bytes
+ * again cannot change the answer. Two exceptions are genuinely retryable
+ * and must not be discarded: 408 (timeout) and 429 (rate limited), which
+ * say "later", not "never".
+ *
+ * Anything else - a network error, a 5xx - is treated as transient, which
+ * is the safe direction: a segment wrongly kept is retried, while a segment
+ * wrongly rejected stops being sent.
+ */
+function permanentlyRejected(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  if (error.status === 408 || error.status === 429) return false;
+  return error.status >= 400 && error.status < 500;
+}
 
 /** Named so this hold can never be released by unrelated code. */
 const KEEP_AWAKE_TAG = 'audaxity-recording';
@@ -52,6 +70,8 @@ export interface RecorderStatus {
   secondsSkipped: number;
   segmentsCaptured: number;
   pendingUploads: number;
+  /** Segments the server refused for good. Shown, never swallowed. */
+  rejectedUploads: number;
   error: string | null;
   /** False when the foreground service is unavailable (Expo Go). */
   backgroundCapture: boolean;
@@ -99,6 +119,7 @@ export function useRecorder(api: AudaxityApi | null) {
     state: 'idle',
     sessionId: null,
     elapsedSeconds: 0,
+    rejectedUploads: 0,
     segmentsSkipped: 0,
     secondsSkipped: 0,
     segmentsCaptured: 0,
@@ -130,8 +151,15 @@ export function useRecorder(api: AudaxityApi | null) {
   const capturePlaceRef = useRef(false);
 
   const refreshPending = useCallback(async () => {
-    const count = await outbox.pendingCount();
-    setStatus((s) => (s.pendingUploads === count ? s : { ...s, pendingUploads: count }));
+    const [count, rejected] = await Promise.all([
+      outbox.pendingCount(),
+      outbox.rejectedCount(),
+    ]);
+    setStatus((s) =>
+      s.pendingUploads === count && s.rejectedUploads === rejected
+        ? s
+        : { ...s, pendingUploads: count, rejectedUploads: rejected },
+    );
   }, []);
 
   /**
@@ -187,13 +215,25 @@ export function useRecorder(api: AudaxityApi | null) {
         // this a day of wear leaves ~0.5GB in the app cache.
         await outbox.deleteRecording(segment.uri);
       } catch (error) {
-        // Stay queued and try again later. Recording is never blocked by a
-        // failed upload.
+        const message =
+          error instanceof Error ? error.message : String(error);
         logError(`upload failed for segment ${segment.id}`, error);
-        await outbox.markFailed(
-          segment.id,
-          error instanceof Error ? error.message : String(error),
-        );
+
+        if (permanentlyRejected(error)) {
+          // The server refused this segment on its merits and always will.
+          // Retrying blocks every segment behind it - which is exactly what
+          // happened: one 317-second segment, produced while the JS timer
+          // was stalled, held up six good ones behind a 422 that could
+          // never succeed. Set it aside and keep draining.
+          await outbox.markRejected(segment.id, message);
+          continue;
+        }
+
+        // Transient: a dropped connection, a restart, a rate limit. Stop
+        // here rather than hammering the rest of the queue against a
+        // server that is not answering. Recording is never blocked by a
+        // failed upload.
+        await outbox.markFailed(segment.id, message);
         break;
       }
     }
@@ -386,15 +426,28 @@ export function useRecorder(api: AudaxityApi | null) {
         log('start: partial wake lock held (cpu stays awake, screen may sleep)');
       }
 
-      // Falling back to holding the SCREEN awake, which works but lights the
-      // display all day. Used when there is no foreground service (Expo Go)
-      // or when the partial lock could not be taken - never silently, since
-      // the home screen tells the user which of the two they are getting.
-      if (!background || !cpuAwake) {
-        await activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch((error: unknown) =>
-          logError('keep-awake unavailable; locking will stop recording', error),
-        );
-      }
+      // The screen is held awake ALWAYS, not as a fallback.
+      //
+      // This is a measured retreat, not caution. The partial wake lock above
+      // is held correctly - `dumpsys power` confirms it during and after -
+      // and on this phone it still is not enough: with the screen off the
+      // JavaScript timer stops anyway, by some route in ColorOS that logs
+      // nothing. Two locked runs gave 2 rotations in 150 seconds and then
+      // just 1 in 330, with the lock held, the process alive and no freeze
+      // recorded. Ticking resumed the instant the screen came back.
+      //
+      // Inconsistent is worse than broken. A gate that always fails gets
+      // designed around; this one would give a good morning and lose the
+      // afternoon of a day that cannot be recorded again. So until segment
+      // rotation moves into the native service and stops depending on the
+      // JS thread at all, a recording that matters keeps the display lit.
+      //
+      // The CPU lock is still taken. It costs nothing on top of a screen
+      // that is already on, and it is what will remain once this retreat
+      // can be reversed.
+      await activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch((error: unknown) =>
+        logError('keep-awake unavailable; locking will stop recording', error),
+      );
       cpuAwakeRef.current = cpuAwake;
       log(`start: recorder running (background capture: ${background})`);
 
@@ -408,6 +461,7 @@ export function useRecorder(api: AudaxityApi | null) {
         backgroundCapture: background,
         cpuWakeLock: cpuAwake,
         pendingUploads: 0,
+        rejectedUploads: 0,
         error: null,
       });
 

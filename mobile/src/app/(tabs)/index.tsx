@@ -163,21 +163,20 @@ export default function RecordScreen() {
               {Math.round(status.secondsSkipped)}s not uploaded
             </Text>
           ) : null}
-          {/* Which of the two survival modes is actually in force. These
-              behave very differently in a pocket, and guessing wrong is how
-              a day of recording turns out to be one unusable file. */}
-          {recording && status.backgroundCapture && status.cpuWakeLock ? (
-            <Text style={[type.tiny, { color: colors.success, textAlign: 'center' }]}>
-              Pocket ready — the screen can sleep and recording continues.
+          {/* Says the one thing that decides whether a day survives: the
+              screen must stay on. Measured, not assumed - with the screen
+              off this phone stops the segment timer even while a partial
+              wake lock is held, inconsistently, which is how an afternoon
+              goes missing. Promising a pocket would be the expensive lie. */}
+          {recording ? (
+            <Text style={[type.tiny, { color: colors.warning, textAlign: 'center' }]}>
+              Leave the screen on — it is held awake for you. Locking the
+              phone can silently stop new segments. Keep it charging.
             </Text>
           ) : null}
-          {recording && !(status.backgroundCapture && status.cpuWakeLock) ? (
+          {recording && !status.backgroundCapture ? (
             <Text style={[type.tiny, { color: colors.warning, textAlign: 'center' }]}>
-              Screen is being held awake so recording survives your pocket —
-              this drains the battery fast, so keep a charger nearby.
-              {!status.backgroundCapture
-                ? ' Background capture needs the full app build.'
-                : ' The CPU wake lock was refused.'}
+              Background capture needs the full app build.
             </Text>
           ) : null}
         </View>
@@ -205,6 +204,28 @@ export default function RecordScreen() {
             {busy ? '…' : recording ? 'STOP' : 'START'}
           </Text>
         </Pressable>
+
+        {/* Audio the server refused for good. It is NOT in the pending
+            count, because it is never going to be sent, and quietly
+            folding it into "waiting to upload" would be telling the user
+            their recording is on its way when it is not. The local file is
+            kept, so it is recoverable by hand. */}
+        {status.rejectedUploads > 0 ? (
+          <Card style={{ borderColor: colors.danger }}>
+            <Row>
+              <Badge label="not uploaded" color={colors.danger} />
+            </Row>
+            <Text style={[type.body, { marginTop: space.sm }]}>
+              {status.rejectedUploads} segment
+              {status.rejectedUploads === 1 ? ' was' : 's were'} refused by
+              the server and will not be retried.
+            </Text>
+            <Text style={[type.dim, { marginTop: space.xs }]}>
+              Usually a segment that grew too long because the phone slept.
+              The audio is still on this device.
+            </Text>
+          </Card>
+        ) : null}
 
         {status.pendingUploads > 0 ? (
           <Card>

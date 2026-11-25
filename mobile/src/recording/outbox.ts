@@ -15,7 +15,17 @@ import * as SQLite from 'expo-sqlite';
 
 import type { CapturedPlace } from './place';
 
-export type OutboxStatus = 'pending' | 'uploaded' | 'failed';
+/**
+ * `rejected` is terminal and deliberate. A segment the server refuses on
+ * its merits - too long, malformed - will be refused identically forever,
+ * and retrying it blocks every segment queued behind it. One 317-second
+ * segment produced while the JS timer was stalled did exactly that: six
+ * later segments sat behind a 422 that could never succeed.
+ *
+ * It is NOT the same as `failed`, which means "try again" - a dropped
+ * connection, a server restart, a rate limit.
+ */
+export type OutboxStatus = 'pending' | 'uploaded' | 'failed' | 'rejected';
 
 export interface OutboxSegment {
   id: string;
@@ -172,6 +182,33 @@ export async function markUploaded(id: string): Promise<void> {
     `UPDATE segments SET status = 'uploaded', last_error = NULL WHERE id = ?`,
     id,
   );
+}
+
+/**
+ * Terminal: the server will never accept this segment.
+ *
+ * The local audio file is deliberately NOT deleted. The recording still
+ * exists and may be recoverable by hand; throwing it away to tidy a queue
+ * would be destroying the one copy of something the user cannot re-record.
+ */
+export async function markRejected(id: string, error: string): Promise<void> {
+  const database = await db();
+  await database.runAsync(
+    `UPDATE segments
+        SET status = 'rejected', attempts = attempts + 1, last_error = ?
+      WHERE id = ?`,
+    error.slice(0, 500),
+    id,
+  );
+}
+
+/** How many segments the server has permanently refused. */
+export async function rejectedCount(): Promise<number> {
+  const database = await db();
+  const row = await database.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM segments WHERE status = 'rejected'`,
+  );
+  return row?.count ?? 0;
 }
 
 export async function markFailed(id: string, error: string): Promise<void> {
