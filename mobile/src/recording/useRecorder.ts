@@ -17,6 +17,7 @@ import {
   useAudioRecorder,
 } from 'expo-audio';
 import * as Crypto from 'expo-crypto';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
@@ -24,6 +25,14 @@ import { AudaxityApi } from '../api/client';
 import { useSettings } from '../store/settings';
 import * as outbox from './outbox';
 import { capturePlace, hasPlacePermission } from './place';
+import {
+  IDLE_CLOSE_SECONDS,
+  SegmentActivity,
+  describeSkip,
+} from './vad';
+
+/** Named so this hold can never be released by unrelated code. */
+const KEEP_AWAKE_TAG = 'audaxity-recording';
 
 export type RecorderState = 'idle' | 'starting' | 'recording' | 'stopping';
 
@@ -31,6 +40,11 @@ export interface RecorderStatus {
   state: RecorderState;
   sessionId: string | null;
   elapsedSeconds: number;
+  /** Segments the energy gate discarded as too quiet to be worth a
+   * request. Surfaced so the saving is visible and so a gate that is
+   * wrongly discarding everything is noticeable rather than silent. */
+  segmentsSkipped: number;
+  secondsSkipped: number;
   segmentsCaptured: number;
   pendingUploads: number;
   error: string | null;
@@ -59,12 +73,26 @@ export function useRecorder(api: AudaxityApi | null) {
   const segmentSeconds = useSettings((s) => s.segmentSeconds);
   const capturePlaceEnabled = useSettings((s) => s.capturePlace);
 
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+    // Metering is what the energy gate reads. Without it every segment
+  // classifies as `unknown` and nothing is ever skipped - which is the
+  // safe direction, but costs the saving.
+  const recorder = useAudioRecorder({
+    ...RecordingPresets.HIGH_QUALITY,
+    isMeteringEnabled: true,
+  });
+  const activityRef = useRef(new SegmentActivity());
+  // `stop` is declared after `start`, so it cannot go in `start`'s
+  // dependency array without a ReferenceError at render. A ref gives the
+  // tick the latest `stop` without the cycle - and the tick genuinely
+  // wants the latest one, not the one captured when recording began.
+  const stopRef = useRef<(() => Promise<string | null>) | null>(null);
 
   const [status, setStatus] = useState<RecorderStatus>({
     state: 'idle',
     sessionId: null,
     elapsedSeconds: 0,
+    segmentsSkipped: 0,
+    secondsSkipped: 0,
     segmentsCaptured: 0,
     pendingUploads: 0,
     error: null,
@@ -141,6 +169,9 @@ export function useRecorder(api: AudaxityApi | null) {
           },
         });
         await outbox.markUploaded(segment.id);
+        // The backend holds it now, so the local copy has no job. Without
+        // this a day of wear leaves ~0.5GB in the app cache.
+        await outbox.deleteRecording(segment.uri);
       } catch (error) {
         // Stay queued and try again later. Recording is never blocked by a
         // failed upload.
@@ -180,7 +211,22 @@ export function useRecorder(api: AudaxityApi | null) {
           );
         }
 
-        if (uri && sessionId) {
+        const activity = activityRef.current;
+        const skip = uri && sessionId && !activity.worthUploading;
+        if (skip) {
+          // Discarded whole, never split at a pause: Groq bills a minimum of
+          // ten seconds per request, so chopping speech into short clips
+          // would raise the bill while uploading less audio.
+          log(`rotate: ${describeSkip(activity)}`);
+          setStatus((s) => ({
+            ...s,
+            segmentsSkipped: s.segmentsSkipped + 1,
+            secondsSkipped: s.secondsSkipped + activity.totalSeconds,
+          }));
+          await outbox.deleteRecording(uri);
+        }
+
+        if (uri && sessionId && !skip) {
           // One fix per segment, taken as the chunk closes, and never
           // carried over to the next one: place is the only axis of the
           // memory index that cannot be re-derived from stored audio, so a
@@ -238,6 +284,9 @@ export function useRecorder(api: AudaxityApi | null) {
         logError('rotate failed', error);
         setStatus((s) => ({ ...s, error: message }));
       } finally {
+        // Reset after the rotation has read it. `quietRunSeconds`
+        // deliberately survives, so the idle close can span segments.
+        activityRef.current.reset();
         rotatingRef.current = false;
       }
     },
@@ -301,12 +350,26 @@ export function useRecorder(api: AudaxityApi | null) {
 
       recorder.record();
       backgroundRef.current = background;
+
+      // Without the foreground service, the OS suspends the recorder the
+      // moment the screen locks - so a day-long test in Expo Go would
+      // capture only the minutes the phone was unlocked and in your hand.
+      // Holding the screen awake is the only way to record continuously
+      // without a dev build. It costs battery, which is why it is tied to
+      // the fallback: a dev build with the service needs none of this.
+      if (!background) {
+        await activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch((error: unknown) =>
+          logError('keep-awake unavailable; locking will stop recording', error),
+        );
+      }
       log(`start: recorder running (background capture: ${background})`);
 
       setStatus({
         state: 'recording',
         sessionId: session.id,
         elapsedSeconds: 0,
+        segmentsSkipped: 0,
+        secondsSkipped: 0,
         segmentsCaptured: 0,
         backgroundCapture: background,
         pendingUploads: 0,
@@ -320,7 +383,33 @@ export function useRecorder(api: AudaxityApi | null) {
       tickRef.current = setInterval(() => {
         elapsedRef.current += 1;
         const elapsed = elapsedRef.current;
+
+        // One metering sample per second, feeding the energy gate. Read
+        // defensively: a platform that reports no level must leave the gate
+        // blind rather than crash the recorder, and a blind gate keeps
+        // everything.
+        let metering: number | undefined;
+        try {
+          metering = recorder.getStatus().metering;
+        } catch {
+          metering = undefined;
+        }
+        activityRef.current.observe(metering);
+
         setStatus((s) => ({ ...s, elapsedSeconds: elapsed }));
+
+        // Sustained quiet ends the conversation. This is what stops a day of
+        // wear becoming one session with a sixteen-hour transcript, which
+        // would exceed the model's context and the free tier's tokens per
+        // minute - the analysis would fail and the day would yield nothing.
+        if (activityRef.current.conversationOver) {
+          log(
+            `tick: ${IDLE_CLOSE_SECONDS}s quiet, closing the conversation`,
+          );
+          void stopRef.current?.();
+          return;
+        }
+
         if (elapsed > 0 && elapsed % segmentSeconds === 0) {
           log(`tick: ${elapsed}s reached, rotating segment`);
           void rotateSegment(false);
@@ -371,6 +460,14 @@ export function useRecorder(api: AudaxityApi | null) {
       }));
     }
 
+    // Always released, even if it was never taken: the screen must not stay
+    // awake because a recording ended on an error path.
+    try {
+      deactivateKeepAwake(KEEP_AWAKE_TAG);
+    } catch {
+      // Nothing was held, or the module is unavailable. Either is fine.
+    }
+
     // Releasing the session also tears down the foreground service, so the
     // recording notification disappears the moment recording stops.
     await setAudioModeAsync({
@@ -410,6 +507,11 @@ export function useRecorder(api: AudaxityApi | null) {
     },
     [],
   );
+
+  // Kept current for the idle-close path above.
+  useEffect(() => {
+    stopRef.current = stop;
+  }, [stop]);
 
   return { status, start, stop, flush };
 }

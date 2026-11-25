@@ -10,6 +10,7 @@
  * a duplicate upload returns `duplicate: true` and creates nothing.
  */
 
+import { File } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 
 import type { CapturedPlace } from './place';
@@ -203,4 +204,25 @@ export async function pruneUploaded(): Promise<void> {
       WHERE status = 'uploaded'
         AND started_at < datetime('now', '-1 day')`,
   );
+}
+
+
+/**
+ * Delete a recording from the device.
+ *
+ * Uploaded segments were never removed, so a day of wear left roughly half a
+ * gigabyte of AAC accumulating in the app's cache - which the user cannot
+ * see and would not think to clear. The backend holds the audio after a
+ * successful upload, so the local copy has no further job.
+ *
+ * Never throws: failing to delete is untidy, and failing a recording over it
+ * would be worse.
+ */
+export async function deleteRecording(uri: string): Promise<void> {
+  try {
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch {
+    // Already gone, or not ours to remove.
+  }
 }

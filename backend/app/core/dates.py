@@ -114,7 +114,14 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
     if match:
         return time(0, 0), _strip(text, match), False
 
-    match = re.search(r"\b(morning|afternoon|evening|tonight|night)\b", text)
+    match = re.search(
+        r"\b(morning|afternoon|evening|tonight|night"
+        # Hinglish, for the same reason as the day words below: real speech
+        # mixes them into one sentence, and a vague Hindi time of day should
+        # keep the date while refusing to pretend to a clock time.
+        r"|subah|shaam|raat|dopahar)\b",
+        text,
+    )
     if match:
         # A time of day was mentioned but not a clock time.
         return None, text, True
@@ -206,13 +213,38 @@ def resolve_due(raw: str | None, anchor: datetime) -> ResolvedDate:
             return done(value, DateResolution.CONFIDENT)
 
     # --- day offsets -------------------------------------------------------
-    if re.search(r"\bday after tomorrow\b", text):
+    #
+    # Hinglish is handled alongside English rather than in a separate pass,
+    # because real speech mixes them inside one sentence ("kal 6pm pe meeting
+    # hai"). Transcription already copes - Whisper auto-detects and handles
+    # Hindi - but a resolved date needs these words, and without them a
+    # Hinglish deadline silently became `resolution: none`.
+    #
+    # ## "kal" means both tomorrow and yesterday
+    #
+    # Hindi disambiguates it by verb tense, which a regex cannot see. This
+    # parser resolves DEADLINES, and a deadline is in the future, so "kal"
+    # resolves forward. That is right for "kal tak bhej dunga" (I will send
+    # it by tomorrow) and wrong for "kal bheja tha" (I sent it yesterday) -
+    # and the second is a past statement that should not have produced a due
+    # date at all, so the error is contained by the extractor rather than by
+    # this table. The same reasoning applies to "parso", which is both the
+    # day after tomorrow and the day before yesterday.
+    #
+    # The question-side parser in `core/when.py` faces backward and would
+    # need the opposite choice. It does not implement these yet, and that
+    # asymmetry is deliberate rather than forgotten.
+    if re.search(r"\b(day after tomorrow|parso|parson)\b", text):
         return done(today + timedelta(days=2), DateResolution.CONFIDENT)
-    if re.search(r"\btomorrow\b", text):
+    if re.search(r"\b(tomorrow|kal)\b", text):
         return done(today + timedelta(days=1), DateResolution.CONFIDENT)
     if re.search(r"\byesterday\b", text):
         return done(today - timedelta(days=1), DateResolution.CONFIDENT)
-    if re.search(r"\b(today|tonight|this evening|this afternoon|this morning)\b", text):
+    if re.search(
+        r"\b(today|tonight|this evening|this afternoon|this morning"
+        r"|aaj|abhi)\b",
+        text,
+    ):
         return done(today, DateResolution.CONFIDENT)
 
     # "in 3 days", "in two weeks", "3 days from now"

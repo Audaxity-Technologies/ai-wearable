@@ -150,10 +150,24 @@ export default function RecordScreen() {
                 } captured · ${segmentSeconds}s each`
               : 'Everyone present should know this is on.'}
           </Text>
+          {/* The saving, made visible. Speech-to-text is ~94% of the running
+              cost, so quiet audio never uploaded is the single biggest lever
+              in the product — and showing it also means a gate that is
+              wrongly discarding everything is noticeable rather than
+              silent. It says "skipped", never "silent": the gate measures
+              loudness, not speech. */}
+          {recording && status.segmentsSkipped > 0 ? (
+            <Text style={[type.tiny, { textAlign: 'center' }]}>
+              {status.segmentsSkipped} quiet segment
+              {status.segmentsSkipped === 1 ? '' : 's'} skipped ·{' '}
+              {Math.round(status.secondsSkipped)}s not uploaded
+            </Text>
+          ) : null}
           {recording && !status.backgroundCapture ? (
             <Text style={[type.tiny, { color: colors.warning, textAlign: 'center' }]}>
-              Keep this screen open — recording stops if the phone locks.
-              Background capture needs the full app build.
+              Screen held awake so recording survives your pocket — this
+              drains the battery fast. Keep a charger nearby. Proper
+              background capture needs the full app build.
             </Text>
           ) : null}
         </View>

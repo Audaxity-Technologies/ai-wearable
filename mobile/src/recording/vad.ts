@@ -1,0 +1,165 @@
+/**
+ * Deciding what is worth uploading.
+ *
+ * ## Why this is the highest-value code in the app
+ *
+ * Speech-to-text is about **94% of the running cost** — roughly $2.40 per
+ * user per month at two hours a day, against $0.15 for every LLM call in the
+ * product combined. Ambient wear is mostly not speech: walking, typing,
+ * sitting, listening. Uploading all of it means paying Groq to transcribe
+ * silence.
+ *
+ * It is also what makes a full-day test possible at all. Groq's free tier
+ * allows **28,800 audio-seconds a day — eight hours**. Sixteen waking hours
+ * of continuous capture is twice that. Dropping the silence brings a real
+ * day back under the cap.
+ *
+ * ## What this is NOT
+ *
+ * It is an **energy gate**, not speech detection. It reads the recorder's
+ * metering level and asks "is there sound loud enough to be a conversation
+ * nearby". A television passes. A loud fan may pass. A whisper across the
+ * room does not.
+ *
+ * That is named carefully because the honest claim matters downstream: the
+ * capture receipt distinguishes *missed* audio from *silent* audio, and if
+ * this module quietly reclassified "the gate said no" as "nothing was said",
+ * the coverage figure on that screen would start lying — and not lying is
+ * that screen's entire job. So a skipped segment is reported as **skipped**,
+ * never as silent.
+ *
+ * A real VAD model (Silero is about 1MB) would be more accurate and is the
+ * obvious upgrade. The gate is here first because it needs no download, no
+ * native module and no permission, and because most of the saving comes from
+ * the easy case: long stretches with nobody talking at all.
+ *
+ * ## The ten-second trap
+ *
+ * Groq bills a **minimum of ten seconds per request**. Naive gating chops
+ * speech into many short clips and *increases* the bill while uploading less
+ * audio. So `MIN_SPEECH_SECONDS` is 10: a segment is uploaded only when it
+ * holds at least that much sound, and otherwise discarded whole. Segments are
+ * never split at a pause.
+ */
+
+/**
+ * Metering is in dBFS: 0 is clipping, -160 is digital silence. A quiet room
+ * sits around -50 to -60, ordinary speech nearby around -30 to -20.
+ *
+ * -45 is deliberately permissive. The cost of letting a quiet segment through
+ * is a few cents; the cost of dropping a real commitment is the product's
+ * whole promise. When this is wrong it should be wrong towards keeping audio.
+ */
+export const SPEECH_DB = -45;
+
+/**
+ * Seconds of sound a segment needs before it is worth uploading. Equal to
+ * Groq's minimum billing unit, so a segment that costs a full request always
+ * contains at least a request's worth of audio.
+ */
+export const MIN_SPEECH_SECONDS = 10;
+
+/**
+ * Sustained quiet after which the conversation is treated as over.
+ *
+ * This also fixes a real defect: `session_idle_timeout_s` has existed in the
+ * backend config since phase 1 and is **used nowhere**, so a session only
+ * ever closed when the user tapped stop. A day of wear would have produced
+ * ONE session with a sixteen-hour transcript, which would exceed both the
+ * model's context and the free tier's tokens-per-minute — the analysis would
+ * simply fail, and a day of recording would yield nothing.
+ *
+ * Three minutes: long enough to survive a pause for thought or a lift, short
+ * enough that a day becomes conversation-sized sessions.
+ */
+export const IDLE_CLOSE_SECONDS = 180;
+
+export type Activity = 'speech' | 'quiet' | 'unknown';
+
+/**
+ * Classify one metering sample.
+ *
+ * `undefined` means the platform gave us no level — which must count as
+ * `unknown` and be treated as speech by the caller. Failing open is the only
+ * safe direction: a gate that drops audio when it cannot measure would lose
+ * recordings silently on any device whose metering is unavailable.
+ */
+export function classify(metering: number | undefined | null): Activity {
+  if (metering === undefined || metering === null || Number.isNaN(metering)) {
+    return 'unknown';
+  }
+  return metering >= SPEECH_DB ? 'speech' : 'quiet';
+}
+
+/**
+ * Accumulates one segment's worth of samples, one per second.
+ *
+ * Deliberately a small class with no timers of its own: the recorder already
+ * ticks once a second, and a second clock would drift against it.
+ */
+export class SegmentActivity {
+  /** Seconds that held sound, or that we could not measure. */
+  speechSeconds = 0;
+  /** Seconds of measured quiet. */
+  quietSeconds = 0;
+  /** Consecutive quiet seconds, reset by any sound. */
+  quietRunSeconds = 0;
+  /** True once metering has failed, so the caller can stop trusting the gate. */
+  meteringUnavailable = false;
+
+  observe(metering: number | undefined | null): Activity {
+    const activity = classify(metering);
+    if (activity === 'speech') {
+      this.speechSeconds += 1;
+      this.quietRunSeconds = 0;
+    } else if (activity === 'quiet') {
+      this.quietSeconds += 1;
+      this.quietRunSeconds += 1;
+    } else {
+      // Unmeasurable: count it as sound and remember that the gate is blind,
+      // so nothing is discarded on a device that cannot meter.
+      this.meteringUnavailable = true;
+      this.speechSeconds += 1;
+      this.quietRunSeconds = 0;
+    }
+    return activity;
+  }
+
+  get totalSeconds(): number {
+    return this.speechSeconds + this.quietSeconds;
+  }
+
+  /**
+   * Whether this segment is worth a request.
+   *
+   * Never discards when metering was unavailable, and never discards a
+   * segment we could not measure at all — both are the fail-open case.
+   */
+  get worthUploading(): boolean {
+    if (this.meteringUnavailable) return true;
+    if (this.totalSeconds === 0) return true;
+    return this.speechSeconds >= MIN_SPEECH_SECONDS;
+  }
+
+  /** Sustained quiet suggesting the conversation has ended. */
+  get conversationOver(): boolean {
+    return this.quietRunSeconds >= IDLE_CLOSE_SECONDS;
+  }
+
+  reset(): void {
+    this.speechSeconds = 0;
+    this.quietSeconds = 0;
+    // `quietRunSeconds` deliberately survives a segment boundary: silence
+    // does not restart because a 45-second segment happened to end, and the
+    // idle close must be able to span several segments.
+    this.meteringUnavailable = false;
+  }
+}
+
+/** For the UI and the logs. Says *skipped*, never *silent*. */
+export function describeSkip(activity: SegmentActivity): string {
+  return (
+    `skipped ${activity.totalSeconds}s with ` +
+    `${activity.speechSeconds}s of sound (needs ${MIN_SPEECH_SECONDS}s)`
+  );
+}

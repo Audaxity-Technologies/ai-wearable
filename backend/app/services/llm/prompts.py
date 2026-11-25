@@ -265,6 +265,31 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
     deadline moved" is still a decision worth keeping, with owner "unknown",
     even when nobody can say who "she" was.
 
+15. The transcript may be Hindi, Hinglish or code-switched mid-sentence.
+    Whisper transcribes it in whatever script it heard, so a single
+    conversation can mix Devanagari, romanised Hindi and English.
+
+    Two things must not be confused:
+
+    - `source_quote`, `due_raw` and `media_quotes` are COPIED. Copy the
+      characters exactly as they appear, in their original script. A quote
+      you translated is no longer findable in the transcript, and every
+      downstream citation matches by text.
+    - `title`, `summary`, `text` and `owner` are WRITTEN. Write them in
+      English, so one person's history reads consistently however each
+      conversation happened to be spoken. A name keeps its usual romanised
+      spelling ("Pulkit", not a transliteration you invent).
+
+    Hinglish deadline phrases go into `due_raw` verbatim and are resolved in
+    code, not here - "kal", "parso", "aaj", "subah", "shaam" are all
+    understood downstream. Rule 3 is unchanged: never calculate the date.
+
+    Commitment in Hindi is often marked by the verb ending rather than a word
+    like "will": "bhej dunga", "kar dunga", "dekh lunga" are commitments by
+    the speaker. "Kar dena" and "dekh lo" are addressed to someone else, so
+    they are assignments or requirements, not the speaker's own commitment.
+    Politeness is not hedging: "kar dijiyega" is still a real request.
+
 ## Output format
 
 {
