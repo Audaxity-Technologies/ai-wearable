@@ -131,6 +131,49 @@ the end of a day they cannot repeat.
 
 ---
 
+## After the ColorOS settings: better, still not reliable
+
+With **Allow background activity** set and the app **locked in Recents**,
+the process stops being killed. Across every later test the pid stayed at
+15809 and `freeze uid: 10194` appeared **zero** times. That part of the
+problem is genuinely solved by those two toggles.
+
+The JavaScript timer is still not dependable with the screen off, and the
+behaviour is *inconsistent*, which is worse than a clean failure:
+
+| Locked for | Rotations | Expected |
+|---|---|---|
+| 150 s | 2 (first after a 102 s gap, then on time) | 3 |
+| 330 s | **1** (at 23 s, then nothing for five minutes) | 7 |
+
+Throughout the second run the partial wake lock was still held - `dumpsys
+power` confirmed `PARTIAL_WAKE_LOCK 'Audaxity::Recording'` during and
+after - the process was never killed, and nothing logged a freeze. The
+moment the screen came back on, ticking resumed immediately and on time
+(603 s then 649 s elapsed, 46 s apart).
+
+So the wake lock is necessary and not sufficient on this device. Something
+in ColorOS suspends the JS thread with the screen off by a route that does
+not announce itself in logcat, and sometimes releases it again.
+
+Two consolations, both real:
+
+- **Uploads do work while locked.** In the 150-second run, segments reached
+  the backend at 03:41:44 and 03:42:29, inside the lock window. Nothing is
+  waiting for an unlock to be sent.
+- **The wall-clock timing fix contains the damage.** The segment that
+  spanned the 102-second gap came out at 1.66 MB and uploaded normally.
+  Counting ticks instead of reading the clock would have mis-sized it and
+  mis-timed every rotation after it.
+
+### What this means for a full day
+
+Segment rotation with the screen off cannot be relied on here yet. The
+mode that is *proven* to work for hours is the screen-awake one, at the
+cost of a lit display and the battery. That is a product decision, not a
+bug to grind on: a wearable that needs its phone screen lit is a different
+product from one that does not.
+
 ## Still not solved
 
 **A dev build needs Metro.** The laptop has to be awake and serving for the
