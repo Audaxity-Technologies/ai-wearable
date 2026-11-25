@@ -163,11 +163,21 @@ export default function RecordScreen() {
               {Math.round(status.secondsSkipped)}s not uploaded
             </Text>
           ) : null}
-          {recording && !status.backgroundCapture ? (
+          {/* Which of the two survival modes is actually in force. These
+              behave very differently in a pocket, and guessing wrong is how
+              a day of recording turns out to be one unusable file. */}
+          {recording && status.backgroundCapture && status.cpuWakeLock ? (
+            <Text style={[type.tiny, { color: colors.success, textAlign: 'center' }]}>
+              Pocket ready — the screen can sleep and recording continues.
+            </Text>
+          ) : null}
+          {recording && !(status.backgroundCapture && status.cpuWakeLock) ? (
             <Text style={[type.tiny, { color: colors.warning, textAlign: 'center' }]}>
-              Screen held awake so recording survives your pocket — this
-              drains the battery fast. Keep a charger nearby. Proper
-              background capture needs the full app build.
+              Screen is being held awake so recording survives your pocket —
+              this drains the battery fast, so keep a charger nearby.
+              {!status.backgroundCapture
+                ? ' Background capture needs the full app build.'
+                : ' The CPU wake lock was refused.'}
             </Text>
           ) : null}
         </View>

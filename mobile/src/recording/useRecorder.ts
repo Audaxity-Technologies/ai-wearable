@@ -18,6 +18,11 @@ import {
 } from 'expo-audio';
 import * as Crypto from 'expo-crypto';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
+
+import {
+  acquireWakeLock,
+  releaseWakeLock,
+} from '../../modules/wake-lock';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
@@ -50,6 +55,8 @@ export interface RecorderStatus {
   error: string | null;
   /** False when the foreground service is unavailable (Expo Go). */
   backgroundCapture: boolean;
+  /** True when the CPU is held awake, so the screen may sleep safely. */
+  cpuWakeLock: boolean;
 }
 
 function uuid(): string {
@@ -86,6 +93,7 @@ export function useRecorder(api: AudaxityApi | null) {
   // tick the latest `stop` without the cycle - and the tick genuinely
   // wants the latest one, not the one captured when recording began.
   const stopRef = useRef<(() => Promise<string | null>) | null>(null);
+  const cpuAwakeRef = useRef(false);
 
   const [status, setStatus] = useState<RecorderStatus>({
     state: 'idle',
@@ -97,6 +105,7 @@ export function useRecorder(api: AudaxityApi | null) {
     pendingUploads: 0,
     error: null,
     backgroundCapture: true,
+    cpuWakeLock: false,
   });
 
   // Refs hold the live values the interval callbacks need; state alone would
@@ -358,17 +367,35 @@ export function useRecorder(api: AudaxityApi | null) {
       recorder.record();
       backgroundRef.current = background;
 
-      // Without the foreground service, the OS suspends the recorder the
-      // moment the screen locks - so a day-long test in Expo Go would
-      // capture only the minutes the phone was unlocked and in your hand.
-      // Holding the screen awake is the only way to record continuously
-      // without a dev build. It costs battery, which is why it is tied to
-      // the fallback: a dev build with the service needs none of this.
-      if (!background) {
+      // Keeping the recording alive once the screen goes off needs TWO
+      // different things, and having only one of them is what the first
+      // real lock test exposed.
+      //
+      // The foreground service keeps audio capture running. It does not
+      // keep the CPU running, so with the screen off the JavaScript timer
+      // that closes and uploads a segment simply stops: 150 locked seconds
+      // produced one 3.5MB segment instead of four, and it uploaded only
+      // when the screen came back. Left alone for a day that is one
+      // enormous file - about 460MB - which no transcription request would
+      // accept.
+      //
+      // A PARTIAL_WAKE_LOCK is what keeps the CPU up while letting the
+      // screen sleep, which is exactly a phone in a pocket.
+      const cpuAwake = acquireWakeLock();
+      if (cpuAwake) {
+        log('start: partial wake lock held (cpu stays awake, screen may sleep)');
+      }
+
+      // Falling back to holding the SCREEN awake, which works but lights the
+      // display all day. Used when there is no foreground service (Expo Go)
+      // or when the partial lock could not be taken - never silently, since
+      // the home screen tells the user which of the two they are getting.
+      if (!background || !cpuAwake) {
         await activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch((error: unknown) =>
           logError('keep-awake unavailable; locking will stop recording', error),
         );
       }
+      cpuAwakeRef.current = cpuAwake;
       log(`start: recorder running (background capture: ${background})`);
 
       setStatus({
@@ -379,6 +406,7 @@ export function useRecorder(api: AudaxityApi | null) {
         secondsSkipped: 0,
         segmentsCaptured: 0,
         backgroundCapture: background,
+        cpuWakeLock: cpuAwake,
         pendingUploads: 0,
         error: null,
       });
@@ -481,8 +509,11 @@ export function useRecorder(api: AudaxityApi | null) {
       }));
     }
 
-    // Always released, even if it was never taken: the screen must not stay
-    // awake because a recording ended on an error path.
+    // Both are always released, even if neither was taken: a leaked wake
+    // lock drains the phone until reboot, which is a far worse failure than
+    // a recording that ended badly.
+    releaseWakeLock();
+    cpuAwakeRef.current = false;
     try {
       deactivateKeepAwake(KEEP_AWAKE_TAG);
     } catch {

@@ -1,0 +1,14 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// Both are required by expo-module-gradle-plugin, which fails the whole
+// autolinking step without them rather than defaulting:
+//   'project.version' is not defined. Set `version = "<x.y.z>"` ...
+group = 'com.audaxity'
+version = '1.0.0'
+
+android {
+  namespace "com.audaxity.wakelock"
+}
