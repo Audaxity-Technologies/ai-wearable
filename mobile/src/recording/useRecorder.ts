@@ -108,6 +108,11 @@ export function useRecorder(api: AudaxityApi | null) {
   const awaitingCloseRef = useRef<string | null>(null);
   const backgroundRef = useRef(true);
   const segmentStartRef = useRef<number>(0);
+  // Wall-clock anchors. Every timing decision is made against these
+  // rather than by counting ticks, because Android throttles JavaScript
+  // timers once the app is backgrounded.
+  const sessionStartRef = useRef<number>(0);
+  const lastSampleRef = useRef<number>(0);
   const rotatingRef = useRef(false);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flushRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -331,6 +336,8 @@ export function useRecorder(api: AudaxityApi | null) {
       seqRef.current = 0;
       elapsedRef.current = 0;
       segmentStartRef.current = Date.now();
+      sessionStartRef.current = segmentStartRef.current;
+      lastSampleRef.current = segmentStartRef.current;
       log(`start: session ${session.id}; preparing recorder`);
 
       try {
@@ -381,7 +388,16 @@ export function useRecorder(api: AudaxityApi | null) {
       // side effect of rendering, which React is free to run twice or defer -
       // so a segment could be cut twice or not at all.
       tickRef.current = setInterval(() => {
-        elapsedRef.current += 1;
+        // Elapsed time is READ from the clock, never accumulated. A tick
+        // that arrives late, or not at all, must not make the recording
+        // think less time has passed than really has.
+        const now = Date.now();
+        const sinceLastSample = Math.max(
+          1,
+          Math.round((now - lastSampleRef.current) / 1000),
+        );
+        lastSampleRef.current = now;
+        elapsedRef.current = Math.round((now - sessionStartRef.current) / 1000);
         const elapsed = elapsedRef.current;
 
         // One metering sample per second, feeding the energy gate. Read
@@ -394,7 +410,7 @@ export function useRecorder(api: AudaxityApi | null) {
         } catch {
           metering = undefined;
         }
-        activityRef.current.observe(metering);
+        activityRef.current.observe(metering, sinceLastSample);
 
         setStatus((s) => ({ ...s, elapsedSeconds: elapsed }));
 
@@ -410,8 +426,13 @@ export function useRecorder(api: AudaxityApi | null) {
           return;
         }
 
-        if (elapsed > 0 && elapsed % segmentSeconds === 0) {
-          log(`tick: ${elapsed}s reached, rotating segment`);
+        // A THRESHOLD, not a modulo. `elapsed % segmentSeconds === 0` only
+        // fires if the tick lands on an exact multiple, so a single dropped
+        // or late tick meant the condition was never true again and the
+        // rest of the session became one unbounded segment. Comparing
+        // against the segment's own start time cannot miss.
+        if (now - segmentStartRef.current >= segmentSeconds * 1000) {
+          log(`tick: ${elapsed}s elapsed, rotating segment`);
           void rotateSegment(false);
         }
       }, 1000);

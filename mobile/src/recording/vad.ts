@@ -92,10 +92,16 @@ export function classify(metering: number | undefined | null): Activity {
 }
 
 /**
- * Accumulates one segment's worth of samples, one per second.
+ * Accumulates one segment's worth of samples.
  *
  * Deliberately a small class with no timers of its own: the recorder already
- * ticks once a second, and a second clock would drift against it.
+ * ticks, and a second clock would drift against it.
+ *
+ * Every count is in REAL seconds, not samples. Android throttles JavaScript
+ * timers once the app is backgrounded - which is precisely when this product
+ * is supposed to be working - so a tick can stand for many seconds of wall
+ * clock. Counting samples would make a sixteen-hour day look like twenty
+ * minutes to the idle close, and the conversation would never end.
  */
 export class SegmentActivity {
   /** Seconds that held sound, or that we could not measure. */
@@ -107,19 +113,31 @@ export class SegmentActivity {
   /** True once metering has failed, so the caller can stop trusting the gate. */
   meteringUnavailable = false;
 
-  observe(metering: number | undefined | null): Activity {
+  /**
+   * Record one sample standing for `seconds` of real time.
+   *
+   * `seconds` is how long has passed since the previous sample, which is 1
+   * when timers are running freely and more when the OS has throttled them.
+   * The sample is assumed to represent that whole span - the best available
+   * guess, since no audio level was measured for the seconds that were
+   * skipped. It errs towards keeping audio: a loud sample extends the
+   * segment's speech total, so throttling makes the gate more permissive
+   * rather than less.
+   */
+  observe(metering: number | undefined | null, seconds = 1): Activity {
+    const span = Math.max(1, Math.round(seconds));
     const activity = classify(metering);
     if (activity === 'speech') {
-      this.speechSeconds += 1;
+      this.speechSeconds += span;
       this.quietRunSeconds = 0;
     } else if (activity === 'quiet') {
-      this.quietSeconds += 1;
-      this.quietRunSeconds += 1;
+      this.quietSeconds += span;
+      this.quietRunSeconds += span;
     } else {
       // Unmeasurable: count it as sound and remember that the gate is blind,
       // so nothing is discarded on a device that cannot meter.
       this.meteringUnavailable = true;
-      this.speechSeconds += 1;
+      this.speechSeconds += span;
       this.quietRunSeconds = 0;
     }
     return activity;

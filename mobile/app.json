@@ -22,6 +22,9 @@
       "package": "com.audaxity.app",
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
