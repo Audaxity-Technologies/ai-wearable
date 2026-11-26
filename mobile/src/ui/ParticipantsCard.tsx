@@ -42,12 +42,22 @@ export function ParticipantsCard({
     if (!trimmed) return;
     setError(null);
     try {
-      await add.mutateAsync(trimmed);
+      await add.mutateAsync({ name: trimmed });
       setName('');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [add, name]);
+
+  /** Record the account holder as the only person present. */
+  const addSelf = useCallback(async () => {
+    setError(null);
+    try {
+      await add.mutateAsync({ name: 'Me', role: 'self' });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, [add]);
 
   const busy = add.isPending || remove.isPending;
 
@@ -78,10 +88,28 @@ export function ParticipantsCard({
           ))}
         </Row>
       ) : (
-        <Text style={[type.dim, { marginTop: space.xs }]}>
-          Nobody named yet. Saying who was here is what lets you later ask
-          what they committed to.
-        </Text>
+        <>
+          <Text style={[type.dim, { marginTop: space.xs }]}>
+            Nobody named yet. Saying who was here is what lets you later ask
+            what they committed to.
+          </Text>
+          {/* The other half of the question, and the one that gets asked
+              far more often.
+
+              With nobody named, a first-person commitment is attributed to
+              the user on inference - no second voice was detected - and
+              shown in amber as a guess. Saying "just me" replaces that
+              with something stated, which is the only certain attribution
+              evidence there is. One tap, and every commitment in the
+              conversation stops being provisional. */}
+          <Button
+            title={add.isPending ? '…' : 'It was just me'}
+            variant="secondary"
+            onPress={() => void addSelf()}
+            disabled={busy}
+            style={{ marginTop: space.md }}
+          />
+        </>
       )}
 
       <Row style={{ marginTop: space.md, gap: space.sm }}>

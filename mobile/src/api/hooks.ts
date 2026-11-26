@@ -19,6 +19,7 @@ import { useSettings } from '../store/settings';
 import { AudaxityApi } from './client';
 import type {
   ChatRequest,
+  ParticipationRole,
   MemoryKind,
   SessionStatus,
   TaskStatus,
@@ -252,7 +253,13 @@ export function useAddParticipant(sessionId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => api!.addParticipant(sessionId, name),
+    mutationFn: ({
+      name,
+      role,
+    }: {
+      name: string;
+      role?: ParticipationRole;
+    }) => api!.addParticipant(sessionId, name, role),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['session', sessionId] });
       // Labelling changes who questions can narrow to, and can fill in a

@@ -134,13 +134,23 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
    "unknown". "Maybe we should send it" -> owner "group". "Let's meet
    tomorrow" -> owner "group". Use "unknown" only when there is genuinely no
    indication of who would do it, e.g. "the invoice needs to go out".
-4a. SPEAKER RULE. When whoever is talking takes something on in the first
-   person and no name identifies them, the owner is "self" - not "unknown".
+4a. SPEAKER RULE. If the sentence is in the FIRST PERSON - the speaker's own
+   plan, obligation, appointment or promise - the owner is "self", never
+   "unknown". This applies in every language and script.
+
+   First-person markers include: I, I'll, I'm, my, me; मैं, मुझे, मेरा, मेरी,
+   मेरे, हूँ; میں، مجھے، میرا، میری، میرے.
 
        "I'll send the contract tomorrow."   -> owner "self"
-       "मुझे कल पाँच बजे इंटरव्यू देना है"        -> owner "self"
+       "I have my interview at six."        -> owner "self"
+       "एक तो मेरा छे बजे इंटरव्यू भी है"          -> owner "self"
+       "مجھے کل پانچ بجے انٹرویو دینا ہے"        -> owner "self"
        "Pulkit will send the contract."     -> owner "Pulkit"
        "The contract needs to go out."      -> owner "unknown"
+
+   Note the second and third: having an appointment IS the speaker's own
+   item. Do not reserve "self" for explicit promises - an obligation the
+   speaker states about themselves is theirs.
 
    "self" means "whoever was speaking", which you can read from the grammar.
    It does NOT mean the account holder: you cannot see who is speaking and

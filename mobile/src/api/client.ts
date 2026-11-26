@@ -26,6 +26,7 @@ import type {
   MemoryResponse,
   OpenLoopLedger,
   QuestionAnswer,
+  ParticipationRole,
   PeopleList,
   PersonSummary,
   SessionSummary,
@@ -479,11 +480,17 @@ export class AudaxityApi {
     );
 
   // --- participants ---
-  addParticipant = (sessionId: string, name: string) =>
+  /** `role` defaults to `spoke` server-side; pass `self` to record that
+   *  the account holder was the only person present. */
+  addParticipant = (
+    sessionId: string,
+    name: string,
+    role?: ParticipationRole,
+  ) =>
     this.request<SessionSummary>(`/sessions/${sessionId}/participants`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(role ? { name, role } : { name }),
     });
 
   removeParticipant = (sessionId: string, personId: string) =>
