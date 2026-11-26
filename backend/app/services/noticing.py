@@ -111,6 +111,20 @@ def _said_on(loop: OpenLoop) -> str:
     return f"{when.day} {when.strftime('%b')}"
 
 
+def _when_said(loop: OpenLoop, now: dt.datetime) -> str:
+    """Where it was said, in the shortest form that is still true.
+
+    "Meeting with colleague is today / From 26 Nov." reads as "from
+    today", which is noise occupying a line that could carry meaning.
+    """
+    days = (now.date() - loop.last_mentioned_at.date()).days
+    if days <= 0:
+        return "Said earlier today."
+    if days == 1:
+        return "Said yesterday."
+    return f"Said on {_said_on(loop)}."
+
+
 def _from_loop(
     loop: OpenLoop,
     kind: NoticingKind,
@@ -171,7 +185,7 @@ def _commitment_noticings(
                     loop,
                     NoticingKind.DUE_SOON,
                     title=f"“{loop.title}” is due {when}",
-                    detail=f"From {_said_on(loop)}.",
+                    detail=_when_said(loop, now),
                     score=W_DUE_SOON + (DUE_SOON_DAYS - days),
                     suggestion="",
                     now=now,
@@ -246,7 +260,7 @@ def _commitment_noticings(
                     loop,
                     NoticingKind.DUE_SOON,
                     title=f"“{loop.title}” is {when}",
-                    detail=f"From {_said_on(loop)}.",
+                    detail=_when_said(loop, now),
                     score=W_DUE_SOON - 5 + (DUE_SOON_DAYS - days),
                     suggestion="",
                     now=now,

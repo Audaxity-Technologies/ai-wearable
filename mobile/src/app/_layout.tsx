@@ -1,8 +1,17 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+} from '@tanstack/react-query';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  View,
+  type AppStateStatus,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import {
@@ -50,6 +59,27 @@ export default function RootLayout() {
       }),
     [],
   );
+
+  /**
+   * Make `refetchOnWindowFocus` mean something.
+   *
+   * React Query's focus tracking is written for the web, where it listens
+   * for window focus events that do not exist here. Without this it is
+   * configured, documented and inert: nothing refetches when the app comes
+   * back, and a query that failed once stays failed.
+   *
+   * That is not theoretical. The noticings card simply did not appear
+   * after the backend was restarted with the route it needed - the 404 was
+   * cached, the tab never unmounted, and no amount of switching tabs would
+   * retry it. Every screen in the app had the same hole.
+   */
+  useEffect(() => {
+    const subscription = AppState.addEventListener(
+      'change',
+      (status: AppStateStatus) => focusManager.setFocused(status === 'active'),
+    );
+    return () => subscription.remove();
+  }, []);
 
   // A notification tapped while the app was closed is delivered here.
   useEffect(() => {

@@ -384,3 +384,23 @@ def test_an_undated_unowned_commitment_is_left_alone() -> None:
         now=NOW,
     )
     assert result.noticings == []
+
+
+def test_a_commitment_made_today_does_not_say_from_today() -> None:
+    # "Meeting is today / From 26 Nov." reads as "from today", which
+    # wastes the one line of detail the card has.
+    result = build_noticings(
+        ledger_of(owed_by_me=[loop("Meeting", due=TODAY, days_quiet=0)]),
+        [],
+        now=NOW,
+    )
+    assert result.noticings[0].detail == "Said earlier today."
+
+
+def test_yesterday_is_said_as_yesterday() -> None:
+    result = build_noticings(
+        ledger_of(owed_by_me=[loop("Meeting", due=TODAY, days_quiet=1)]),
+        [],
+        now=NOW,
+    )
+    assert result.noticings[0].detail == "Said yesterday."

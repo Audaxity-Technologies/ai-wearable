@@ -309,7 +309,10 @@ export default function DayScreen() {
                         style={[
                           type.dim,
                           {
-                            width: 56,
+                            // Wide enough for "sometime", which wrapped
+                            // onto two lines at 56 and made every undated
+                            // row twice as tall as a dated one.
+                            width: 72,
                             color: plan.confident
                               ? colors.textDim
                               : colors.warning,
@@ -317,7 +320,7 @@ export default function DayScreen() {
                         ]}
                       >
                         {plan.at_min === null
-                          ? 'sometime'
+                          ? 'no time'
                           : minuteLabel(plan.at_min)}
                       </Text>
                       <Text
