@@ -89,6 +89,26 @@ class ActionEngine:
                 continue
 
             action_type = self._action_type(item)
+
+            # An approval is for something that LEAVES the app. A `TASK`
+            # action has no date, so there is nothing to schedule and
+            # nothing to fire; approving one runs `LocalTaskExecutor`,
+            # which looks up the task `create_from_analysis` already made
+            # a moment earlier and replies "Task confirmed". The card asks
+            # permission for something that has already happened.
+            #
+            # Measured on six days of real use: 14 of 37 approvals were
+            # this kind, and the user rejected 9 of them - 56% of every
+            # rejection in the store. At roughly one approval per minute
+            # of speech, a day of real wear would have produced hundreds,
+            # and a queue nobody can finish is a queue nobody reads, which
+            # costs the approvals that DO matter.
+            #
+            # The item is not lost: it is in the task list either way,
+            # where it can be given a date and acted on deliberately.
+            if action_type is ActionType.TASK:
+                continue
+
             key = action_dedupe_key(action_type, item.title, item.owner)
             if key in live_keys or key in rejected_keys:
                 continue

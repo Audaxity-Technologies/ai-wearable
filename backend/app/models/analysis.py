@@ -14,6 +14,8 @@ without the LLM getting a say in it.
 
 from __future__ import annotations
 
+import re
+
 import datetime as dt
 from enum import StrEnum
 
@@ -75,6 +77,42 @@ class DueDate(BaseModel):
         return self.resolution is DateResolution.AMBIGUOUS
 
 
+#: Strings that look like a name and are not one.
+#:
+#: "Speaker" is the one that reached production: three tasks in the
+#: real store are owned by somebody called Speaker, and the people
+#: index was ready to make them a person with a relationship history.
+#: It is a diarization label leaking out of the transcript, and an
+#: owner the user can never recognise is worse than no owner - "no
+#: owner" is honest, "Speaker" is a fictional colleague.
+NOT_A_NAME = frozenset(
+    {
+        "",
+        "none",
+        "null",
+        "n/a",
+        "?",
+        "unknown",
+        "speaker",
+        "the speaker",
+        "unknown speaker",
+        "participant",
+        "someone",
+        "somebody",
+        "anyone",
+        "person",
+    }
+)
+
+#: ...and the ones that really mean "all of us". Recorded as GROUP
+#: rather than UNKNOWN, because "we agreed" is a known owner: everyone.
+MEANS_GROUP = frozenset(
+    {"we", "us", "everyone", "everybody", "all of us", "team", "both"}
+)
+
+NUMBERED_SPEAKER = re.compile(r"^speaker[\s_-]*\d+$")
+
+
 class RawItem(BaseModel):
     """One extracted item, exactly as the LLM returns it."""
 
@@ -110,8 +148,11 @@ class RawItem(BaseModel):
     @classmethod
     def normalise_owner(cls, value: str) -> str:
         cleaned = (value or "").strip()
-        if not cleaned or cleaned.lower() in {"", "none", "null", "n/a", "?"}:
+        folded = cleaned.casefold()
+        if folded in NOT_A_NAME or NUMBERED_SPEAKER.match(folded):
             return OWNER_UNKNOWN
+        if folded in MEANS_GROUP:
+            return OWNER_GROUP
         return cleaned
 
 

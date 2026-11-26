@@ -310,9 +310,36 @@ class PipelineService:
         # out to be no speech in it. That is "silent", not "failed", and
         # the capture receipt depends on the difference.
         invented = hallucination.is_hallucinated(result.text)
-        segment.text = "" if invented else result.text
         segment.language = result.language
-        segment.spans = [] if invented else result.spans
+
+        if invented:
+            segment.text = ""
+            segment.spans = []
+        else:
+            # The segment as a whole is real, but Whisper mixes invention
+            # INTO real audio: a minute of patchy speech comes back with
+            # genuine sentences and a caption sign-off among them. Judging
+            # only the whole segment left 12.8% of the utterance index as
+            # known filler, some of it labelled `commitment` and shown to
+            # the user as something they had agreed to.
+            #
+            # Each span is judged on its own complete text, by the same
+            # rules. A span is kept whole or dropped whole.
+            segment.spans = hallucination.clean_spans(result.spans)
+            dropped = len(result.spans) - len(segment.spans)
+            if dropped and segment.spans:
+                # Rebuild so the stored transcript and the spans agree.
+                # Leaving `text` as the original would feed the discarded
+                # sentences back into extraction by the other route.
+                segment.text = " ".join(
+                    span.text.strip() for span in segment.spans
+                ).strip()
+            elif dropped and result.spans:
+                # Every span was invented: the segment had no real speech
+                # in it after all, whatever the whole-text rule concluded.
+                segment.text = ""
+            else:
+                segment.text = result.text
         if result.duration_s:
             segment.duration_s = result.duration_s
         segment.status = SegmentStatus.TRANSCRIBED

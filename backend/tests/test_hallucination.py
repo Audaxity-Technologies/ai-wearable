@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.services.transcription import hallucination
 from app.services.transcription.hallucination import (
     clean,
     is_hallucinated,
@@ -136,3 +137,81 @@ def test_a_looped_stock_phrase_is_discarded(text: str) -> None:
 )
 def test_repetition_rule_does_not_eat_real_speech(text: str) -> None:
     assert not is_hallucinated(text)
+
+
+# --- spans: invention mixed INTO real audio ---------------------------------
+
+
+class _Span:
+    """Minimal stand-in: `clean_spans` is typed structurally on `.text`."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+    def __repr__(self) -> str:  # pragma: no cover - debugging only
+        return f"_Span({self.text!r})"
+
+
+def test_filler_inside_a_real_segment_is_dropped() -> None:
+    """The gap that put a fabricated commitment in front of the user.
+
+    Judging only the whole segment left 12.8% of the real utterance index
+    as known filler, and "I'm going to go to the next one." was labelled a
+    commitment - shown to the user as something they had agreed to do.
+    """
+    spans = [
+        _Span("So the interview is at five tomorrow."),
+        _Span("I'm going to go to the next one."),
+        _Span("I will send the contract before then."),
+    ]
+    kept = hallucination.clean_spans(spans)
+
+    assert [s.text for s in kept] == [
+        "So the interview is at five tomorrow.",
+        "I will send the contract before then.",
+    ]
+
+
+def test_the_whole_segment_is_not_judged_by_one_bad_span() -> None:
+    # Real speech must survive having filler next to it.
+    spans = [_Span("Thank you."), _Span("Pulkit will handle the Android side.")]
+    assert len(hallucination.clean_spans(spans)) == 1
+
+
+def test_spans_are_never_edited_only_kept_or_dropped() -> None:
+    # A sentence must never come back subtly altered.
+    spans = [_Span("Thank you for sending the invoice on Monday.")]
+    kept = hallucination.clean_spans(spans)
+    assert [s.text for s in kept] == [
+        "Thank you for sending the invoice on Monday."
+    ]
+
+
+def test_a_decoder_loop_is_caught_without_being_on_the_list() -> None:
+    """Whisper's other failure mode is degeneration, not stock phrases.
+
+    Observed verbatim in the index. A blocklist can never catch these
+    because the looped fragment differs every time, so the rule is
+    structural: an immediately repeated multi-word phrase covering most of
+    the text.
+    """
+    assert hallucination.is_hallucinated(
+        "I am going to go ahead and get a little bit of a little bit "
+        "of a little bit of it"
+    )
+    assert hallucination.is_hallucinated(
+        "we need to ship it we need to ship it we need to ship it"
+    )
+
+
+def test_a_repeated_single_word_is_not_a_loop() -> None:
+    # "no no no" is a thing people say, and deleting a real refusal to
+    # remove filler is the wrong trade.
+    assert not hallucination.is_hallucinated("no no no no no no")
+    assert not hallucination.is_hallucinated("yes yes yes")
+
+
+def test_a_real_sentence_with_a_repeated_phrase_survives() -> None:
+    assert not hallucination.is_hallucinated(
+        "I will call on Monday, and if not Monday then Tuesday for sure"
+    )

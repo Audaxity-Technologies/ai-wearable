@@ -59,7 +59,17 @@ async def test_pipeline_produces_tasks_and_pending_actions(
     actions = (await client.get("/v1/actions/pending")).json()
 
     assert tasks["total"] == 2, "only the two actionable items become tasks"
-    assert actions["total"] == 2
+
+    # Both items are tasks; only the one with a date is an APPROVAL.
+    #
+    # An approval is for something that leaves the app. An undated item has
+    # nothing to schedule and nothing to fire - approving it only confirms
+    # a task that was already created a moment earlier, which is a card
+    # asking permission for something that has happened. Six days of real
+    # use produced 37 approvals, 14 of them this kind, and the user
+    # rejected 9 of those: 56% of every rejection in the store.
+    assert actions["total"] == 1, "undated items are tasks, not approvals"
+    assert actions["actions"][0]["type"] != "task"
     assert all(a["status"] == ActionStatus.PROPOSED for a in actions["actions"])
 
 

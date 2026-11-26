@@ -25,6 +25,7 @@ from app.models.analysis import (
 from app.models.domain import Session
 from app.models.tasks import Task, TaskStatus
 from app.services.loops import OpenLoopLedger, build_ledger
+from app.services.dedupe import dates_agree, same_commitment
 from app.services.people import PersonService
 from app.repositories.base import Repository
 
@@ -71,7 +72,24 @@ class TaskService:
                 continue
 
             key = task_dedupe_key(item.title, item.owner, item.project)
-            current = by_key.get(key)
+            current = self._same_thing_already_open(item, existing)
+            if current is None:
+                # The exact-title path, kept for titles that reduce to no
+                # content words at all ("remind me tomorrow"), which the
+                # relaxed match deliberately refuses to identify.
+                #
+                # Gated on the date, which it never was: the key is
+                # title+owner+project, so the SAME words on two different
+                # days were one task. "Do work" due Friday and "Do work"
+                # due Monday are two pieces of work, and merging them lost
+                # one of them silently.
+                exact = by_key.get(key)
+                if (
+                    exact is not None
+                    and exact.is_open
+                    and dates_agree(item.due.date, exact.due_date)
+                ):
+                    current = exact
 
             person_id = await self._resolve_owner(session, item)
 
@@ -138,6 +156,38 @@ class TaskService:
             source_quotes=[item.source_quote],
             dedupe_key=key,
         )
+
+    @staticmethod
+    def _same_thing_already_open(
+        item: AnalysisItem, existing: list[Task]
+    ) -> Task | None:
+        """An open task that is this same commitment, phrased differently.
+
+        The exact-key lookup above catches a word-for-word repeat, which is
+        not how people speak. Over six days of real use the same interview
+        was described five different ways and became five tasks; see
+        `services/dedupe` for what distinguishes a rephrasing from a
+        genuinely different commitment.
+
+        Only OPEN tasks are considered. A task the user has completed must
+        not absorb a new mention: if they ticked off "interview" last week
+        and an interview comes up again, that is a new one, and quietly
+        reopening the old task would hide it.
+
+        The oldest match wins, so repeated mentions converge on one record
+        instead of chaining through a series of near-matches.
+        """
+        for task in sorted(existing, key=lambda t: t.created_at):
+            if not task.is_open:
+                continue
+            if same_commitment(
+                item.title,
+                task.title,
+                left_due=item.due.date,
+                right_due=task.due_date,
+            ):
+                return task
+        return None
 
     @staticmethod
     def _merge(task: Task, item: AnalysisItem, session: Session) -> bool:

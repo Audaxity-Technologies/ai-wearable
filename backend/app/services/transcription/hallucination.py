@@ -33,17 +33,41 @@ threshold lets through.
 
 ## Why whole-transcript matching only
 
-Every rule here matches a COMPLETE transcript, never a substring. "Thank
+Every rule here matches a COMPLETE unit of text, never a substring. "Thank
 you" inside a real conversation is real speech and must survive; a segment
 whose entire content is "Thank you" after forty-five seconds of audio is
 not. Substring matching would quietly delete genuine sentences, which is a
 worse failure than keeping some junk, and it would do it invisibly.
+
+## Spans are units too, and missing that cost us
+
+Running this only on the whole segment left 12.8% of the utterance index as
+known filler. Whisper does not confine its invention to wholly silent
+segments: given a minute of patchy audio it returns real sentences AND a
+sign-off, and the segment as a whole is then obviously not a stock phrase,
+so every span survived. Several became `commitment` utterances, and from
+there tasks, and from there approval cards - "I'm going to go to the next
+one." presented to the user as something they had agreed to do.
+
+A span is a complete unit of text with its own timestamps, so applying the
+same whole-string rules to each one is the same discipline at a finer
+grain, NOT the substring matching ruled out above. `clean_spans` does that.
 """
 
 from __future__ import annotations
 
 import re
 import unicodedata
+from typing import Protocol, TypeVar
+
+
+class _HasText(Protocol):
+    text: str
+
+
+#: Any span-like object. Typed structurally so this module stays free of
+#: model imports and can be used on a driver's spans or a stored segment's.
+SpanT = TypeVar("SpanT", bound=_HasText)
 
 #: Complete transcripts that are, on their own, almost certainly invented.
 #:
@@ -69,6 +93,12 @@ _STOCK_PHRASES: frozenset[str] = frozenset(
         "see you in the next video",
         "im going to go to the next video",
         "im going to go to the next video thank you",
+        # Observed in the utterance index, where it had been labelled a
+        # commitment. Nobody says this to another person; it is a caption
+        # sign-off. Note what is NOT added alongside it: a bare "im going
+        # to go" is something a person really says, and taking it would
+        # cost a real sentence to remove filler.
+        "im going to go to the next one",
         "see you next time",
         "bye",
         "bye bye",
@@ -136,7 +166,73 @@ def is_hallucinated(text: str | None) -> bool:
     if not core:
         # Punctuation only, such as Whisper's bare ".". Nothing was said.
         return True
-    return core in _STOCK_PHRASES or _is_repeated_stock(core)
+    return (
+        core in _STOCK_PHRASES
+        or _is_repeated_stock(core)
+        or _is_looping(core)
+    )
+
+
+#: A loop must repeat at least this many times before it is called one.
+_LOOP_REPEATS = 3
+#: ...and must account for at least this share of the text, so one stutter
+#: inside a real sentence is not grounds for deleting the sentence.
+#:
+#: Set from the real case rather than by taste: the observed span "...get a
+#: little bit of a little bit of a little bit of it" is 12 looped words out
+#: of 21, which is 0.57. A rounder 0.6 would have missed the one example
+#: this rule exists for.
+_LOOP_COVERAGE = 0.5
+
+
+def _is_looping(core: str) -> bool:
+    """Whether the text is a decoder loop rather than speech.
+
+    Whisper's other failure mode is not a stock phrase but degeneration:
+    "I'm going to go ahead and get a little bit of a little bit of a little
+    bit of..." - observed verbatim in the index. A blocklist can never
+    catch these, because the looped fragment differs every time.
+
+    The signal is structural: an immediately repeated multi-word phrase
+    that accounts for most of the text. Deliberately NOT single words - "no
+    no no" and "hello hello" are things people actually say, and a rule
+    that deleted them would cost real speech to remove filler.
+    """
+    words = core.split()
+    if len(words) < 6:
+        return False
+    for size in range(2, 6):
+        for start in range(0, len(words) - size * _LOOP_REPEATS + 1):
+            unit = words[start : start + size]
+            # A unit of one word said twice is not a phrase. Without this,
+            # "no no no no no no" reads as a two-word loop at full
+            # coverage, and a real refusal gets deleted as filler.
+            if len(set(unit)) < 2:
+                continue
+            runs = 1
+            cursor = start + size
+            while (
+                cursor + size <= len(words)
+                and words[cursor : cursor + size] == unit
+            ):
+                runs += 1
+                cursor += size
+            if (
+                runs >= _LOOP_REPEATS
+                and (runs * size) / len(words) >= _LOOP_COVERAGE
+            ):
+                return True
+    return False
+
+
+def clean_spans(spans: list[SpanT]) -> list[SpanT]:
+    """Drop the spans that are invented, keeping the rest untouched.
+
+    Each span is judged on its own complete text, by exactly the rules
+    above. Nothing is edited: a span is kept whole or dropped whole, so a
+    sentence can never come back subtly altered.
+    """
+    return [span for span in spans if not is_hallucinated(span.text)]
 
 
 def _is_repeated_stock(core: str) -> bool:
