@@ -80,53 +80,74 @@ export default function ApprovalsScreen() {
   }
 
   /**
-   * A reminder with a clock time can become a real alarm, but only if the
-   * user says so a second time.
+   * Anything happening at a known hour can become an alarm.
    *
-   * Approving the reminder is consent to record it, not consent to make the
-   * phone shout at them at six in the morning - and the time came out of
-   * speech, so it can be wrong in the specific way that matters here:
-   * "छे बजे" is six o'clock with no morning or evening in it at all. The
-   * clock app is where that gets checked, by a human, before it is real.
+   * Deliberately NOT limited to reminders. A commitment with a confident
+   * date and time becomes a `calendar_event`, not a `reminder` - so
+   * "meeting tomorrow at three", the single most alarm-worthy thing the
+   * app can hear, was offering nothing at all, while only the *uncertain*
+   * ones did. What decides this is whether there is an hour, not what the
+   * backend chose to call it.
+   *
+   * It also does not wait to be asked. Saying "set an alarm" is one way to
+   * want one; having something at five o'clock is another, and the user
+   * should not have to know the magic word.
+   *
+   * Approving the item is consent to record it, not consent to make the
+   * phone shout in the morning, so the alarm is always a separate yes.
    */
   function offerAlarm(action: ActionResponse) {
-    if (action.type !== 'reminder') return;
     const at = alarmTimeFrom(action.payload);
-    if (!at) return;  // A day without an hour is not an alarm.
+    if (!at) return; // A day without an hour is not an alarm.
 
-    const clock = `${String(at.hour).padStart(2, '0')}:${String(
-      at.minute,
-    ).padStart(2, '0')}`;
+    const show = (hour: number) =>
+      `${String(hour).padStart(2, '0')}:${String(at.minute).padStart(2, '0')}`;
 
-    // This dialog is the ONLY gate. On this phone the intent creates an
-    // enabled alarm immediately, and no public intent can delete a
-    // scheduled one, so a wrong time here is the user's to undo by hand.
-    const warning = action.needs_clarification
-      ? '\n\nThe time came from speech and the morning/evening was not ' +
-        'clear, so check it carefully.'
-      : '';
+    const fire = (hour: number) => () => {
+      void setAlarm({
+        hour,
+        minute: at.minute,
+        message: action.title,
+      }).then((outcome) => {
+        Alert.alert(
+          outcome === 'sent' ? 'Alarm sent' : 'No alarm set',
+          describeOutcome(outcome),
+        );
+      });
+    };
+
+    // When the half of the day is unknown, offer BOTH rather than a
+    // default that is wrong half the time.
+    //
+    // This is the live case, not a hypothetical. "آج پانچ بجے" produced a
+    // reminder titled "Interview at 5 PM" - the model read the context -
+    // sitting on a parsed time of 05:00, because the words themselves
+    // cannot settle it. One button saying 05:00 under a title saying 5 PM
+    // is how somebody taps through and wakes at dawn.
+    const unsure = action.needs_clarification && at.hour >= 1 && at.hour <= 11;
+
+    if (unsure) {
+      Alert.alert(
+        `Set an alarm for ${action.title}?`,
+        `The recording said ${show(at.hour)} with no morning or evening in ` +
+          `it, so pick which one you meant.\n\nThis creates a real alarm ` +
+          `you would have to delete yourself.`,
+        [
+          { text: 'No thanks', style: 'cancel' },
+          { text: `${show(at.hour)} am`, onPress: fire(at.hour) },
+          { text: `${show(at.hour + 12)} pm`, onPress: fire(at.hour + 12) },
+        ],
+      );
+      return;
+    }
 
     Alert.alert(
-      `Set an alarm for ${clock}?`,
+      `Set an alarm for ${show(at.hour)}?`,
       `${action.title}.\n\nThis creates a real alarm in your clock app. ` +
-        `You would have to delete it there yourself.${warning}`,
+        `You would have to delete it there yourself.`,
       [
         { text: 'No thanks', style: 'cancel' },
-        {
-          text: `Set ${clock}`,
-          onPress: () => {
-            void setAlarm({
-              hour: at.hour,
-              minute: at.minute,
-              message: action.title,
-            }).then((outcome) => {
-              Alert.alert(
-                outcome === 'sent' ? 'Alarm sent' : 'No alarm set',
-                describeOutcome(outcome),
-              );
-            });
-          },
-        },
+        { text: `Set ${show(at.hour)}`, onPress: fire(at.hour) },
       ],
     );
   }

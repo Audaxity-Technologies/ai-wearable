@@ -516,7 +516,7 @@ class PipelineService:
         if self._briefing is not None and actions:
             try:
                 await self._briefing.notify_actions_ready(
-                    session.user_id, len(actions)
+                    session.user_id, len(actions), actions
                 )
             except Exception:  # pragma: no cover - defensive
                 logger.exception(

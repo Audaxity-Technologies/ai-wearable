@@ -18,12 +18,14 @@ decides it is time to interrupt you":
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Sequence
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now
+from app.models.actions import Action
 from app.models.tasks import Task, TaskStatus
 from app.models.users import User
 from app.services.auth import AuthService
@@ -213,22 +215,32 @@ class BriefingService:
         )
         return result
 
-    async def notify_actions_ready(self, user_id: str, count: int) -> PushResult:
-        """Tell the user a conversation finished and needs review."""
+    async def notify_actions_ready(
+        self,
+        user_id: str,
+        count: int,
+        actions: Sequence[Action] | None = None,
+    ) -> PushResult:
+        """Tell the user a conversation finished and needs review.
+
+        When something was scheduled at a known hour, the notification says
+        what and when instead of a count. A user who has just agreed to be
+        somewhere at five should not have to open the app to find out that
+        is what the app noticed - "2 actions waiting" is a number, and the
+        thing they actually care about is the five o'clock.
+        """
         if count <= 0:
             return PushResult()
         tokens = await self._auth.push_tokens_for(user_id)
         if not tokens:
             return PushResult()
 
+        title, body = self._describe(count, actions or [])
         result = await self._push.send(
             PushMessage(
                 to=tokens,
-                title="Conversation processed",
-                body=(
-                    f"{count} action{'' if count == 1 else 's'} waiting for "
-                    "your approval."
-                ),
+                title=title,
+                body=body,
                 data={
                     "kind": NotificationKind.ACTIONS_READY.value,
                     "route": "/approvals",
@@ -237,6 +249,39 @@ class BriefingService:
         )
         await self._prune(result)
         return result
+
+    @staticmethod
+    def _describe(count: int, actions: Sequence[Action]) -> tuple[str, str]:
+        """Title and body: the soonest timed item, or a plain count."""
+        others = f"{count - 1} more waiting." if count > 1 else ""
+
+        timed = [
+            action
+            for action in actions
+            if action.payload.get("time") and action.payload.get("date")
+        ]
+        if timed:
+            # Soonest first, so the notification leads with what is closest.
+            timed.sort(
+                key=lambda a: (a.payload.get("date"), a.payload.get("time"))
+            )
+            soonest = timed[0]
+            when = f"{soonest.payload['date']} at {soonest.payload['time']}"
+            unsure = (
+                " Morning or evening was not clear."
+                if soonest.needs_clarification
+                else ""
+            )
+            return (
+                soonest.title,
+                f"{when}. Tap to set an alarm.{unsure} {others}".strip(),
+            )
+
+        return (
+            "Conversation processed",
+            f"{count} action{'' if count == 1 else 's'} waiting for "
+            "your approval.",
+        )
 
     # --- helpers ----------------------------------------------------------
 
