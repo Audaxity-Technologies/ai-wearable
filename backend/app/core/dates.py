@@ -69,17 +69,34 @@ HINDI_HOURS: dict[str, int] = {
     "दस": 10, "das": 10,
     "ग्यारह": 11, "gyarah": 11,
     "बारह": 12, "barah": 12,
+    # Urdu script. Hindi and Urdu are the same spoken language, and Whisper
+    # picks between the two scripts by ear: the same speaker, on the same
+    # phone, produced Devanagari one minute and "پانچ بجے" the next. A table
+    # that knows only Devanagari therefore works about half the time, which
+    # is worse than not working, because the failures look random.
+    "ایک": 1,
+    "دو": 2,
+    "تین": 3,
+    "چار": 4,
+    "پانچ": 5,
+    "چھ": 6, "چھے": 6,
+    "سات": 7,
+    "آٹھ": 8,
+    "نو": 9,
+    "دس": 10,
+    "گیارہ": 11,
+    "بارہ": 12,
 }
 
 #: "o'clock" in Hindi, in the spellings Whisper produces.
-_BAJE = r"(?:बजकर|बजये|बजे|बज|bajey|baje|baj)"
+_BAJE = r"(?:बजकर|बजये|बजे|बज|بجکر|بجے|بج|bajey|baje|baj)"
 
 #: Which half of the day a Hindi time-of-day word means.
 _HINDI_MERIDIEM: dict[str, str] = {
-    "subah": "am", "सुबह": "am",
-    "dopahar": "pm", "दोपहर": "pm",
-    "shaam": "pm", "शाम": "pm",
-    "raat": "pm", "रात": "pm",
+    "subah": "am", "सुबह": "am", "صبح": "am",
+    "dopahar": "pm", "दोपहर": "pm", "دوپہر": "pm",
+    "shaam": "pm", "शाम": "pm", "شام": "pm",
+    "raat": "pm", "रात": "pm", "رات": "pm",
 }
 
 #: Leading words that carry no date information.
@@ -230,11 +247,23 @@ def resolve_due(raw: str | None, anchor: datetime) -> ResolvedDate:
     today = anchor.date()
 
     def done(value: date | None, resolution: DateResolution) -> ResolvedDate:
-        # A vague time of day ("Friday morning") keeps the date but cannot be
-        # treated as confident enough to schedule to the minute.
-        if value is not None and vague_time and clock is None:
-            return ResolvedDate(value, None, DateResolution.AMBIGUOUS)
-            # NOTE: the date is still returned so the app can show it.
+        # Anything vague about the time makes the whole answer ambiguous,
+        # however certain the DATE is. There are two kinds of vague and
+        # both matter:
+        #
+        #   "Friday morning"  - a time of day with no clock time at all
+        #   "कल पांच बजे"      - a clock time with no morning or evening
+        #
+        # The second used to slip through, because this only looked at
+        # `vague_time` when there was no clock. A real recording said
+        # "کل پانچ بجے" - five o'clock tomorrow, meaning the evening - and
+        # it came out as 05:00 marked CONFIDENT, which is a dawn alarm for
+        # an evening interview and precisely the error the ambiguous
+        # verdict exists to prevent.
+        if vague_time:
+            # Date and clock are both still returned: the app shows them
+            # and asks, rather than hiding what it heard.
+            return ResolvedDate(value, clock, DateResolution.AMBIGUOUS)
         return ResolvedDate(value, clock, resolution)
 
     # --- explicit ISO date -------------------------------------------------
@@ -300,15 +329,18 @@ def resolve_due(raw: str | None, anchor: datetime) -> ResolvedDate:
     # The question-side parser in `core/when.py` faces backward and would
     # need the opposite choice. It does not implement these yet, and that
     # asymmetry is deliberate rather than forgotten.
-    if re.search(r"\b(day after tomorrow|parso|parson)\b", text):
+    # The Urdu spellings have no \b around them on purpose: Arabic-script
+    # words are not bounded by \b the way Latin ones are, so requiring it
+    # would silently never match.
+    if re.search(r"(?:\b(?:day after tomorrow|parso|parson)\b|پرسوں)", text):
         return done(today + timedelta(days=2), DateResolution.CONFIDENT)
-    if re.search(r"\b(tomorrow|kal)\b", text):
+    if re.search(r"(?:\b(?:tomorrow|kal)\b|کل)", text):
         return done(today + timedelta(days=1), DateResolution.CONFIDENT)
     if re.search(r"\byesterday\b", text):
         return done(today - timedelta(days=1), DateResolution.CONFIDENT)
     if re.search(
-        r"\b(today|tonight|this evening|this afternoon|this morning"
-        r"|aaj|abhi)\b",
+        r"(?:\b(?:today|tonight|this evening|this afternoon"
+        r"|this morning|aaj|abhi)\b|آج|ابھی)",
         text,
     ):
         return done(today, DateResolution.CONFIDENT)

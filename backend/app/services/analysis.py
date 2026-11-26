@@ -101,6 +101,41 @@ class AnalysisService:
             model=response.model,
             repaired=repaired,
         )
+
+        # A quote that cannot be found in the transcript means the item is
+        # unverifiable, and dropping it is the right call - that guard is
+        # what stops the model inventing commitments. But the model is not
+        # deterministic even at temperature 0 with a fixed seed (Groq's
+        # seed is best effort), so the SAME transcript can produce a quote
+        # that verifies on one call and not on the next.
+        #
+        # That happened on a real recording: one commitment, one dropped
+        # item, no actions, no reminder, and nothing on screen to say why.
+        # Re-running the identical prompt returned a quote that matched
+        # perfectly.
+        #
+        # So ask once more before giving up. The guard is unchanged - the
+        # second answer's quotes are checked exactly as harshly - and the
+        # better of the two is kept. A transcript that genuinely supports
+        # no verifiable item still ends up with none.
+        if analysis.dropped and not analysis.items:
+            retried = await self._retry_extraction(
+                session=session,
+                user_prompt=user_prompt,
+                transcript=transcript,
+            )
+            if retried is not None and len(retried.items) > len(
+                analysis.items
+            ):
+                log_event(
+                    logger,
+                    "analysis.recovered_on_retry",
+                    session_id=session.id,
+                    items=len(retried.items),
+                    previously_dropped=len(analysis.dropped),
+                )
+                analysis = retried
+
         log_event(
             logger,
             "analysis.completed",
@@ -112,6 +147,50 @@ class AnalysisService:
             repaired=repaired,
         )
         return analysis
+
+    async def _retry_extraction(
+        self,
+        *,
+        session: Session,
+        user_prompt: str,
+        transcript: str,
+    ) -> ConversationAnalysis | None:
+        """Ask the model once more with the identical prompt.
+
+        Identical on purpose. The first answer was not wrong in a way we
+        can describe back to it - the quote simply did not appear in the
+        transcript - so there is nothing useful to add, and changing the
+        prompt would make this a different question rather than a second
+        attempt at the same one.
+
+        Returns None on any failure, because a retry that goes wrong must
+        never be worse than not having retried.
+        """
+        try:
+            response = await self._driver.complete_json(
+                system=SYSTEM_PROMPT, user=user_prompt
+            )
+            raw, _error, repaired = await self._parse_with_repair(
+                response.text, user_prompt
+            )
+            if raw is None:
+                return None
+            return self._build(
+                session=session,
+                raw=raw,
+                transcript=transcript,
+                provider=response.provider,
+                model=response.model,
+                repaired=repaired,
+            )
+        except Exception as exc:  # noqa: BLE001 - a retry must not throw
+            log_event(
+                logger,
+                "analysis.retry_failed",
+                session_id=session.id,
+                reason=str(exc)[:200],
+            )
+            return None
 
     # --- parsing ----------------------------------------------------------
 

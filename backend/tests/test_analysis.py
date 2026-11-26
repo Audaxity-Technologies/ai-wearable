@@ -213,3 +213,82 @@ async def test_analysis_id_is_the_session_id() -> None:
     session = make_session()
     result = await AnalysisService(driver=FakeLLMDriver()).analyze(session)
     assert result.id == session.id == result.session_id
+
+
+# --- retry when everything was dropped ---------------------------------
+#
+# The quote guard is what stops the model inventing commitments, so it
+# stays exactly as strict. But the model is not deterministic even at
+# temperature 0 with a fixed seed, and a real recording lost its only
+# commitment to a quote that did not match - while re-running the
+# identical prompt produced one that matched perfectly. One flaky answer
+# should not silently cost the user a reminder.
+
+
+def _payload_with_quote(quote: str) -> str:
+    payload = json.loads(json.dumps(DEFAULT_ANALYSIS))
+    payload["items"] = [
+        {
+            "title": "Call the lawyer",
+            "act": "commitment",
+            "owner": "Manan",
+            "source_quote": quote,
+            "due_raw": "Monday",
+            "project": None,
+            "confidence": 0.9,
+        }
+    ]
+    return json.dumps(payload)
+
+
+async def test_a_single_flaky_quote_is_retried() -> None:
+    real_quote = TRANSCRIPT.strip().split("\n")[0]
+    driver = FakeLLMDriver(
+        responses=[
+            _payload_with_quote("a sentence that was never said"),
+            _payload_with_quote(real_quote),
+        ]
+    )
+    result = await AnalysisService(driver=driver).analyze(make_session())
+
+    assert len(result.items) == 1
+    assert result.items[0].title == "Call the lawyer"
+
+
+async def test_a_retry_that_also_fails_keeps_the_item_dropped() -> None:
+    # Two unverifiable answers mean the transcript really does not support
+    # the item. It must still be dropped: the retry is a second chance for
+    # the model, not a way around the guard.
+    driver = FakeLLMDriver(
+        responses=[
+            _payload_with_quote("never said this"),
+            _payload_with_quote("nor this"),
+        ]
+    )
+    result = await AnalysisService(driver=driver).analyze(make_session())
+
+    assert result.items == []
+    assert result.dropped
+
+
+async def test_no_retry_when_some_items_survived() -> None:
+    # Only a total loss is worth a second call. A partial drop is the
+    # guard working normally and must not cost an extra request.
+    payload = json.loads(json.dumps(DEFAULT_ANALYSIS))
+    payload["items"].append(
+        {
+            "title": "Invented",
+            "act": "commitment",
+            "owner": "Manan",
+            "source_quote": "never said this",
+            "due_raw": None,
+            "project": None,
+            "confidence": 0.9,
+        }
+    )
+    driver = FakeLLMDriver(responses=[json.dumps(payload)])
+    result = await AnalysisService(driver=driver).analyze(make_session())
+
+    assert result.items
+    assert any("not found" in d.reason for d in result.dropped)
+    assert len(driver.calls) == 1

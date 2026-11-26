@@ -211,3 +211,101 @@ def test_english_phrases_are_unaffected() -> None:
     assert resolve_due("tomorrow 5pm", ANCHOR).time == time(17, 0)
     assert resolve_due("by Friday", ANCHOR).date == date(2026, 11, 20)
     assert resolve_due("this evening", ANCHOR).date == date(2026, 11, 19)
+
+
+# --- Urdu script -------------------------------------------------------
+#
+# Hindi and Urdu are the same spoken language and Whisper chooses the
+# script by ear. The same speaker on the same phone produced Devanagari in
+# one session and "کل پانچ بجے" in the next, so a table that knows only
+# Devanagari works about half the time - and the failures look random,
+# which is worse than not working at all.
+
+
+@pytest.mark.parametrize(
+    ("phrase", "hour"),
+    [
+        ("پانچ بجے", 5),
+        ("چھ بجے", 6),
+        ("آٹھ بجے", 8),
+        ("بارہ بجے", 12),
+    ],
+)
+def test_an_urdu_clock_time_is_read(phrase: str, hour: int) -> None:
+    assert resolve_due(phrase, ANCHOR).time == time(hour, 0)
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [
+        ("صبح سات بجے", time(7, 0)),
+        ("شام پانچ بجے", time(17, 0)),
+        ("رات نو بجے", time(21, 0)),
+    ],
+)
+def test_an_urdu_part_of_day_fixes_the_half(
+    phrase: str, expected: time
+) -> None:
+    assert resolve_due(phrase, ANCHOR).time == expected
+
+
+@pytest.mark.parametrize(
+    ("phrase", "offset"),
+    [("کل", 1), ("آج", 0), ("پرسوں", 2)],
+)
+def test_urdu_day_words(phrase: str, offset: int) -> None:
+    from datetime import timedelta
+
+    resolved = resolve_due(phrase, ANCHOR)
+    assert resolved.date == (ANCHOR.date() + timedelta(days=offset))
+
+
+def test_the_phrase_from_the_real_recording() -> None:
+    # Exactly what Whisper produced for "kal paanch baje": a day word and
+    # a clock time, both in Urdu script, in one phrase.
+    #
+    # This asserted CONFIDENT when it was first written, and passed, and
+    # was wrong - the speaker meant five in the EVENING. A test can lock a
+    # bug in as easily as it can catch one, and a green suite says nothing
+    # about whether the assertion was the right one to make. The day and
+    # the hour are both read correctly; the half of the day is unknowable
+    # from these words, so the verdict has to say so.
+    resolved = resolve_due("کل پانچ بجے", ANCHOR)
+    assert resolved.date == date(2026, 11, 20)
+    assert resolved.time == time(5, 0)
+    assert resolved.resolution is DateResolution.AMBIGUOUS
+
+
+def test_a_clock_time_with_no_part_of_day_is_never_confident() -> None:
+    """The dawn-alarm guard.
+
+    A real recording said "کل پانچ بجے" - five o'clock tomorrow, meaning
+    the evening. The date was certain and the hour was certain; which half
+    of the day was not, and nothing in the words could settle it. Returning
+    CONFIDENT 05:00 would put an alarm at dawn for an evening interview.
+    """
+    resolved = resolve_due("کل پانچ بجے", ANCHOR)
+    assert resolved.date == date(2026, 11, 20)
+    assert resolved.time == time(5, 0)
+    assert resolved.resolution is DateResolution.AMBIGUOUS
+
+
+def test_the_same_holds_in_devanagari() -> None:
+    resolved = resolve_due("कल पांच बजे", ANCHOR)
+    assert resolved.resolution is DateResolution.AMBIGUOUS
+
+
+def test_a_part_of_day_makes_it_confident_again() -> None:
+    # Say which half and there is nothing left to guess.
+    resolved = resolve_due("کل شام پانچ بجے", ANCHOR)
+    assert resolved.date == date(2026, 11, 20)
+    assert resolved.time == time(17, 0)
+    assert resolved.resolution is DateResolution.CONFIDENT
+
+
+def test_an_english_am_pm_is_still_confident() -> None:
+    # "5pm" says which half outright, so this must not be swept up by the
+    # guard above.
+    resolved = resolve_due("tomorrow 5pm", ANCHOR)
+    assert resolved.time == time(17, 0)
+    assert resolved.resolution is DateResolution.CONFIDENT
