@@ -31,13 +31,17 @@ configureNotificationHandler();
 /**
  * Where the stack starts, and what every other route can go back TO.
  *
+ * `anchor` is the current name for this; `initialRouteName` was renamed
+ * and now only logs a deprecation warning, which is worth catching before
+ * it quietly stops working and the stranding bug comes back.
+ *
  * Without this the root stack has no declared anchor, and any route that
  * becomes the first entry - after a reload, a deep link, or a
  * notification tap - renders with nothing beneath it. Observed exactly
  * that: the app came back on `chat` with no back arrow and no tab bar,
  * and there was no way to reach the rest of the app at all.
  */
-export const unstable_settings = { initialRouteName: '(tabs)' };
+export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {
   const settingsReady = useHydrateSettings();
