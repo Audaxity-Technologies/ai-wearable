@@ -115,3 +115,34 @@ async def test_a_question_with_no_constraints_is_refused_not_answered(
     reply = await _send(client, "what happened")
     assert reply["turn"]["total"] == 0
     assert reply["turn"]["text"]
+
+
+async def test_a_dead_end_does_not_become_the_threads_context(client) -> None:
+    """A question that found nothing must not narrow the next one.
+
+    Observed in real use: typing "sup" resolves to a text search for
+    "sup", matches nothing, and if that stuck then every later question
+    in the thread was silently filtered by a greeting.
+    """
+    first = await _send(client, "what did I commit to last week")
+    thread_id = first["thread_id"]
+
+    # A dead end. It answers honestly and changes nothing.
+    dead = await _send(client, "zzzqqq", thread_id=thread_id)
+    assert dead["turn"]["total"] == 0
+
+    # The next turn inherits from before the dead end, not from it.
+    third = await _send(client, "what about commitments", thread_id=thread_id)
+    labels = [f["label"] for f in third["turn"]["filters"]]
+    assert "zzzqqq" not in labels
+
+
+async def test_a_productive_turn_still_becomes_context(client) -> None:
+    # The rule is "a dead end is discarded", not "nothing is remembered".
+    first = await _send(client, "what did I commit to last week")
+    thread_id = first["thread_id"]
+    second = await _send(client, "what about commitments", thread_id=thread_id)
+
+    assert any(
+        f["origin"] == "inherited" for f in second["turn"]["filters"]
+    )

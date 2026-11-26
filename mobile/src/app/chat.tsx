@@ -28,6 +28,8 @@ import { useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -126,6 +128,13 @@ export default function ChatScreen() {
 
   return (
     <Screen>
+      {/* Without this the keyboard covers the composer and the filter
+          chips - which are the two things you need while typing the next
+          question. */}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
       <ScrollView
         ref={scroller}
         contentContainerStyle={styles.feed}
@@ -234,6 +243,7 @@ export default function ChatScreen() {
           disabled={chat.isPending || !draft.trim()}
         />
       </Row>
+      </KeyboardAvoidingView>
     </Screen>
   );
 }

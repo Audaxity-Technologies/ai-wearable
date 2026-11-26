@@ -306,6 +306,22 @@ class ChatService:
         if not answer.utterances:
             # No evidence means no model call. Cheaper, deterministic, and
             # it removes the one place a model is most likely to invent.
+            #
+            # A text term that found nothing does NOT become the thread's
+            # context. Typing "sup" resolves to a text search for "sup",
+            # matches nothing, and if it stuck then every later question
+            # would be silently filtered by a greeting.
+            #
+            # Only the TEXT dimension is discarded, not the whole state.
+            # The structural filters are the frame the user is exploring -
+            # asking about Pulkit last week and finding nothing does not
+            # mean they have stopped asking about last week - while the
+            # text term is the specific probe that just failed. Throwing
+            # away the frame because the probe missed would make every
+            # empty result reset the conversation.
+            kept = merged.model_copy(deep=True)
+            _clear_dimension(kept, "text")
+
             turn = ChatTurn(
                 role=TurnRole.ASSISTANT,
                 text=answer.verdict,
@@ -313,7 +329,7 @@ class ChatService:
                 filters=filters,
                 total=answer.total,
             )
-            return await self._finish(thread, turn, state=merged)
+            return await self._finish(thread, turn, state=kept)
 
         prose, cited, dropped_citations = await self._compose(
             question=text,
