@@ -20,7 +20,6 @@
  * checking.
  */
 
-import { useRouter } from 'expo-router';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { useWeeklyReview } from '@/api/hooks';
@@ -52,7 +51,6 @@ function localDate(iso: string): Date {
 }
 
 export default function ReviewScreen() {
-  const router = useRouter();
   const review = useWeeklyReview();
   const data = review.data;
 

@@ -7,7 +7,7 @@
  * phone before it can be true of the band.
  */
 
-import { Link, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,6 +22,7 @@ import {
   Button,
   Card,
   ErrorBanner,
+  NavRow,
   Row,
   Screen,
 } from '@/ui/components';
@@ -284,6 +285,42 @@ export default function RecordScreen() {
         ) : null}
 
         <Card>
+          <Text style={type.heading}>Everything else</Text>
+          <View style={{ marginTop: space.xs }}>
+            <NavRow
+              title="Saved"
+              detail="Links and text you put in, rather than said"
+              onPress={() => router.push('/saved')}
+            />
+            <NavRow
+              title="Open loops"
+              detail="What you owe, and what you are owed"
+              onPress={() => router.push('/loops')}
+            />
+            <NavRow
+              title="People"
+              detail="Who you talk to, and what they committed to"
+              onPress={() => router.push('/people')}
+            />
+            <NavRow
+              title="Memory"
+              detail="Facts the app has gathered about your life"
+              onPress={() => router.push('/memory')}
+            />
+            <NavRow
+              title="What changed"
+              detail="Things it believed, then stopped believing"
+              onPress={() => router.push('/changes')}
+            />
+            <NavRow
+              title="Settings"
+              detail="Server, recording, voice and connections"
+              onPress={() => router.push('/settings')}
+            />
+          </View>
+        </Card>
+
+        <Card>
           <Row style={{ justifyContent: 'space-between' }}>
             <Text style={type.heading}>Backend</Text>
             <Badge
@@ -315,34 +352,6 @@ export default function RecordScreen() {
               You can still record — segments queue on the device.
             </Text>
           ) : null}
-          <Row style={{ marginTop: space.md, gap: space.sm }}>
-            <Link href="/settings" asChild>
-              <Button title="Settings" variant="secondary" onPress={() => {}} />
-            </Link>
-            <Link href="/memory" asChild>
-              <Button title="Memory" variant="secondary" onPress={() => {}} />
-            </Link>
-            <Link href="/loops" asChild>
-              <Button
-                title="Open loops"
-                variant="secondary"
-                onPress={() => {}}
-              />
-            </Link>
-            <Link href="/people" asChild>
-              <Button title="People" variant="secondary" onPress={() => {}} />
-            </Link>
-            <Link href="/saved" asChild>
-              <Button title="Saved" variant="secondary" onPress={() => {}} />
-            </Link>
-            <Link href="/changes" asChild>
-              <Button
-                title="What changed"
-                variant="secondary"
-                onPress={() => {}}
-              />
-            </Link>
-          </Row>
         </Card>
       </ScrollView>
     </Screen>

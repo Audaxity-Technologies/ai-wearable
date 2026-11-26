@@ -138,6 +138,48 @@ export function Quote({ text }: { text: string }) {
   );
 }
 
+/**
+ * One destination in a list of them.
+ *
+ * Replaces a row of identical secondary buttons, which had two problems:
+ * six of them ran off the edge of the screen with no wrap, and giving
+ * "Settings" and "Open loops" the same weight made the user read all six
+ * every time to find one. A row can hold a line saying what the thing is,
+ * which a button cannot.
+ */
+export function NavRow({
+  title,
+  detail,
+  onPress,
+  tint,
+}: {
+  title: string;
+  detail?: string;
+  onPress: () => void;
+  tint?: string;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.navRow,
+        pressed && { backgroundColor: colors.surfaceAlt },
+      ]}
+    >
+      <View style={{ flex: 1 }}>
+        <Text style={[type.body, { fontWeight: '600', color: tint ?? colors.text }]}>
+          {title}
+        </Text>
+        {detail ? (
+          <Text style={[type.tiny, { marginTop: 2 }]}>{detail}</Text>
+        ) : null}
+      </View>
+      <Text style={[type.dim, { fontSize: 18 }]}>›</Text>
+    </Pressable>
+  );
+}
+
 export function Row({
   children,
   style,
@@ -149,6 +191,14 @@ export function Row({
 }
 
 const styles = StyleSheet.create({
+  navRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.md,
+    paddingHorizontal: space.md,
+    borderRadius: radius.sm,
+  },
   screen: { flex: 1, backgroundColor: colors.bg },
   card: {
     backgroundColor: colors.surface,

@@ -22,7 +22,7 @@
  */
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -30,14 +30,13 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  View,
 } from 'react-native';
 
 import { useSaveItem } from '@/api/hooks';
 import {
+  clearTakenShare,
   shareIntentAvailable,
   takePendingShare,
-  type SharedPayload,
 } from '@/../modules/share-intent';
 import {
   Badge,
@@ -59,18 +58,13 @@ export default function SaveScreen() {
 
   // A share handed over by the native module, taken once. Params are the
   // fallback for anything that routed here with text already in hand.
-  const [payload, setPayload] = useState<SharedPayload | null>(null);
-  const [text, setText] = useState(params.text ?? '');
+  // Read, not awaited in an effect: `takePendingShare` is idempotent, so
+  // this is safe during render and avoids a setState-in-effect cascade.
+  const payload = takePendingShare();
+  const [text, setText] = useState(payload?.text ?? params.text ?? '');
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    const pending = takePendingShare();
-    if (!pending) return;
-    setPayload(pending);
-    if (pending.text) setText(pending.text);
-  }, []);
 
   const title = payload?.title ?? params.title ?? null;
   const url = useMemo(() => URL_PATTERN.exec(text)?.[0] ?? null, [text]);
@@ -88,6 +82,7 @@ export default function SaveScreen() {
         note: note.trim(),
         saved_at: new Date().toISOString(),
       });
+      clearTakenShare();
       setSaved(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -108,7 +103,10 @@ export default function SaveScreen() {
             <Button
               title="Close"
               variant="secondary"
-              onPress={() => router.back()}
+              onPress={() => {
+                clearTakenShare();
+                router.back();
+              }}
               style={{ marginTop: space.lg }}
             />
           </Card>
@@ -211,7 +209,11 @@ export default function SaveScreen() {
             <Button
               title="Discard"
               variant="ghost"
-              onPress={() => router.back()}
+              onPress={() => {
+                // Explicitly handled, so it does not reopen next time.
+                clearTakenShare();
+                router.back();
+              }}
             />
           </Row>
 

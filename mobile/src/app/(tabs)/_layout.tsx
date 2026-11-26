@@ -35,7 +35,7 @@ export default function TabsLayout() {
         name="day"
         options={{
           title: 'Day',
-          tabBarIcon: ({ color }) => <Glyph char="◍" color={color} />,
+          tabBarIcon: ({ color }) => <Glyph char="◷" color={color} />,
         }}
       />
       <Tabs.Screen
@@ -56,7 +56,7 @@ export default function TabsLayout() {
         name="tasks"
         options={{
           title: 'Tasks',
-          tabBarIcon: ({ color }) => <Glyph char="◷" color={color} />,
+          tabBarIcon: ({ color }) => <Glyph char="☑" color={color} />,
         }}
       />
       <Tabs.Screen

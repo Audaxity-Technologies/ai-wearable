@@ -22,6 +22,7 @@ import { AudaxityApi } from '@/api/client';
 import { normaliseBaseUrl, useSettings } from '@/store/settings';
 import { useSession } from '@/store/session';
 import { Button, Card, ErrorBanner, Screen } from '@/ui/components';
+import { Wordmark } from '@/ui/Logo';
 import { colors, radius, space, type } from '@/ui/theme';
 
 type Mode = 'sign-in' | 'create';
@@ -83,10 +84,12 @@ export default function SignInScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView contentContainerStyle={styles.container}>
-          <Text style={[type.title, { marginBottom: space.xs }]}>Audaxity</Text>
-          <Text style={[type.dim, { marginBottom: space.xl }]}>
-            Your conversations, remembered.
-          </Text>
+          {/* The one screen where the mark earns its space: it is the
+              first thing anyone sees and the only moment the app has to
+              say what it is. */}
+          <View style={{ marginBottom: space.xl, marginTop: space.lg }}>
+            <Wordmark />
+          </View>
 
           {error ? <ErrorBanner message={error} /> : null}
 

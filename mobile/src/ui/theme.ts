@@ -9,7 +9,18 @@ export const colors = {
   textDim: '#9BA3B4',
   textFaint: '#6B7383',
 
-  accent: '#4C8DFF',
+  /**
+   * Taken from the logo rather than chosen beside it.
+   *
+   * The mark is built from #205FC3, #5A92FB and #C6D4FB, and the UI was
+   * using #4C8DFF - close enough to look like a mistake rather than a
+   * decision when the two sat together.
+   */
+  accent: '#5A92FB',
+  /** The deep blue of the mark's right stroke. For pressed and filled. */
+  accentDeep: '#205FC3',
+  /** The pale blue of the waveform. For tints and selected rows. */
+  accentSoft: '#C6D4FB',
   record: '#FF4D4F',
   success: '#34C77B',
   warning: '#F2B035',
@@ -40,7 +51,7 @@ export const actColors: Record<string, string> = {
  * well as hue, so the ring is still readable without colour vision.
  */
 export const placePalette = [
-  '#4C8DFF',
+  '#5A92FB',
   '#34C77B',
   '#F2B035',
   '#A78BFA',

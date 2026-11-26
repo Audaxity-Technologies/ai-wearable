@@ -44,7 +44,13 @@
  * was - which is why it rides on the softer channel.
  */
 
-import { memo, useMemo, useRef, type ReactNode } from 'react';
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react';
 import {
   PanResponder,
   StyleSheet,
@@ -322,9 +328,22 @@ export function DayRingDial({
    *  being scrolled. */
   const onBand = useRef(false);
 
+  /**
+   * The current props, for the gesture closures to read.
+   *
+   * The responder is built ONCE - see below - so it cannot close over
+   * `size` or the callbacks directly without going stale. Updated in an
+   * effect rather than during render, which is also what stops the
+   * linter flagging a ref read in the render path.
+   */
+  const latest = useRef({ size, onPickMinute, onPickRange, onClear });
+  useEffect(() => {
+    latest.current = { size, onPickMinute, onPickRange, onClear };
+  });
+
   const toMinute = (event: GestureResponderEvent): number | null => {
     const { locationX, locationY } = event.nativeEvent;
-    const centre = size / 2;
+    const centre = latest.current.size / 2;
     const dx = locationX - centre;
     const dy = locationY - centre;
     // The dead zone is measured from the band rather than being a fixed
@@ -338,8 +357,20 @@ export function DayRingDial({
     return (degrees / 360) * 1440;
   };
 
+  /**
+   * Built once, for the life of the component.
+   *
+   * It used to be rebuilt whenever `size` or a callback changed, which
+   * replaces the handler object mid-gesture and can drop a drag the user
+   * is in the middle of. Everything it needs that can change is read
+   * through `latest` instead.
+   */
   const responder = useMemo(
     () =>
+      // Every ref read below happens inside a gesture callback, which
+      // runs on touch and never during render. The rule flags the object
+      // literal because it cannot see that they are deferred.
+      // eslint-disable-next-line react-hooks/refs
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
         // Deliberately never claims a gesture it did not start.
@@ -360,7 +391,7 @@ export function DayRingDial({
           dragStart.current = minute;
           onBand.current = minute !== null;
           lastReported.current = -1;
-          if (minute === null) onClear();
+          if (minute === null) latest.current.onClear();
         },
         onPanResponderMove: (event) => {
           const from = dragStart.current;
@@ -372,7 +403,10 @@ export function DayRingDial({
           if (tick === lastReported.current) return;
           lastReported.current = tick;
           if (Math.abs(minute - from) >= TAP_MINUTES) {
-            onPickRange(Math.min(from, minute), Math.max(from, minute));
+            latest.current.onPickRange(
+              Math.min(from, minute),
+              Math.max(from, minute),
+            );
           }
         },
         onPanResponderRelease: (event) => {
@@ -384,9 +418,12 @@ export function DayRingDial({
           // A range that wraps midnight is not supported on purpose: this
           // screen is one day, and the short way round is ambiguous.
           if (Math.abs(minute - from) < TAP_MINUTES) {
-            onPickMinute(from);
+            latest.current.onPickMinute(from);
           } else {
-            onPickRange(Math.min(from, minute), Math.max(from, minute));
+            latest.current.onPickRange(
+              Math.min(from, minute),
+              Math.max(from, minute),
+            );
           }
         },
         onPanResponderTerminate: () => {
@@ -394,7 +431,10 @@ export function DayRingDial({
           onBand.current = false;
         },
       }),
-    [size, onPickMinute, onPickRange, onClear],
+    // Built once: replacing the handler object mid-gesture can drop a
+    // drag the user is in the middle of. Everything that changes is read
+    // through `latest`.
+    [],
   );
 
   const inSelection = (index: number): boolean => {

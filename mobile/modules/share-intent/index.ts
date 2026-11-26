@@ -48,18 +48,47 @@ const native = requireOptionalNativeModule<ShareIntentNativeModule>(
 export const shareIntentAvailable = native != null;
 
 /**
- * Take the waiting share, if any.
+ * What the native side last handed over, still unhandled.
  *
- * CONSUMES it: calling twice returns the share once. That is deliberate —
- * without it, every development reload would re-deliver the same share and
- * save it again.
+ * The native `getPending` consumes, which is right: without it every
+ * development reload would re-deliver the same share and save it again.
+ * But "consumes" also means the SECOND caller gets nothing, and React
+ * calls things twice — StrictMode double-mounts in development, so the
+ * mount that took the share is thrown away and the one that survives
+ * sees null. The share vanishes.
+ *
+ * So it is consumed from the native side once and held here until
+ * something says it is done with it.
+ */
+let held: SharedPayload | null = null;
+
+/**
+ * The waiting share, if any.
+ *
+ * Safe to call repeatedly: it returns the same payload until
+ * `clearTakenShare` says it has been dealt with. Idempotent on purpose —
+ * see `held`.
  */
 export function takePendingShare(): SharedPayload | null {
+  if (held) return held;
   try {
-    return native?.getPending() ?? null;
+    held = native?.getPending() ?? null;
   } catch {
-    return null;
+    held = null;
   }
+  return held;
+}
+
+/**
+ * Done with it: saved, or discarded.
+ *
+ * Must be called, or the next visit to the save screen reopens the same
+ * share. Deliberately explicit rather than automatic, because "shown
+ * once" and "handled" are different things and only the caller knows
+ * which has happened.
+ */
+export function clearTakenShare(): void {
+  held = null;
 }
 
 /**
@@ -70,6 +99,7 @@ export function takePendingShare(): SharedPayload | null {
  * cannot accidentally answer it and throw the share away.
  */
 export function hasPendingShare(): boolean {
+  if (held) return true;
   try {
     return native?.hasPending() ?? false;
   } catch {
@@ -89,7 +119,11 @@ export function onShared(
 ): () => void {
   if (!native) return () => {};
   try {
-    const subscription = native.addListener('onShare', listener);
+    const subscription = native.addListener('onShare', (payload) => {
+      // A new share supersedes anything still held and unhandled.
+      held = payload;
+      listener(payload);
+    });
     return () => subscription.remove();
   } catch {
     return () => {};
