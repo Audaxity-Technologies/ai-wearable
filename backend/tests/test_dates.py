@@ -309,3 +309,76 @@ def test_an_english_am_pm_is_still_confident() -> None:
     resolved = resolve_due("tomorrow 5pm", ANCHOR)
     assert resolved.time == time(17, 0)
     assert resolved.resolution is DateResolution.CONFIDENT
+
+
+# --- a bare English hour -----------------------------------------------
+#
+# The same gap the Hindi clock had, in the other language. A real reminder
+# came through as "Attend school tomorrow at 6" with no time at all,
+# because every other rule wants "6pm" or "06:00" and nobody speaks like
+# that. No time means no alarm offered, for the most ordinary phrasing
+# there is.
+
+
+@pytest.mark.parametrize(
+    ("phrase", "hour"),
+    [
+        ("tomorrow at 6", 6),
+        ("at 6", 6),
+        ("by 5", 5),
+        ("around 7", 7),
+        ("about 9", 9),
+        ("at 6 o'clock", 6),
+        ("at 6 oclock", 6),
+    ],
+)
+def test_a_bare_english_hour_is_read(phrase: str, hour: int) -> None:
+    assert resolve_due(phrase, ANCHOR).time == time(hour, 0)
+
+
+def test_a_bare_hour_is_ambiguous() -> None:
+    # "at 6" says nothing about morning or evening, and a six o'clock
+    # school run is not the same appointment as a six o'clock dinner.
+    assert (
+        resolve_due("tomorrow at 6", ANCHOR).resolution
+        is DateResolution.AMBIGUOUS
+    )
+
+
+def test_a_24_hour_value_is_not_ambiguous() -> None:
+    # "at 18" can only mean one thing.
+    assert resolve_due("at 18", ANCHOR).time == time(18, 0)
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        # Every one of these is a DATE with a number in it. A rule eager
+        # enough to read "at 6" must not touch any of them.
+        "in 6 days",
+        "in 6 weeks",
+        "6 November",
+        "November 6",
+        "in 2 months",
+        "3 days from now",
+    ],
+)
+def test_numbers_that_are_dates_are_left_alone(phrase: str) -> None:
+    assert resolve_due(phrase, ANCHOR).time is None
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [
+        # The preposition is stripped as noise everywhere it carries
+        # nothing, and kept only where it is the sole clue that a number
+        # is a clock time.
+        ("by Friday", date(2026, 11, 20)),
+        ("on Monday", date(2026, 11, 23)),
+        ("until Friday", date(2026, 11, 20)),
+    ],
+)
+def test_prepositions_before_words_still_strip(
+    phrase: str, expected: date
+) -> None:
+    assert resolve_due(phrase, ANCHOR).date == expected

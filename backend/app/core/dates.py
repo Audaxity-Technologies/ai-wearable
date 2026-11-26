@@ -100,8 +100,14 @@ _HINDI_MERIDIEM: dict[str, str] = {
 }
 
 #: Leading words that carry no date information.
+#
+# The lookahead keeps the preposition when a bare number follows. "at 6"
+# means six o'clock and the "at" is the only thing that says so - strip it
+# and all that is left is "6", which could as easily be the sixth of the
+# month. Everywhere else the word carries nothing: "by Friday" is Friday.
 _LEADING_NOISE = re.compile(
     r"^(?:by|before|on|at|due|until|till|no later than|sometime|the)\s+"
+    r"(?!\d{1,2}\s*$)"
 )
 
 _NUMBER_WORDS: dict[str, int] = {
@@ -196,6 +202,42 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
             # No part of day given: return the hour but keep it vague, so
             # the app asks instead of inventing an AM or a PM.
             return time(hour, 0), rest, True
+
+    # "at 6", "by 5", "around 7" - a bare English hour.
+    #
+    # The same gap the Hindi clock had, in the other language. A real
+    # reminder came through as "Attend school tomorrow at 6" with no time
+    # at all, because every rule above wants "6pm" or "06:00" and nobody
+    # speaks like that. The hour is in the words; only the parser could
+    # not see it.
+    #
+    # The preposition is required. A bare number is far too eager - "in 6
+    # days", "6 November", "6 weeks" are all dates, not six o'clock - and
+    # the lookahead throws out the rest.
+    match = re.search(
+        r"\b(?:at|by|around|about|before|till|until)\s+(\d{1,2})"
+        r"(?!\s*(?:[:.]|\d|am|pm|a\.m|p\.m|st|nd|rd|th"
+        r"|day|days|week|weeks|month|months|hour|hours|minute|minutes"
+        r"|o'?clock))\b",
+        text,
+    )
+    if match:
+        hour = int(match.group(1))
+        if 1 <= hour <= 12:
+            # Vague for the same reason "छे बजे" is: "at 6" does not say
+            # morning or evening, and a six o'clock school run is not the
+            # same appointment as a six o'clock dinner.
+            return time(hour, 0), _strip(text, match), True
+        if 13 <= hour <= 23:
+            # "at 18" can only be the 24-hour clock, so it is not vague.
+            return time(hour, 0), _strip(text, match), False
+
+    # "at 6 o'clock" - same thing, said longhand.
+    match = re.search(r"\b(\d{1,2})\s*o'?clock\b", text)
+    if match:
+        hour = int(match.group(1))
+        if 1 <= hour <= 12:
+            return time(hour, 0), _strip(text, match), True
 
     match = re.search(
         r"\b(morning|afternoon|evening|tonight|night"
