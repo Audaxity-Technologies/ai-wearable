@@ -1,0 +1,14 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// Both required by expo-module-gradle-plugin, which fails the whole
+// autolinking step without them rather than defaulting. See the
+// wake-lock module, where this cost an afternoon.
+group = 'com.audaxity'
+version = '1.0.0'
+
+android {
+  namespace "com.audaxity.shareintent"
+}

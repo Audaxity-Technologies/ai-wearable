@@ -19,6 +19,7 @@ import { useSettings } from '../store/settings';
 import { AudaxityApi } from './client';
 import type {
   ChatRequest,
+  SaveRequest,
   ParticipationRole,
   MemoryKind,
   SessionStatus,
@@ -236,6 +237,41 @@ export function usePrepBrief(personId: string | null) {
     queryKey: ['prep-brief', personId],
     queryFn: () => api!.prepBrief(personId!),
     enabled: !!api && !!personId,
+  });
+}
+
+export function useSavedItems(limit = 50) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['saved', limit],
+    queryFn: () => api!.savedItems(limit),
+    enabled: !!api,
+  });
+}
+
+export function useSaveItem() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SaveRequest) => api!.saveItem(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['saved'] });
+      // A saved item belongs to a day, so the ring and the strip change.
+      void qc.invalidateQueries({ queryKey: ['day'] });
+      void qc.invalidateQueries({ queryKey: ['days'] });
+    },
+  });
+}
+
+export function useDeleteSavedItem() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api!.deleteSavedItem(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['saved'] });
+      void qc.invalidateQueries({ queryKey: ['day'] });
+    },
   });
 }
 

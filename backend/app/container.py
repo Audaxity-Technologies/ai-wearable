@@ -19,6 +19,7 @@ from app.models.memory import Memory
 from app.models.tasks import Task
 from app.models.users import Device, User
 from app.models.people import Person
+from app.models.saved import SavedItem
 from app.models.utterances import Utterance
 from app.models.voice import VoiceProfile
 from app.repositories.blob import LocalBlobStore
@@ -42,6 +43,7 @@ from app.services.people import PersonService
 from app.services.chat import ChatService
 from app.services.day import DayService
 from app.services.insights import InsightService
+from app.services.saved import SavedService
 from app.services.questions import QuestionParser
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
@@ -67,6 +69,7 @@ class Container:
     voice_profiles_repo: JsonRepository[VoiceProfile]
     people_repo: JsonRepository[Person]
     utterances_repo: JsonRepository[Utterance]
+    saved_repo: JsonRepository[SavedItem]
     blobs: LocalBlobStore
     driver: TranscriptionDriver
     llm: LLMDriver
@@ -86,6 +89,7 @@ class Container:
     chat_service: ChatService
     day_service: DayService
     insight_service: InsightService
+    saved_service: SavedService
     briefing_service: BriefingService
     push: ExpoPushDriver | NullPushDriver
     pipeline: PipelineService
@@ -136,6 +140,9 @@ def build_container(
     people_repo: JsonRepository[Person] = JsonRepository(
         settings.store_dir / "people.json", Person
     )
+    saved_repo: JsonRepository[SavedItem] = JsonRepository(
+        settings.data_dir / "store" / "saved.json", SavedItem
+    )
     utterances_repo: JsonRepository[Utterance] = JsonRepository(
         settings.store_dir / "utterances.json", Utterance
     )
@@ -167,6 +174,7 @@ def build_container(
         tasks=tasks_repo,
     )
     task_service = TaskService(tasks=tasks_repo, people=person_service)
+    saved_service = SavedService(items=saved_repo)
     insight_service = InsightService(
         tasks=task_service,
         people=people_repo,
@@ -267,6 +275,7 @@ def build_container(
         voice_profiles_repo=voice_profiles_repo,
         people_repo=people_repo,
         utterances_repo=utterances_repo,
+        saved_repo=saved_repo,
         blobs=blobs,
         driver=transcription_driver,
         llm=llm_driver,
@@ -286,6 +295,7 @@ def build_container(
         chat_service=chat_service,
         day_service=day_service,
         insight_service=insight_service,
+        saved_service=saved_service,
         briefing_service=briefing_service,
         push=push_driver,
         pipeline=pipeline,

@@ -20,6 +20,7 @@ import {
   onNotificationTapped,
   readIntent,
 } from '@/notifications/push';
+import { hasPendingShare, onShared } from '@/../modules/share-intent';
 import { useHydrateSession, useIsSignedIn } from '@/store/session';
 import { useHydrateSettings } from '@/store/settings';
 import { useWakeStore } from '@/store/wake';
@@ -45,6 +46,7 @@ export default function RootLayout() {
   const router = useRouter();
   const armWake = useWakeStore((s) => s.arm);
   const handled = useRef(false);
+  const sharedHandled = useRef(false);
 
   const client = useMemo(
     () =>
@@ -80,6 +82,37 @@ export default function RootLayout() {
     );
     return () => subscription.remove();
   }, []);
+
+  /**
+   * A share that arrived while the app was already open.
+   *
+   * Android calls `onNewIntent` on the running activity rather than
+   * starting a new one, so without this the share would sit in the
+   * native module, unseen, until something happened to ask for it.
+   *
+   * The payload is NOT passed through the route. The native module holds
+   * it and `/save` takes it, so the text never becomes part of a URL -
+   * which would put whatever the user shared into navigation state and
+   * any log that records it.
+   */
+  useEffect(() => {
+    if (!signedIn) return;
+    return onShared(() => router.push('/save'));
+  }, [signedIn, router]);
+
+  /**
+   * ...and one that started the app from cold.
+   *
+   * `/save` consumes the pending share itself, so this only has to get
+   * the user there. Runs once: `handled` guards the notification path
+   * below for the same reason, and a share must not reopen on every
+   * re-render.
+   */
+  useEffect(() => {
+    if (!signedIn || !sessionReady || sharedHandled.current) return;
+    sharedHandled.current = true;
+    if (hasPendingShare()) router.push('/save');
+  }, [signedIn, sessionReady, router]);
 
   // A notification tapped while the app was closed is delivered here.
   useEffect(() => {
@@ -155,6 +188,8 @@ export default function RootLayout() {
                 app: an undeclared route still renders, just with no title
                 and no place in the stack. */}
             <Stack.Screen name="chat" options={{ title: 'Chat' }} />
+            <Stack.Screen name="saved" options={{ title: 'Saved' }} />
+            <Stack.Screen name="save" options={{ title: 'Save this' }} />
           </Stack.Protected>
 
           <Stack.Protected guard={!signedIn}>

@@ -694,6 +694,46 @@ export interface DaySummaryList {
   days: DaySummary[];
 }
 
+// --- saved material ---
+
+/**
+ * What you put into memory rather than said into it.
+ *
+ * Kept apart from utterances on purpose: every citation in this product
+ * rests on the utterance index meaning "what was said", and a link
+ * somebody sent you is not speech.
+ */
+export type SavedKind = 'link' | 'text';
+
+export interface SavedItemResponse {
+  id: string;
+  kind: SavedKind;
+  /** Exactly what arrived, unedited. The equivalent of a source quote. */
+  text: string;
+  url: string | null;
+  /** The sharing app's subject — a page title, for a browser. */
+  title: string | null;
+  source_app: string | null;
+  saved_at: string;
+  note: string;
+  /** One line for a list: the title if there is one, else the text. */
+  headline: string;
+}
+
+export interface SavedItemList {
+  items: SavedItemResponse[];
+  total: number;
+}
+
+export interface SaveRequest {
+  text: string;
+  title?: string | null;
+  source_app?: string | null;
+  note?: string;
+  /** Lets a share queued offline land on the day it happened. */
+  saved_at?: string;
+}
+
 // --- noticings, review, prep brief ---
 
 /**

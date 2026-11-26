@@ -332,6 +332,9 @@ export default function RecordScreen() {
             <Link href="/people" asChild>
               <Button title="People" variant="secondary" onPress={() => {}} />
             </Link>
+            <Link href="/saved" asChild>
+              <Button title="Saved" variant="secondary" onPress={() => {}} />
+            </Link>
             <Link href="/changes" asChild>
               <Button
                 title="What changed"

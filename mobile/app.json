@@ -56,7 +56,8 @@
           "locationWhenInUsePermission": "Audaxity notes roughly where a conversation happened - about a 110 metre area - so you can later ask what was said at a place. A location is read only while you are recording.",
           "isAndroidForegroundServiceEnabled": false
         }
-      ]
+      ],
+      "./plugins/withShareIntent"
     ],
     "experiments": {
       "typedRoutes": true,

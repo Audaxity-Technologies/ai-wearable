@@ -21,6 +21,9 @@ import type {
   DaySummaryList,
   NoticingList,
   PrepBrief,
+  SaveRequest,
+  SavedItemList,
+  SavedItemResponse,
   WeeklyReview,
   HealthResponse,
   IngestAccepted,
@@ -441,6 +444,21 @@ export class AudaxityApi {
       limit,
       tz: tz ?? undefined,
     });
+
+  // --- saved material ---
+  /** Idempotent within a day for the same link: re-sharing is one act. */
+  saveItem = (body: SaveRequest) =>
+    this.request<SavedItemResponse>('/saved', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  savedItems = (limit = 50) =>
+    this.request<SavedItemList>('/saved', undefined, { limit });
+
+  deleteSavedItem = (id: string) =>
+    this.request<void>(`/saved/${id}`, { method: 'DELETE' });
 
   // --- noticings, review, prep brief ---
   /** Ranked and capped, never filtered: see the backend module docs. */
