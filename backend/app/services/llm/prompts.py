@@ -134,6 +134,23 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
    "unknown". "Maybe we should send it" -> owner "group". "Let's meet
    tomorrow" -> owner "group". Use "unknown" only when there is genuinely no
    indication of who would do it, e.g. "the invoice needs to go out".
+4a. SPEAKER RULE. When whoever is talking takes something on in the first
+   person and no name identifies them, the owner is "self" - not "unknown".
+
+       "I'll send the contract tomorrow."   -> owner "self"
+       "मुझे कल पाँच बजे इंटरव्यू देना है"        -> owner "self"
+       "Pulkit will send the contract."     -> owner "Pulkit"
+       "The contract needs to go out."      -> owner "unknown"
+
+   "self" means "whoever was speaking", which you can read from the grammar.
+   It does NOT mean the account holder: you cannot see who is speaking and
+   must not try to work it out. Resolving "self" to a person happens outside
+   this prompt, against who was in the conversation.
+
+   This exists because rule 2 was swallowing a real answer. A first-person
+   commitment is not an unknown owner - the speaker is right there in the
+   sentence - and reporting it as unknown lost the attribution on 83% of
+   real tasks.
 5. If a person is only mentioned but not speaking, include them in
    `participants` with "speaking": false.
 6. Set `confidence` below 0.5 when the transcript is unclear, garbled, or you

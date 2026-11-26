@@ -8,8 +8,8 @@ import {
   View,
 } from 'react-native';
 
-import { useCompleteTask, useTasks } from '@/api/hooks';
-import type { TaskResponse } from '@/api/types';
+import { useCompleteTask, useSetTaskOwner, useTasks } from '@/api/hooks';
+import type { OwnerEvidence, TaskResponse } from '@/api/types';
 import {
   ActBadge,
   Badge,
@@ -29,6 +29,7 @@ export default function TasksScreen() {
   const [filter, setFilter] = useState<Filter>('pending');
   const tasks = useTasks(filter);
   const complete = useCompleteTask();
+  const setOwner = useSetTaskOwner();
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const data = tasks.data ?? [];
@@ -105,6 +106,9 @@ export default function TasksScreen() {
                     done: task.status !== 'done',
                   })
                 }
+                onSetOwner={(owner) =>
+                  setOwner.mutate({ id: task.id, owner })
+                }
               />
             ))
           )}
@@ -114,18 +118,63 @@ export default function TasksScreen() {
   );
 }
 
+/**
+ * How an owner reads, and how sure we are.
+ *
+ * `self` is the account holder. It stays the literal string "self" all the
+ * way from extraction so that nothing has to know the user's name, and is
+ * rendered here - the one place that should decide what it looks like.
+ */
+function ownerLabel(task: TaskResponse): string {
+  if (task.owner === 'self') return 'you';
+  if (task.owner === 'group') return 'everyone';
+  if (!task.owner || task.owner === 'unknown') return 'owner unclear';
+  return task.owner;
+}
+
+/**
+ * The sentence under an attribution.
+ *
+ * Only shown where it changes how much the user should trust it. "Pulkit
+ * said so" needs no footnote; "we think this was you because yours was the
+ * only voice" very much does.
+ */
+function evidenceNote(evidence: OwnerEvidence): string | null {
+  switch (evidence) {
+    case 'sole_speaker':
+      return 'Assumed yours — no one else was speaking in that recording.';
+    case 'stated_alone':
+      return 'Yours — you said nobody else was there.';
+    case 'unresolved_speaker':
+      return 'Somebody said “I will”. The app cannot hear who.';
+    default:
+      return null;
+  }
+}
+
+function ownerColour(evidence: OwnerEvidence): string {
+  // Amber for an attribution resting on inference rather than on
+  // something the user told us, so a glance distinguishes them.
+  if (evidence === 'sole_speaker') return colors.warning;
+  if (evidence === 'unresolved_speaker') return colors.textFaint;
+  return colors.accent;
+}
+
 function TaskCard({
   task,
   expanded,
   onToggleExpand,
   onComplete,
+  onSetOwner,
 }: {
   task: TaskResponse;
   expanded: boolean;
   onToggleExpand: () => void;
   onComplete: () => void;
+  onSetOwner: (owner: string) => void;
 }) {
   const done = task.status === 'done';
+  const note = evidenceNote(task.owner_evidence);
   return (
     <Card>
       <Row style={{ alignItems: 'flex-start' }}>
@@ -152,11 +201,10 @@ function TaskCard({
 
           <Row style={{ marginTop: space.sm, flexWrap: 'wrap' }}>
             <ActBadge act={task.act} />
-            {task.owner && task.owner !== 'unknown' ? (
-              <Badge label={task.owner} />
-            ) : (
-              <Badge label="owner unclear" color={colors.textFaint} />
-            )}
+            <Badge
+              label={ownerLabel(task)}
+              color={ownerColour(task.owner_evidence)}
+            />
             {task.is_overdue ? (
               <Badge label="overdue" color={colors.danger} />
             ) : null}
@@ -173,6 +221,42 @@ function TaskCard({
                 : 'No deadline'}
             {task.project ? ` · ${task.project}` : ''}
           </Text>
+
+          {note ? (
+            <Text
+              style={[
+                type.tiny,
+                {
+                  marginTop: space.xs,
+                  color:
+                    task.owner_evidence === 'sole_speaker'
+                      ? colors.warning
+                      : colors.textFaint,
+                },
+              ]}
+            >
+              {note}
+            </Text>
+          ) : null}
+
+          {/* An unresolved speaker is a question, not a dead end. One tap
+              settles it with certain evidence, which is worth more than
+              any inference the app could have made instead. */}
+          {task.owner_candidates.length > 0 ? (
+            <Row style={{ gap: space.xs, flexWrap: 'wrap', marginTop: space.sm }}>
+              <Text style={type.tiny}>Who said it?</Text>
+              {task.owner_candidates.map((name) => (
+                <Pressable
+                  key={name}
+                  onPress={() =>
+                    onSetOwner(name === 'you' ? 'self' : name)
+                  }
+                >
+                  <Badge label={name} color={colors.accent} />
+                </Pressable>
+              ))}
+            </Row>
+          ) : null}
 
           {expanded ? (
             <View style={{ marginTop: space.sm }}>

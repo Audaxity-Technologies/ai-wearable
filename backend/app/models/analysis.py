@@ -63,6 +63,17 @@ class DateResolution(StrEnum):
 OWNER_UNKNOWN = "unknown"
 OWNER_GROUP = "group"
 
+#: "Whoever was speaking took this on."
+#:
+#: The prompt tells the model that a commitment's owner is the speaker, and
+#: the model cannot obey it: the transcript has no speaker labels. Without
+#: a word for this it answered "unknown", and 83% of real tasks ended up
+#: with no owner at all on a product about who committed to what.
+#:
+#: It is NOT an owner. It is a question with a known shape, resolved
+#: against who was in the conversation by `services/attribution`.
+OWNER_SELF = "self"
+
 
 class DueDate(BaseModel):
     # `dt.date` / `dt.time` are qualified because the field names shadow the
@@ -93,8 +104,6 @@ NOT_A_NAME = frozenset(
         "n/a",
         "?",
         "unknown",
-        "speaker",
-        "the speaker",
         "unknown speaker",
         "participant",
         "someone",
@@ -108,6 +117,21 @@ NOT_A_NAME = frozenset(
 #: rather than UNKNOWN, because "we agreed" is a known owner: everyone.
 MEANS_GROUP = frozenset(
     {"we", "us", "everyone", "everybody", "all of us", "team", "both"}
+)
+
+#: ...and the ones that mean "whoever was talking".
+#:
+#: "Speaker" is here rather than in NOT_A_NAME, which is a correction. It
+#: reached the real store as the owner of three tasks and looked like a
+#: diarization label leaking out of the transcript. It was not: all three
+#: were first-person commitments in solo recordings, and the model was
+#: reaching for exactly the concept OWNER_SELF now names. Reading it as
+#: "nobody" threw away the one thing the model had got right.
+#:
+#: A NUMBERED speaker is different and stays unknown: "speaker 1" really
+#: is a diarization artifact and says nothing about who.
+MEANS_SELF = frozenset(
+    {"speaker", "the speaker", "me", "myself", "i", "self", "the user"}
 )
 
 NUMBERED_SPEAKER = re.compile(r"^speaker[\s_-]*\d+$")
@@ -153,6 +177,8 @@ class RawItem(BaseModel):
             return OWNER_UNKNOWN
         if folded in MEANS_GROUP:
             return OWNER_GROUP
+        if folded in MEANS_SELF:
+            return OWNER_SELF
         return cleaned
 
 

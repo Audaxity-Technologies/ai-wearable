@@ -266,6 +266,13 @@ class TaskResponse(BaseModel):
     edited: bool
     completed_at: datetime | None
 
+    #: Why we believe the owner, and who else it could have been. Sent to
+    #: the client rather than kept server-side: an attribution the user
+    #: cannot interrogate is one they have to take on trust, and this is
+    #: the claim the whole product rests on.
+    owner_evidence: str = "unknown"
+    owner_candidates: list[str] = Field(default_factory=list)
+
     @classmethod
     def from_domain(cls, task: Task, *, overdue: bool = False) -> TaskResponse:
         return cls(
@@ -282,6 +289,8 @@ class TaskResponse(BaseModel):
             due_resolution=task.due_resolution,
             needs_clarification=task.needs_clarification,
             is_overdue=overdue,
+            owner_evidence=task.owner_evidence,
+            owner_candidates=list(task.owner_candidates),
             source_session_ids=task.source_session_ids,
             source_quotes=task.source_quotes,
             edited=task.edited,

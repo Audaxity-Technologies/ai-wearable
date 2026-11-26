@@ -142,6 +142,26 @@ export interface MemoryResponse {
 
 export type TaskStatus = 'pending' | 'done' | 'cancelled';
 
+/**
+ * Why we believe a task's owner.
+ *
+ * Shown, never just stored. An attribution the user cannot interrogate is
+ * one they have to take on trust, and who committed to what is the claim
+ * this whole product rests on.
+ */
+export type OwnerEvidence =
+  /** The model named somebody outright. */
+  | 'named'
+  /** "we", "us", "let's". */
+  | 'group'
+  /** The speaker took it on, and the user said nobody else was there. */
+  | 'stated_alone'
+  /** The speaker took it on, and no second speaker was detected. */
+  | 'sole_speaker'
+  /** Somebody said "I will" and more than one person could have. Ask. */
+  | 'unresolved_speaker'
+  | 'unknown';
+
 export interface TaskResponse {
   id: string;
   title: string;
@@ -160,6 +180,9 @@ export interface TaskResponse {
   source_quotes: string[];
   edited: boolean;
   completed_at: string | null;
+  owner_evidence: OwnerEvidence;
+  /** Non-empty only for `unresolved_speaker`: who it could have been. */
+  owner_candidates: string[];
 }
 
 export type ActionType = 'reminder' | 'calendar_event' | 'task' | 'email_draft';

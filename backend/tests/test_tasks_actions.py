@@ -17,6 +17,7 @@ from app.models.actions import (
 )
 from app.models.analysis import (
     OWNER_GROUP,
+    OWNER_SELF,
     OWNER_UNKNOWN,
     RawItem,
     AnalysisItem,
@@ -914,17 +915,28 @@ def _raw(owner: str) -> RawItem:
 
 
 @pytest.mark.parametrize(
-    "label", ["Speaker", "speaker 2", "SPEAKER_01", "someone", "participant"]
+    "label", ["speaker 2", "SPEAKER_01", "someone", "participant"]
 )
 def test_a_diarization_label_is_not_a_person(label: str) -> None:
-    """"Speaker" reached the real store as the owner of three tasks.
+    """A NUMBERED speaker is a diarization artifact and says nothing.
 
-    It is a transcript artifact, not a name, and the people index was
-    ready to give it a relationship history. An owner the user can never
-    recognise is worse than no owner: "unknown" is honest, "Speaker" is a
-    colleague who does not exist.
+    The people index was ready to give one a relationship history. An
+    owner the user can never recognise is worse than no owner.
     """
     assert _raw(label).owner == OWNER_UNKNOWN
+
+
+@pytest.mark.parametrize("label", ["Speaker", "the speaker", "me", "I"])
+def test_the_bare_word_speaker_means_whoever_was_talking(label: str) -> None:
+    """A correction, from reading the real store properly.
+
+    "Speaker" owned three tasks and looked like a diarization label
+    leaking out of the transcript. It was not: all three were
+    first-person commitments in solo recordings, and the model was
+    reaching for a concept it had no word for. Reading it as "nobody"
+    threw away the one thing it had got right.
+    """
+    assert _raw(label).owner == OWNER_SELF
 
 
 @pytest.mark.parametrize("label", ["we", "Everyone", "all of us", "team"])

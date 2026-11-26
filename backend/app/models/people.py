@@ -59,7 +59,7 @@ import datetime as dt
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.text import normalise, quote_similarity
-from app.models.analysis import OWNER_GROUP, OWNER_UNKNOWN
+from app.models.analysis import OWNER_GROUP, OWNER_SELF, OWNER_UNKNOWN
 from app.models.domain import StoredModel
 
 #: Similarity at or above which two names are offered as a possible merge.
@@ -71,6 +71,11 @@ NON_NAMES = frozenset(
     {
         OWNER_UNKNOWN,
         OWNER_GROUP,
+        # "self" is an attribution, not a contact. It means the account
+        # holder, who is already the owner of everything here, and making
+        # them a Person would give the user a relationship history with
+        # themselves - and a "Self" entry in their contacts list.
+        OWNER_SELF,
         "",
         "none",
         "null",

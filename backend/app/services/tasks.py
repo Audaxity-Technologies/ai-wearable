@@ -17,6 +17,7 @@ from app.core.logging import get_logger, log_event
 from app.core.text import normalise
 from app.core.time_utils import utc_now
 from app.models.analysis import (
+    OWNER_UNKNOWN,
     ACTIONABLE_ACTS,
     AnalysisItem,
     ConversationAnalysis,
@@ -25,6 +26,7 @@ from app.models.analysis import (
 from app.models.domain import Session
 from app.models.tasks import Task, TaskStatus
 from app.services.loops import OpenLoopLedger, build_ledger
+from app.services.attribution import OwnerEvidence, resolve_owner
 from app.services.dedupe import dates_agree, same_commitment
 from app.services.people import PersonService
 from app.repositories.base import Repository
@@ -71,6 +73,15 @@ class TaskService:
             if item.confidence < MIN_TASK_CONFIDENCE:
                 continue
 
+            # "self" is not an owner, it is a question with a known
+            # shape: whoever was speaking. Resolving it here, against who
+            # was in the conversation, is what turns 83% of tasks from
+            # ownerless into attributed - or into a question worth asking.
+            owner, evidence, candidates = resolve_owner(
+                item, analysis, session
+            )
+            item = item.model_copy(update={"owner": owner})
+
             key = task_dedupe_key(item.title, item.owner, item.project)
             current = self._same_thing_already_open(item, existing)
             if current is None:
@@ -96,12 +107,32 @@ class TaskService:
             if current is None:
                 task = self._build(item, session, key)
                 task.owner_person_id = person_id
+                task.owner_evidence = evidence.value
+                task.owner_candidates = candidates
                 await self._tasks.put(task)
                 by_key[key] = task
                 touched.append(task)
                 continue
 
             merged = self._merge(current, item, session)
+            if (
+                not current.edited
+                and current.owner == OWNER_UNKNOWN
+                and owner != OWNER_UNKNOWN
+            ):
+                # A later mention settled who. Same reasoning as a vague
+                # deadline being pinned down later.
+                current.owner = owner
+                current.owner_evidence = evidence.value
+                current.owner_candidates = candidates
+                merged = True
+            elif (
+                current.owner_evidence == OwnerEvidence.UNRESOLVED_SPEAKER
+                and not current.owner_candidates
+            ):
+                current.owner_candidates = candidates
+                merged = True
+
             if person_id and current.owner_person_id != person_id:
                 # A later conversation named someone we could not identify
                 # the first time. Filling it in is the point of the alias

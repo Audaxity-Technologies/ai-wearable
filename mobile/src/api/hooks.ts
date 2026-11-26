@@ -422,6 +422,28 @@ export function useCompleteTask() {
   });
 }
 
+/**
+ * Answering "who said this?".
+ *
+ * A one-tap correction, which is why the attribution is allowed to stay
+ * open rather than guessing: an unresolved speaker is a question the user
+ * can settle in a second, and settling it is more valuable than any
+ * inference we could have made.
+ */
+export function useSetTaskOwner() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, owner }: { id: string; owner: string }) =>
+      api!.updateTask(id, { owner }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['tasks'] });
+      void qc.invalidateQueries({ queryKey: ['open-loops'] });
+      void qc.invalidateQueries({ queryKey: ['people'] });
+    },
+  });
+}
+
 export function useDeleteSession() {
   const api = useApi();
   const qc = useQueryClient();
