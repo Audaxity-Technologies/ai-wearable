@@ -9,6 +9,9 @@
 import { File, UploadType } from 'expo-file-system';
 
 import type {
+  ChatReply,
+  ChatRequest,
+  ChatThread,
   ActionResponse,
   ActionType,
   AnalysisResponse,
@@ -420,6 +423,22 @@ export class AudaxityApi {
   // --- questions (phase D) ---
   /** Returns the resolved filter AND the evidence. The `verdict` is never
    * silently empty: it says which refusal applied, or that nothing matched. */
+  /**
+   * One turn of a conversation. Omit `threadId` to start one; pass it to
+   * follow up on whatever that thread already narrowed to.
+   */
+  chat = (body: ChatRequest) =>
+    this.request<ChatReply>('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  chatThread = (threadId: string) =>
+    this.request<ChatThread>(`/chat/threads/${threadId}`);
+
+  chatThreads = () => this.request<ChatThread[]>('/chat/threads');
+
   askQuestion = (text: string, limit = 20) =>
     this.request<QuestionAnswer>(
       '/questions',

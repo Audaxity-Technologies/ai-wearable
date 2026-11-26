@@ -66,6 +66,26 @@ export default function AskScreen() {
         <ScrollView contentContainerStyle={styles.container}>
           {ask.isError ? <ErrorBanner message={String(ask.error)} /> : null}
 
+          {/* This screen answers one question at a time. Most real
+              recall is a narrowing - "what did Pulkit say", then "and
+              last week" - which needs the search to remember what the
+              last question found. */}
+          <Card>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <Text style={type.heading}>Follow-up questions</Text>
+              <Badge label="new" color={colors.accent} />
+            </Row>
+            <Text style={[type.dim, { marginTop: space.xs }]}>
+              Ask, then narrow it: each question keeps the people, days and
+              places the last one found, so you never repeat yourself.
+            </Text>
+            <Button
+              title="Open chat"
+              onPress={() => router.push('/chat')}
+              style={{ marginTop: space.md }}
+            />
+          </Card>
+
           {!result && !ask.isPending ? (
             <>
               <EmptyState

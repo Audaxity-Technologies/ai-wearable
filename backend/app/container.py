@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from app.config import Settings
 from app.models.analysis import ConversationAnalysis
+from app.models.chat import ChatThread
 from app.models.domain import Job, Segment, Session
 from app.models.actions import Action
 from app.models.integrations import GoogleAccount
@@ -38,6 +39,7 @@ from app.services.retrieval import RetrievalService
 from app.services.pipeline import PipelineService
 from app.services.sessions import SessionService
 from app.services.people import PersonService
+from app.services.chat import ChatService
 from app.services.questions import QuestionParser
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
@@ -79,6 +81,7 @@ class Container:
     person_service: PersonService
     utterance_service: UtteranceService
     question_parser: QuestionParser
+    chat_service: ChatService
     briefing_service: BriefingService
     push: ExpoPushDriver | NullPushDriver
     pipeline: PipelineService
@@ -144,6 +147,14 @@ def build_container(
         people=person_service,
         utterances=utterance_service,
         sessions=sessions_repo,
+    )
+    chat_threads_repo: JsonRepository[ChatThread] = JsonRepository(
+        settings.store_dir / "chat_threads.json", ChatThread
+    )
+    chat_service = ChatService(
+        questions=question_parser,
+        threads=chat_threads_repo,
+        llm=llm_driver,
     )
     task_service = TaskService(tasks=tasks_repo, people=person_service)
     action_engine = ActionEngine(actions=actions_repo)
@@ -256,6 +267,7 @@ def build_container(
         person_service=person_service,
         utterance_service=utterance_service,
         question_parser=question_parser,
+        chat_service=chat_service,
         briefing_service=briefing_service,
         push=push_driver,
         pipeline=pipeline,

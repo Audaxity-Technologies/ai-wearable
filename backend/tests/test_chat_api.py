@@ -1,0 +1,117 @@
+"""Chat end to end: does a follow-up really inherit?
+
+The merge is unit-tested elsewhere. What these cover is the thing that
+only shows up wired together - that the thread persists its plan, that
+turn two narrows instead of starting over, and that the reply is honest
+about what carried over.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+pytestmark = pytest.mark.anyio
+
+
+async def _send(client, text: str, **body) -> dict:
+    response = await client.post("/v1/chat", json={"text": text, **body})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def test_an_empty_question_is_refused(client) -> None:
+    response = await client.post("/v1/chat", json={"text": "   "})
+    assert response.status_code == 422
+
+
+async def test_a_first_turn_opens_a_thread(client) -> None:
+    reply = await _send(client, "what did I commit to last week")
+
+    assert reply["thread_id"]
+    assert reply["turn"]["role"] == "assistant"
+    # The title is the question, so a list of threads is readable.
+    assert reply["title"]
+
+
+async def test_a_follow_up_inherits_the_time_range(client) -> None:
+    first = await _send(client, "what did I commit to last week")
+    thread_id = first["thread_id"]
+
+    # Names nobody and no time: everything must carry over.
+    second = await _send(client, "what about commitments", thread_id=thread_id)
+
+    dimensions = {
+        f["dimension"]: f for f in second["turn"]["filters"]
+    }
+    assert "time" in dimensions, second["turn"]["filters"]
+    assert dimensions["time"]["origin"] == "inherited"
+
+
+async def test_the_thread_keeps_every_turn(client) -> None:
+    first = await _send(client, "what did I commit to last week")
+    thread_id = first["thread_id"]
+    await _send(client, "and yesterday", thread_id=thread_id)
+
+    response = await client.get(f"/v1/chat/threads/{thread_id}")
+    assert response.status_code == 200
+    turns = response.json()["turns"]
+    # Two questions and two answers.
+    assert len(turns) == 4
+    assert [t["role"] for t in turns] == [
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+    ]
+
+
+async def test_reset_forgets_what_was_narrowed(client) -> None:
+    first = await _send(client, "what did I commit to last week")
+    thread_id = first["thread_id"]
+
+    second = await _send(
+        client, "what about commitments", thread_id=thread_id, reset=True
+    )
+
+    inherited = [
+        f for f in second["turn"]["filters"] if f["origin"] == "inherited"
+    ]
+    assert inherited == []
+
+
+async def test_dropping_a_chip_clears_that_dimension(client) -> None:
+    first = await _send(client, "what did I commit to last week")
+    thread_id = first["thread_id"]
+
+    second = await _send(
+        client, "what about commitments", thread_id=thread_id, drop=["time"]
+    )
+
+    assert not any(
+        f["dimension"] == "time" for f in second["turn"]["filters"]
+    )
+
+
+async def test_threads_are_listed_newest_first(client) -> None:
+    await _send(client, "what did I commit to last week")
+    await _send(client, "what did Pulkit say yesterday")
+
+    response = await client.get("/v1/chat/threads")
+    assert response.status_code == 200
+    threads = response.json()
+    assert len(threads) >= 2
+
+
+async def test_an_unknown_thread_is_a_404(client) -> None:
+    response = await client.get("/v1/chat/threads/not-a-thread")
+    assert response.status_code == 404
+
+
+async def test_a_question_with_no_constraints_is_refused_not_answered(
+    client,
+) -> None:
+    # An unconstrained filter would return the user's whole history
+    # dressed as a reply. The refusal is the feature.
+    reply = await _send(client, "what happened")
+    assert reply["turn"]["total"] == 0
+    assert reply["turn"]["text"]

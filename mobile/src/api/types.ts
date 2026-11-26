@@ -497,6 +497,58 @@ export interface QuestionAnswer {
   verdict: string;
 }
 
+// --- chat (multi-turn retrieval) ---
+
+/**
+ * Where a filter came from. `inherited` is the important one: it means the
+ * search is still narrowed by something the user said several turns ago
+ * and has stopped thinking about.
+ */
+export type FilterOrigin = 'said' | 'inherited';
+
+export interface ActiveFilter {
+  /** people | time | place | acts | text - stable, for the drop request. */
+  dimension: string;
+  label: string;
+  origin: FilterOrigin;
+  value: string;
+}
+
+export interface ChatTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  resolved: ResolvedQuestion | null;
+  sources: AskSource[];
+  filters: ActiveFilter[];
+  clarification: Clarification | null;
+  utterances: UtteranceRow[];
+  total: number;
+  dropped_citations: number[];
+}
+
+export interface ChatThread {
+  id: string;
+  user_id: string;
+  title: string;
+  turns: ChatTurn[];
+  state: ResolvedQuestion | null;
+}
+
+export interface ChatReply {
+  thread_id: string;
+  turn: ChatTurn;
+  title: string;
+}
+
+export interface ChatRequest {
+  text: string;
+  thread_id?: string | null;
+  /** Dimensions to stop filtering by, from a chip the user removed. */
+  drop?: string[];
+  reset?: boolean;
+}
+
 // --- bi-temporal memory (phase E) ---
 
 export interface MemoryChange {

@@ -404,7 +404,22 @@ class QuestionParser:
         resolved = await self.parse(
             text, user_id=user_id, tz=tz, now=now, anchor_ranges=anchor_ranges
         )
+        return await self.run(resolved, user_id=user_id, limit=limit)
 
+    async def run(
+        self,
+        resolved: ResolvedQuestion,
+        *,
+        user_id: str,
+        limit: int = 20,
+    ) -> QuestionAnswer:
+        """Execute an already-resolved plan.
+
+        Split out from `answer` so a follow-up can be parsed, MERGED with
+        what the thread already narrowed to, and only then run. Everything
+        below this line used to live in `answer` and is unchanged; the
+        refusals in particular are the same three, in the same order.
+        """
         if resolved.needs_clarification:
             return QuestionAnswer(
                 resolved=resolved,

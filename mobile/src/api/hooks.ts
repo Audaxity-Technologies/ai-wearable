@@ -17,7 +17,12 @@ import { useMemo } from 'react';
 import { useSession as useAuthSession } from '../store/session';
 import { useSettings } from '../store/settings';
 import { AudaxityApi } from './client';
-import type { MemoryKind, SessionStatus, TaskStatus } from './types';
+import type {
+  ChatRequest,
+  MemoryKind,
+  SessionStatus,
+  TaskStatus,
+} from './types';
 
 /** Terminal states: nothing more will change on its own. */
 const SETTLED: SessionStatus[] = ['ready', 'failed'];
@@ -161,6 +166,35 @@ export function useSessionUtterances(sessionId: string) {
  * text would re-show a stale answer for a question whose evidence has since
  * changed.
  */
+/**
+ * One turn of chat.
+ *
+ * The thread id comes back in the reply rather than being invented here,
+ * so the first message and every follow-up go through the same path and
+ * the server stays the only place that knows what a thread has narrowed
+ * to.
+ */
+export function useChat() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ChatRequest) => api!.chat(body),
+    onSuccess: (reply) => {
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'threads'] });
+      queryClient.setQueryData(['chat', 'thread', reply.thread_id], undefined);
+    },
+  });
+}
+
+export function useChatThreads() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['chat', 'threads'],
+    queryFn: () => api!.chatThreads(),
+    enabled: !!api,
+  });
+}
+
 export function useAskQuestion() {
   const api = useApi();
   return useMutation({
