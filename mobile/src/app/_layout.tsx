@@ -18,6 +18,17 @@ import { colors } from '@/ui/theme';
 
 configureNotificationHandler();
 
+/**
+ * Where the stack starts, and what every other route can go back TO.
+ *
+ * Without this the root stack has no declared anchor, and any route that
+ * becomes the first entry - after a reload, a deep link, or a
+ * notification tap - renders with nothing beneath it. Observed exactly
+ * that: the app came back on `chat` with no back arrow and no tab bar,
+ * and there was no way to reach the rest of the app at all.
+ */
+export const unstable_settings = { initialRouteName: '(tabs)' };
+
 export default function RootLayout() {
   const settingsReady = useHydrateSettings();
   const sessionReady = useHydrateSession();
@@ -110,6 +121,10 @@ export default function RootLayout() {
               options={{ title: 'What keeps changing' }}
             />
             <Stack.Screen name="review" options={{ title: 'Your week' }} />
+            {/* Was never declared, which is how it ended up stranding the
+                app: an undeclared route still renders, just with no title
+                and no place in the stack. */}
+            <Stack.Screen name="chat" options={{ title: 'Chat' }} />
           </Stack.Protected>
 
           <Stack.Protected guard={!signedIn}>
