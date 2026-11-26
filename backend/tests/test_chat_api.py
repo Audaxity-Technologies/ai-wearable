@@ -146,3 +146,68 @@ async def test_a_productive_turn_still_becomes_context(client) -> None:
     assert any(
         f["origin"] == "inherited" for f in second["turn"]["filters"]
     )
+
+
+async def test_a_dragged_window_becomes_a_said_time_filter(client) -> None:
+    """The day ring lets the user drag an arc and ask about it.
+
+    That gesture names a window exactly, so it is applied as given rather
+    than round-tripped through a phrase - and it reads as `said`, because
+    the user did say it, with their thumb.
+    """
+    reply = await _send(
+        client,
+        "what was going on here",
+        since="2026-11-26T08:30:00+05:30",
+        until="2026-11-26T10:00:00+05:30",
+        time_label="Thu 8:30-10am",
+    )
+
+    times = [f for f in reply["turn"]["filters"] if f["dimension"] == "time"]
+    assert times, reply["turn"]["filters"]
+    assert times[0]["origin"] == "said"
+    assert times[0]["label"] == "Thu 8:30-10am"
+
+
+async def test_a_window_overrides_what_the_words_resolved_to(client) -> None:
+    # The thumb is more precise than the sentence. If both are present the
+    # window wins, otherwise the gesture would be silently ignored.
+    reply = await _send(
+        client,
+        "what did I say yesterday",
+        since="2026-11-26T08:30:00+05:30",
+        until="2026-11-26T10:00:00+05:30",
+        time_label="Thu morning",
+    )
+
+    times = [f for f in reply["turn"]["filters"] if f["dimension"] == "time"]
+    assert times[0]["label"] == "Thu morning"
+
+
+async def test_half_a_window_is_ignored_rather_than_guessed(client) -> None:
+    """One end is not a narrower search, it is an open-ended one.
+
+    Reading "from 2pm" as "2pm until the end of time" is exactly the quiet
+    widening the chips exist to prevent, so an incomplete frame is dropped.
+    """
+    reply = await _send(
+        client,
+        "what did I commit to last week",
+        since="2026-11-26T08:30:00+05:30",
+    )
+
+    times = [f for f in reply["turn"]["filters"] if f["dimension"] == "time"]
+    assert times, reply["turn"]["filters"]
+    assert times[0]["label"] == "last week"
+
+
+async def test_a_window_with_no_label_still_reads_as_a_time(client) -> None:
+    reply = await _send(
+        client,
+        "what was going on",
+        since="2026-11-26T08:30:00+05:30",
+        until="2026-11-26T10:00:00+05:30",
+    )
+
+    times = [f for f in reply["turn"]["filters"] if f["dimension"] == "time"]
+    assert times[0]["label"].strip() != ""

@@ -547,6 +547,128 @@ export interface ChatRequest {
   /** Dimensions to stop filtering by, from a chip the user removed. */
   drop?: string[];
   reset?: boolean;
+  /**
+   * An exact window, from dragging an arc of the day ring.
+   *
+   * Both ends or neither: half a window is an open-ended search, not a
+   * narrower one, and the server ignores it rather than guessing. Together
+   * they replace whatever the words resolved to, and the chip reads as
+   * `said` - because the user did say it, with their thumb.
+   */
+  since?: string;
+  until?: string;
+  /** What to write on the chip, e.g. "Thu 2-4pm". */
+  time_label?: string;
+}
+
+// --- the day ring ---
+
+/**
+ * One sentence, placed on the dial. Carries its own id so a tap can land on
+ * the sentence rather than the top of the conversation.
+ */
+export interface DayMoment {
+  utterance_id: string;
+  at_min: number;
+  text: string;
+  act: SpeechAct | null;
+}
+
+/**
+ * One continuous stretch of recording at one place.
+ *
+ * Not one per session: a conversation that moved from the office to a cafe
+ * is two arcs, because "where was I at four" is the question being asked.
+ * A gap between arcs is a real gap - the phone discards quiet audio, and on
+ * this hardware the OS sometimes freezes the app outright, which the user
+ * needs to see rather than have smoothed over.
+ */
+export interface DayArc {
+  session_id: string;
+  /** Minutes from LOCAL midnight, 0-1440. */
+  start_min: number;
+  end_min: number;
+  /** The stretch ran past the edge of this day and was clipped. */
+  continues_before: boolean;
+  continues_after: boolean;
+  status: SessionStatus;
+  title: string | null;
+  /** `null` when place capture was off or there was no fix. Never guessed. */
+  place_name: string | null;
+  /** Stable identity of that place. Colour by this, never by the name: every
+   *  un-geocoded fix shares the name "an unnamed place". */
+  place_key: string;
+  people: string[];
+  /** Talked about, not present. A different question from `people`. */
+  mentioned: string[];
+  wall_s: number;
+  talk_s: number;
+  /** talk_s / wall_s. Drawn as thickness. Not a confidence score. */
+  density: number;
+  /** Seconds of this stretch that actually had a location fix. */
+  place_known_s: number;
+  utterance_count: number;
+  act_counts: Record<string, number>;
+  highlights: DayMoment[];
+}
+
+export interface DayPlace {
+  key: string;
+  name: string;
+  minutes: number;
+  arc_count: number;
+}
+
+export interface DayPerson {
+  person_id: string;
+  name: string;
+  minutes: number;
+  arc_count: number;
+  /** False when they were only talked about, never in the room. */
+  present: boolean;
+}
+
+/** Something lined up for this day: the forward half of the dial. */
+export interface DayPlan {
+  task_id: string;
+  title: string;
+  /** `null` for a commitment due today with no time of day. */
+  at_min: number | null;
+  owner: string | null;
+  /** False when a time was extracted but not pinned down. Never placed
+   *  silently: a dawn alarm for an evening interview is the failure case. */
+  confident: boolean;
+  done: boolean;
+}
+
+export interface DayRing {
+  date: string;
+  tz: string;
+  is_today: boolean;
+  /** Minutes from local midnight, only when `is_today`. */
+  now_min: number | null;
+  arcs: DayArc[];
+  places: DayPlace[];
+  people: DayPerson[];
+  plans: DayPlan[];
+  recorded_s: number;
+  talk_s: number;
+  session_count: number;
+  /** `null` on an empty day - minute zero is midnight, not "no data". */
+  first_min: number | null;
+  last_min: number | null;
+}
+
+export interface DaySummary {
+  date: string;
+  recorded_s: number;
+  talk_s: number;
+  session_count: number;
+  place_names: string[];
+}
+
+export interface DaySummaryList {
+  days: DaySummary[];
 }
 
 // --- bi-temporal memory (phase E) ---

@@ -24,7 +24,7 @@
  * searched everything.
  */
 
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -57,10 +57,34 @@ const SUGGESTIONS = [
   'what was decided at the office',
 ];
 
+/** Shown when the thread arrived from the day ring with a window already
+ *  set. None of them names a time: the chip is the time. */
+const FRAMED_SUGGESTIONS = [
+  'what was going on',
+  'did I agree to anything',
+  'who was I talking to',
+];
+
 export default function ChatScreen() {
   const router = useRouter();
   const chat = useChat();
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  /**
+   * A window dragged on the day ring, if we arrived from there.
+   *
+   * Sent with the FIRST question only. After that the thread carries the
+   * time range itself - `time` is one of the inherited dimensions - and
+   * re-sending it every turn would make it impossible to drop the chip:
+   * the user would remove it and the next question would put it straight
+   * back.
+   */
+  const frame = useLocalSearchParams<{
+    since?: string;
+    until?: string;
+    label?: string;
+  }>();
+  const framed = Boolean(frame.since && frame.until);
 
   const [threadId, setThreadId] = useState<string | null>(null);
   const [turns, setTurns] = useState<ChatTurn[]>([]);
@@ -100,6 +124,14 @@ export default function ChatScreen() {
           thread_id: threadId,
           drop: options?.drop,
           reset: options?.reset,
+          // First turn only: see `frame` above.
+          ...(threadId === null && framed
+            ? {
+                since: frame.since,
+                until: frame.until,
+                time_label: frame.label,
+              }
+            : null),
         });
         setThreadId(reply.thread_id);
         setTurns((prev) => [...prev, reply.turn]);
@@ -107,7 +139,7 @@ export default function ChatScreen() {
         setError(e instanceof Error ? e.message : String(e));
       }
     },
-    [chat, threadId],
+    [chat, threadId, framed, frame.since, frame.until, frame.label],
   );
 
   /** Removing a chip re-runs the SAME question without that filter. */
@@ -144,13 +176,21 @@ export default function ChatScreen() {
       >
         {turns.length === 0 ? (
           <EmptyState
-            title="Ask about anything you recorded"
-            detail="Each question narrows the last one, so you can follow up without repeating yourself. Answers only ever come from your own conversations."
+            title={
+              framed
+                ? `Ask about ${frame.label ?? 'that stretch'}`
+                : 'Ask about anything you recorded'
+            }
+            detail={
+              framed
+                ? 'This thread starts narrowed to the time you picked on the ring. The chip below says so, and you can remove it.'
+                : 'Each question narrows the last one, so you can follow up without repeating yourself. Answers only ever come from your own conversations.'
+            }
           />
         ) : null}
 
         {turns.length === 0
-          ? SUGGESTIONS.map((suggestion) => (
+          ? (framed ? FRAMED_SUGGESTIONS : SUGGESTIONS).map((suggestion) => (
               <Pressable
                 key={suggestion}
                 onPress={() => void send(suggestion)}

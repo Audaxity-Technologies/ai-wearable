@@ -32,6 +32,13 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="day"
+        options={{
+          title: 'Day',
+          tabBarIcon: ({ color }) => <Glyph char="◍" color={color} />,
+        }}
+      />
+      <Tabs.Screen
         name="conversations"
         options={{
           title: 'Talks',

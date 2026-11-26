@@ -17,6 +17,8 @@ import type {
   AnalysisResponse,
   AskResult,
   CaptureReceipt,
+  DayRing,
+  DaySummaryList,
   HealthResponse,
   IngestAccepted,
   MemoryKind,
@@ -419,6 +421,22 @@ export class AudaxityApi {
   // --- utterances (phase C) ---
   utterancesForSession = (sessionId: string) =>
     this.request<UtteranceList>(`/utterances/by-session/${sessionId}`);
+
+  // --- the day ring ---
+  /** `date` is a local YYYY-MM-DD; omit it for today in the user's zone. */
+  day = (date?: string | null, tz?: string | null) =>
+    this.request<DayRing>('/day', undefined, {
+      date: date ?? undefined,
+      tz: tz ?? undefined,
+    });
+
+  /** Recent days, newest first. Includes empty days deliberately: the gap
+   *  is the information. */
+  days = (limit = 14, tz?: string | null) =>
+    this.request<DaySummaryList>('/day/days', undefined, {
+      limit,
+      tz: tz ?? undefined,
+    });
 
   // --- questions (phase D) ---
   /** Returns the resolved filter AND the evidence. The `verdict` is never

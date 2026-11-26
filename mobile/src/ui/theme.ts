@@ -27,6 +27,31 @@ export const actColors: Record<string, string> = {
   discussion: colors.textFaint,
 };
 
+/**
+ * One colour per place on the day ring.
+ *
+ * Assigned by how long the day was spent somewhere, not by name, so the
+ * place you were at most is always the first colour and a day reads the
+ * same way twice. Six is deliberate: beyond that they stop being
+ * distinguishable at the width of a tick mark, and a seventh place in one
+ * day shares with the first rather than introducing a hue nobody can name.
+ *
+ * Chosen to stay apart on the dark background AND to differ in lightness as
+ * well as hue, so the ring is still readable without colour vision.
+ */
+export const placePalette = [
+  '#4C8DFF',
+  '#34C77B',
+  '#F2B035',
+  '#A78BFA',
+  '#38BDF8',
+  '#FB7185',
+] as const;
+
+/** Recorded, but we were never told where. Never a palette colour: an
+ *  absence of data must not look like a place. */
+export const placeUnknown = '#5A6478';
+
 export const space = {
   xs: 4,
   sm: 8,

@@ -174,6 +174,34 @@ export function useSessionUtterances(sessionId: string) {
  * the server stays the only place that knows what a thread has narrowed
  * to.
  */
+/**
+ * One day's ring.
+ *
+ * Refetches while the day is today, because a conversation recorded five
+ * minutes ago is still moving through the pipeline and its arc grows denser
+ * as utterances land. A past day is settled and polling it would be waste.
+ */
+export function useDay(date: string | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['day', date ?? 'today'],
+    queryFn: () => api!.day(date),
+    enabled: !!api,
+    refetchInterval: (query) =>
+      query.state.data?.is_today ? 20000 : false,
+  });
+}
+
+/** The date strip. Includes empty days: the gap is the information. */
+export function useDays(limit = 14) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['days', limit],
+    queryFn: () => api!.days(limit),
+    enabled: !!api,
+  });
+}
+
 export function useChat() {
   const api = useApi();
   const queryClient = useQueryClient();

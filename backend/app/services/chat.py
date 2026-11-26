@@ -52,7 +52,11 @@ from app.models.chat import (
     FilterOrigin,
     TurnRole,
 )
-from app.models.questions import QuestionKind, ResolvedQuestion
+from app.models.questions import (
+    QuestionKind,
+    ResolvedQuestion,
+    ResolvedTimeRange,
+)
 from app.core.when import TimeRange
 from app.repositories.base import Repository
 from app.services.llm.ask_prompts import ASK_SYSTEM_PROMPT
@@ -211,6 +215,55 @@ def merge(
     return merged, filters
 
 
+def _apply_frame(
+    resolved: ResolvedQuestion,
+    *,
+    since: dt.datetime | None,
+    until: dt.datetime | None,
+    label: str | None,
+) -> None:
+    """Overwrite the time dimension with a window the UI measured.
+
+    This is the one place a constraint enters without having been parsed from
+    words, and it is allowed for one reason: dragging an arc of the day ring
+    IS the user saying when. Round-tripping that gesture through a phrase and
+    back would be a needless place to lose precision the UI already had.
+
+    Both ends are required. Half a window is not a narrower search, it is an
+    open-ended one, and silently treating "from 2pm" as "2pm until the end of
+    time" is the kind of quiet widening the chips exist to prevent - so an
+    incomplete frame is ignored rather than guessed at.
+    """
+    if since is None or until is None:
+        return
+    start, end = (since, until) if since <= until else (until, since)
+    if start == end:
+        return
+    resolved.time_range = ResolvedTimeRange(
+        start=start, end=end, label=(label or "").strip() or _window_label(start, end)
+    )
+    resolved.time_phrase = resolved.time_range.label
+
+
+def _window_label(start: dt.datetime, end: dt.datetime) -> str:
+    """A readable fallback, in the window's own offset.
+
+    Only used when the client sends no label. The client should: it knows the
+    user's locale and the day being looked at, and this cannot.
+    """
+    # Built by hand rather than with a format string: the obvious "%-d %b"
+    # is a GNU extension and raises on Windows, which is where this is
+    # developed.
+    def stamp(value: dt.datetime, *, with_date: bool) -> str:
+        clock = f"{value.hour:02d}:{value.minute:02d}"
+        if not with_date:
+            return clock
+        return f"{value.day} {value.strftime('%b')} {clock}"
+
+    same_day = start.date() == end.date()
+    return f"{stamp(start, with_date=not same_day)}-{stamp(end, with_date=not same_day)}"
+
+
 def format_utterances(rows: list[dict]) -> str:
     """Number the evidence for the model, one line each.
 
@@ -281,6 +334,9 @@ class ChatService:
         thread_id: str | None = None,
         drop: list[str] | None = None,
         reset: bool = False,
+        since: dt.datetime | None = None,
+        until: dt.datetime | None = None,
+        time_label: str | None = None,
         now: dt.datetime | None = None,
     ) -> ChatReply:
         thread = await self._load(thread_id, user_id)
@@ -303,6 +359,7 @@ class ChatService:
         current = await self._questions.parse(
             text, user_id=user_id, tz=tz, now=now, anchor_ranges=anchors
         )
+        _apply_frame(current, since=since, until=until, label=time_label)
         merged, filters = merge(previous, current, drop=drop)
 
         thread.turns.append(ChatTurn(role=TurnRole.USER, text=text.strip()))

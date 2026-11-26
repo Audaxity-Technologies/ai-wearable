@@ -22,6 +22,7 @@ and a user who believes they searched everything.
 
 from __future__ import annotations
 
+import datetime as dt
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -109,6 +110,23 @@ class ChatRequest(BaseModel):
     drop: list[str] = Field(default_factory=list)
     #: Forget everything carried over and treat this as a fresh question.
     reset: bool = False
+
+    #: An explicit time frame, set by the UI rather than parsed from words.
+    #:
+    #: The day ring lets the user drag an arc of the dial and ask about it.
+    #: That gesture names a window far more precisely than any phrase could,
+    #: and it must not have to survive a round trip through English: asking
+    #: the parser to understand "between 14:05 and 16:40" to get back what
+    #: the UI already knew exactly would be a needless place to lose.
+    #:
+    #: Both must be given, and together they REPLACE anything the text
+    #: resolved to - so the chip reads as `said`, because the user did say
+    #: it, with their thumb.
+    since: dt.datetime | None = None
+    until: dt.datetime | None = None
+    #: What to write on the chip, e.g. "Tue 2-4pm". Generated from the
+    #: window when absent.
+    time_label: str | None = None
 
 
 class ChatReply(BaseModel):

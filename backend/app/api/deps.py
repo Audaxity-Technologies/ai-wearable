@@ -16,6 +16,7 @@ from app.services.pipeline import PipelineService
 from app.services.sessions import SessionService
 from app.services.people import PersonService
 from app.services.chat import ChatService
+from app.services.day import DayService
 from app.services.questions import QuestionParser
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
@@ -101,6 +102,12 @@ def get_chat_service(
     return container.chat_service
 
 
+def get_day_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> DayService:
+    return container.day_service
+
+
 def get_auth_service(
     container: Annotated[Container, Depends(get_container)],
 ) -> AuthService:
@@ -146,6 +153,7 @@ UtteranceServiceDep = Annotated[
 ]
 QuestionParserDep = Annotated[QuestionParser, Depends(get_question_parser)]
 ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+DayServiceDep = Annotated[DayService, Depends(get_day_service)]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 BriefingServiceDep = Annotated[BriefingService, Depends(get_briefing_service)]
 CurrentUserId = Annotated[str, Depends(resolve_user_id)]

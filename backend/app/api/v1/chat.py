@@ -54,6 +54,9 @@ async def send(
         thread_id=body.thread_id,
         drop=body.drop,
         reset=body.reset,
+        since=body.since,
+        until=body.until,
+        time_label=body.time_label,
     )
 
 
