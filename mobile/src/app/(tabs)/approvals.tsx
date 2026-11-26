@@ -36,6 +36,11 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
+import {
+  alarmTimeFrom,
+  describeOutcome,
+  setAlarm,
+} from '@/actions/alarm';
 import { DatePrompt } from '@/ui/DatePrompt';
 import { colors, space, type } from '@/ui/theme';
 
@@ -64,12 +69,66 @@ export default function ApprovalsScreen() {
           'Could not complete',
           result.execution_result ?? 'The action failed.',
         );
+        return;
       }
+      offerAlarm(result);
     } catch (error) {
       Alert.alert('Approval failed', String(error));
     } finally {
       setWorking(null);
     }
+  }
+
+  /**
+   * A reminder with a clock time can become a real alarm, but only if the
+   * user says so a second time.
+   *
+   * Approving the reminder is consent to record it, not consent to make the
+   * phone shout at them at six in the morning - and the time came out of
+   * speech, so it can be wrong in the specific way that matters here:
+   * "छे बजे" is six o'clock with no morning or evening in it at all. The
+   * clock app is where that gets checked, by a human, before it is real.
+   */
+  function offerAlarm(action: ActionResponse) {
+    if (action.type !== 'reminder') return;
+    const at = alarmTimeFrom(action.payload);
+    if (!at) return;  // A day without an hour is not an alarm.
+
+    const clock = `${String(at.hour).padStart(2, '0')}:${String(
+      at.minute,
+    ).padStart(2, '0')}`;
+
+    // This dialog is the ONLY gate. On this phone the intent creates an
+    // enabled alarm immediately, and no public intent can delete a
+    // scheduled one, so a wrong time here is the user's to undo by hand.
+    const warning = action.needs_clarification
+      ? '\n\nThe time came from speech and the morning/evening was not ' +
+        'clear, so check it carefully.'
+      : '';
+
+    Alert.alert(
+      `Set an alarm for ${clock}?`,
+      `${action.title}.\n\nThis creates a real alarm in your clock app. ` +
+        `You would have to delete it there yourself.${warning}`,
+      [
+        { text: 'No thanks', style: 'cancel' },
+        {
+          text: `Set ${clock}`,
+          onPress: () => {
+            void setAlarm({
+              hour: at.hour,
+              minute: at.minute,
+              message: action.title,
+            }).then((outcome) => {
+              Alert.alert(
+                outcome === 'sent' ? 'Alarm sent' : 'No alarm set',
+                describeOutcome(outcome),
+              );
+            });
+          },
+        },
+      ],
+    );
   }
 
   function onReject(action: ActionResponse) {
