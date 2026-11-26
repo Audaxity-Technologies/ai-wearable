@@ -167,6 +167,33 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
     if match:
         return time(0, 0), _strip(text, match), False
 
+    # "7 in the morning", "8 in the evening", "9 at night".
+    #
+    # Extremely common in speech and, unusually, self-disambiguating: the
+    # part of day says which half, so this is one of the few spoken forms
+    # that is CONFIDENT rather than ambiguous.
+    #
+    # It has to run before the vague "morning" rule below, which would
+    # otherwise match on the part of day, return no clock time at all,
+    # and throw the hour away. That is what happened to a real item: the
+    # extractor copied "at 7 in the morning" and the time came back None.
+    match = re.search(
+        # "the" is optional because "at night" is said without it, while
+        # "in the morning" is said with it.
+        r"\b(\d{1,2})\s*(?:o'?clock\s*)?(?:in|at)\s+(?:the\s+)?"
+        r"(morning|afternoon|evening|night)\b",
+        text,
+    )
+    if match:
+        hour = int(match.group(1))
+        part = match.group(2)
+        if 1 <= hour <= 12:
+            if part == "morning":
+                hour = hour % 12
+            elif hour != 12:
+                hour = (hour % 12) + 12
+            return time(hour, 0), _strip(text, match), False
+
     # "छे बजे", "6 baje", "shaam ko 6 baje" - a Hindi clock time.
     #
     # Added after the first real recording. The extractor did its half
@@ -231,6 +258,42 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
         if 13 <= hour <= 23:
             # "at 18" can only be the 24-hour clock, so it is not vague.
             return time(hour, 0), _strip(text, match), False
+
+    # "4 tomorrow", "tomorrow 4", "kal 5" - an hour with no preposition at
+    # all, sitting next to a day word.
+    #
+    # This is not a phrasing people use so much as one the EXTRACTOR
+    # produces: asked to copy the time expression verbatim, it returned
+    # "4 tomorrow" for "meeting Rohan at 4 tomorrow", dropping the very
+    # word the rule above depends on. The commitment then arrived with a
+    # date and no time, so no alarm was offered.
+    #
+    # A day word next to the number is what makes this safe. "4 November"
+    # is a date and must stay one; "4 tomorrow" cannot be anything but an
+    # hour, because tomorrow is already the day.
+    day_words = (
+        r"tomorrow|today|tonight|yesterday|kal|aaj|parso|parson"
+        r"|" + "|".join(WEEKDAYS)
+    )
+    match = re.search(
+        rf"\b(\d{{1,2}})\s+(?:{day_words})\b"
+        rf"|\b(?:{day_words})\s+(\d{{1,2}})(?!\s*(?:[:.]|\d|am|pm|st|nd|rd|th))\b",
+        text,
+    )
+    if match:
+        # Strip ONLY the number, never the day word beside it. Removing
+        # the whole match took "tomorrow" out with the "4" and left
+        # nothing for the date rules to read, so "4 tomorrow" resolved to
+        # four o'clock on no particular day.
+        index = 1 if match.group(1) else 2
+        start, end = match.span(index)
+        rest = re.sub(r"\s+", " ", text[:start] + " " + text[end:]).strip()
+
+        hour = int(match.group(index))
+        if 1 <= hour <= 12:
+            return time(hour, 0), rest, True
+        if 13 <= hour <= 23:
+            return time(hour, 0), rest, False
 
     # "at 6 o'clock" - same thing, said longhand.
     match = re.search(r"\b(\d{1,2})\s*o'?clock\b", text)

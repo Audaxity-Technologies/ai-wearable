@@ -382,3 +382,93 @@ def test_prepositions_before_words_still_strip(
     phrase: str, expected: date
 ) -> None:
     assert resolve_due(phrase, ANCHOR).date == expected
+
+
+# --- an hour with no preposition, beside a day word --------------------
+#
+# Not a phrasing people use so much as one the EXTRACTOR produces. Asked
+# to copy the time expression verbatim it returned "4 tomorrow" for "I'm
+# meeting Rohan at 4 tomorrow", dropping the "at" that the rule above
+# needs, and the commitment arrived with a date and no time.
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    ["4 tomorrow", "tomorrow 4", "kal 4", "4 kal"],
+)
+def test_an_hour_beside_a_day_word_is_read(phrase: str) -> None:
+    assert resolve_due(phrase, ANCHOR).time == time(4, 0)
+
+
+def test_the_day_word_survives_the_hour_being_taken() -> None:
+    # Stripping the whole match removed "tomorrow" along with the "4" and
+    # left nothing for the date rules, so this resolved to four o'clock on
+    # no particular day.
+    resolved = resolve_due("4 tomorrow", ANCHOR)
+    assert resolved.date == date(2026, 11, 20)
+    assert resolved.time == time(4, 0)
+
+
+def test_a_weekday_also_counts_as_a_day_word() -> None:
+    resolved = resolve_due("Friday 7", ANCHOR)
+    assert resolved.date == date(2026, 11, 20)
+    assert resolved.time == time(7, 0)
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        # A number beside a MONTH is a date, and must stay one.
+        "4 November",
+        "November 4",
+        "21 November",
+        "in 4 days",
+        "4 weeks",
+    ],
+)
+def test_a_number_beside_a_month_stays_a_date(phrase: str) -> None:
+    assert resolve_due(phrase, ANCHOR).time is None
+
+
+# --- "7 in the morning" ------------------------------------------------
+#
+# Common in speech and, unusually, self-disambiguating: the part of day
+# says which half, so these are CONFIDENT where a bare "at 7" is not.
+#
+# The rule has to run before the vague "morning" rule, which otherwise
+# matches the part of day, returns no clock time and throws the hour
+# away. A real extracted item came through as "at 7 in the morning" with
+# time=None for exactly that reason.
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [
+        ("7 in the morning", time(7, 0)),
+        ("at 7 in the morning", time(7, 0)),
+        ("8 in the evening", time(20, 0)),
+        ("9 at night", time(21, 0)),
+        ("9 in the night", time(21, 0)),
+        ("2 in the afternoon", time(14, 0)),
+        ("12 in the afternoon", time(12, 0)),
+        ("7 o'clock in the evening", time(19, 0)),
+    ],
+)
+def test_a_part_of_day_pins_the_hour(phrase: str, expected: time) -> None:
+    assert resolve_due(phrase, ANCHOR).time == expected
+
+
+def test_a_part_of_day_with_a_date_is_confident() -> None:
+    # Nothing left to guess: the day is known and the half is stated.
+    resolved = resolve_due("tomorrow at 7 in the morning", ANCHOR)
+    assert resolved.date == date(2026, 11, 20)
+    assert resolved.time == time(7, 0)
+    assert resolved.resolution is DateResolution.CONFIDENT
+
+
+def test_a_part_of_day_with_no_hour_is_still_vague() -> None:
+    # "tomorrow morning" has no clock time in it and must not gain one.
+    resolved = resolve_due("tomorrow morning", ANCHOR)
+    assert resolved.date == date(2026, 11, 20)
+    assert resolved.time is None
+    assert resolved.resolution is DateResolution.AMBIGUOUS

@@ -290,6 +290,39 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
     they are assignments or requirements, not the speaker's own commitment.
     Politeness is not hedging: "kar dijiyega" is still a real request.
 
+16. SOMETHING HAPPENING AT A STATED TIME IS AN ITEM, even when nobody
+    promises anything about it.
+
+    People do not narrate their lives as commitments. They say "my flight
+    is at seven", "the match starts at eight", "interview hai paanch
+    baje" - plain facts about the day, with a time in them. Each of those
+    is the most useful thing in the sentence, because a time is the one
+    detail a person cannot act on after it has passed.
+
+    Do not wait to be asked. "Remind me" is one way to want a reminder;
+    having something at seven in the morning is another, and most people
+    never say the first.
+
+    The failure this exists to prevent, from a real recording:
+
+      "The flight is at 7 in the morning so I should sleep early."
+        -> WRONG: one item, "Sleep early", with no time at all.
+           The flight at 7 - the only part that is fixed, the only part
+           worth waking up for - was dropped in favour of a vaguer
+           intention derived from it.
+        -> RIGHT: an item for the flight at 7, with due_raw "at 7 in the
+           morning". "Sleep early" may be a second item; it must never
+           replace the first.
+
+    When a sentence holds both an event at a time AND an intention that
+    follows from it, the EVENT is the item that matters. Extract it even
+    if it is phrased as news rather than a plan.
+
+    Choose the act as usual: something the speaker must attend is a
+    `requirement`, something they have taken on is a `commitment`,
+    something merely mentioned as happening is `discussion`. Getting the
+    act slightly wrong is recoverable; losing the time is not.
+
 ## Output format
 
 {
