@@ -42,6 +42,7 @@ from app.services.analysis import AnalysisService
 from app.services.memory import MemoryService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
+from app.services.transcription import hallucination
 from app.services.transcription.base import TranscriptionDriver
 
 logger = get_logger(__name__)
@@ -298,9 +299,20 @@ class PipelineService:
         filename = segment.blob_key.rsplit("/", 1)[-1]
         result = await self._driver.transcribe(audio, filename=filename)
 
-        segment.text = result.text
+        # Whisper does not return nothing for silence - it invents. A quiet
+        # segment comes back as ". Thank you." or, observed on the first
+        # real morning, "Oh, I'm going to interview you tomorrow.", which
+        # is a fabricated commitment sitting next to a real one. Blanking
+        # it here keeps it out of extraction entirely.
+        #
+        # The segment stays TRANSCRIBED rather than becoming an error: the
+        # audio was captured and processed successfully, and there turned
+        # out to be no speech in it. That is "silent", not "failed", and
+        # the capture receipt depends on the difference.
+        invented = hallucination.is_hallucinated(result.text)
+        segment.text = "" if invented else result.text
         segment.language = result.language
-        segment.spans = result.spans
+        segment.spans = [] if invented else result.spans
         if result.duration_s:
             segment.duration_s = result.duration_s
         segment.status = SegmentStatus.TRANSCRIBED
@@ -315,7 +327,10 @@ class PipelineService:
             segment_id=segment.id,
             provider=result.provider,
             model=result.model,
-            char_count=len(result.text),  # length only, never the text
+            char_count=len(segment.text),  # length only, never the text
+            # Surfaced so a filter that starts eating real speech is
+            # visible in the logs rather than silently deleting it.
+            discarded_as_filler=invented,
         )
 
         await self._maybe_finalize(segment.session_id)

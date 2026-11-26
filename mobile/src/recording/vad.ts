@@ -46,11 +46,28 @@
  * Metering is in dBFS: 0 is clipping, -160 is digital silence. A quiet room
  * sits around -50 to -60, ordinary speech nearby around -30 to -20.
  *
- * -45 is deliberately permissive. The cost of letting a quiet segment through
- * is a few cents; the cost of dropping a real commitment is the product's
- * whole promise. When this is wrong it should be wrong towards keeping audio.
+ * -35, raised from -45 after the first real day of wear.
+ *
+ * The original reasoning was that letting a quiet segment through costs a
+ * few cents while dropping a real commitment costs the product's promise,
+ * so err towards keeping audio. The first morning showed the cost is not a
+ * few cents: of eight segments, six were near-silence, and Whisper does not
+ * return nothing for near-silence - it INVENTS. Those six came back as
+ * ". Thank you.", "I'm going to go to the next video.", a line of
+ * Portuguese, and - worst - "Oh, I'm going to interview you tomorrow.",
+ * a fabricated commitment that echoed a real Hindi sentence nearby.
+ *
+ * So the asymmetry is the other way round from what it looked like. A
+ * dropped quiet segment loses audio that was probably silence. A kept quiet
+ * segment can manufacture a commitment the user never made, and put it in
+ * their task list. Silence is not neutral here; it is actively dangerous.
+ *
+ * -35 is roughly conversational speech at arm's length. Speech across a
+ * room may now be dropped. That is the trade being made deliberately, and
+ * the skip counter on the home screen is what makes it visible rather than
+ * silent.
  */
-export const SPEECH_DB = -45;
+export const SPEECH_DB = -35;
 
 /**
  * Seconds of sound a segment needs before it is worth uploading. Equal to
