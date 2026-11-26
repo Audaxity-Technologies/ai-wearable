@@ -138,3 +138,76 @@ def test_resolution_follows_the_users_timezone_not_utc() -> None:
     utc_equivalent = late_night.astimezone(ZoneInfo("UTC"))
     assert utc_equivalent.date() == date(2026, 11, 19)
     assert resolve_due("tomorrow", utc_equivalent).date == date(2026, 11, 20)
+
+
+# --- Hindi clock times -------------------------------------------------
+#
+# Added after the first real wear. The extractor copied "छे बजये" into
+# due_raw correctly and this parser returned nothing, so a genuine
+# commitment - an interview at six - landed with no time at all. A parser
+# that knows "kal" but not "छे बजे" only looks finished.
+
+
+@pytest.mark.parametrize(
+    ("phrase", "hour"),
+    [
+        ("छे बजे", 6),
+        # Exactly as Whisper transcribed it: "baje" misspelt.
+        ("छे बजये", 6),
+        ("आठ बजे", 8),
+        ("6 baje", 6),
+        ("chhe baje", 6),
+        ("das baje", 10),
+        ("barah baje", 12),
+    ],
+)
+def test_a_hindi_clock_time_is_read(phrase: str, hour: int) -> None:
+    resolved = resolve_due(phrase, ANCHOR)
+    assert resolved.time == time(hour, 0)
+
+
+def test_a_bare_hindi_hour_stays_ambiguous() -> None:
+    # "छे बजे" is as ambiguous as a bare "at six". Turning an evening
+    # interview into a morning one is the error that actually costs
+    # something, so the app must ask rather than this guessing.
+    resolved = resolve_due("छे बजे", ANCHOR)
+    assert resolved.resolution is DateResolution.AMBIGUOUS
+
+
+@pytest.mark.parametrize(
+    ("phrase", "expected"),
+    [
+        ("subah 7 baje", time(7, 0)),
+        ("सुबह 7 बजे", time(7, 0)),
+        ("shaam ko 6 baje", time(18, 0)),
+        ("शाम 6 बजे", time(18, 0)),
+        ("raat 9 baje", time(21, 0)),
+        ("dopahar 1 baje", time(13, 0)),
+    ],
+)
+def test_a_hindi_part_of_day_fixes_the_half(
+    phrase: str, expected: time
+) -> None:
+    assert resolve_due(phrase, ANCHOR).time == expected
+
+
+def test_a_hindi_day_and_clock_time_together_are_confident() -> None:
+    # The case from the real recording's shape: a day word and a clock
+    # time in one Hinglish phrase.
+    resolved = resolve_due("kal shaam 6 baje", ANCHOR)
+    assert resolved.date == date(2026, 11, 20)
+    assert resolved.time == time(18, 0)
+    assert resolved.resolution is DateResolution.CONFIDENT
+
+
+def test_an_hour_out_of_range_is_not_a_clock_time() -> None:
+    # "25 baje" is not a time; it must not silently become one.
+    assert resolve_due("25 baje", ANCHOR).time is None
+
+
+def test_english_phrases_are_unaffected() -> None:
+    # The Hindi branch runs before the English vague-time one, so guard
+    # against it swallowing anything it should not.
+    assert resolve_due("tomorrow 5pm", ANCHOR).time == time(17, 0)
+    assert resolve_due("by Friday", ANCHOR).date == date(2026, 11, 20)
+    assert resolve_due("this evening", ANCHOR).date == date(2026, 11, 19)

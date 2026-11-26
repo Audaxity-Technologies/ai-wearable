@@ -52,6 +52,36 @@ MONTHS: dict[str, int] = {
     "december": 12, "dec": 12,
 }
 
+#: Hindi hour words, Devanagari and romanised, as Whisper actually writes
+#: them. The spellings are deliberately generous: a transcript of speech is
+#: not spelt consistently, and the first real recording produced "छे बजये"
+#: - "baje" misspelt - which a strict table would have missed.
+HINDI_HOURS: dict[str, int] = {
+    "एक": 1, "ek": 1,
+    "दो": 2, "do": 2,
+    "तीन": 3, "teen": 3,
+    "चार": 4, "char": 4, "chaar": 4,
+    "पांच": 5, "पाँच": 5, "paanch": 5, "panch": 5,
+    "छे": 6, "छह": 6, "छः": 6, "chhe": 6, "chhah": 6, "chah": 6,
+    "सात": 7, "saat": 7,
+    "आठ": 8, "aath": 8,
+    "नौ": 9, "nau": 9,
+    "दस": 10, "das": 10,
+    "ग्यारह": 11, "gyarah": 11,
+    "बारह": 12, "barah": 12,
+}
+
+#: "o'clock" in Hindi, in the spellings Whisper produces.
+_BAJE = r"(?:बजकर|बजये|बजे|बज|bajey|baje|baj)"
+
+#: Which half of the day a Hindi time-of-day word means.
+_HINDI_MERIDIEM: dict[str, str] = {
+    "subah": "am", "सुबह": "am",
+    "dopahar": "pm", "दोपहर": "pm",
+    "shaam": "pm", "शाम": "pm",
+    "raat": "pm", "रात": "pm",
+}
+
 #: Leading words that carry no date information.
 _LEADING_NOISE = re.compile(
     r"^(?:by|before|on|at|due|until|till|no later than|sometime|the)\s+"
@@ -113,6 +143,42 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
     match = re.search(r"\bmidnight\b", text)
     if match:
         return time(0, 0), _strip(text, match), False
+
+    # "छे बजे", "6 baje", "shaam ko 6 baje" - a Hindi clock time.
+    #
+    # Added after the first real recording. The extractor did its half
+    # correctly, copying "छे बजये" verbatim into due_raw, and this parser
+    # returned nothing - so a genuine commitment landed with no time at
+    # all. The Hindi DAY words were here since yesterday; the clock was
+    # not, and a deadline parser that knows "kal" but not "छे बजे" only
+    # looks finished.
+    hour_names = "|".join(sorted(HINDI_HOURS, key=len, reverse=True))
+    match = re.search(rf"\b(\d{{1,2}}|{hour_names})\s*{_BAJE}", text)
+    if match:
+        token = match.group(1)
+        hour = int(token) if token.isdigit() else HINDI_HOURS[token]
+        if 1 <= hour <= 12:
+            # Which half of the day? Only a Hindi time-of-day word in the
+            # same phrase can say. Without one, "छे बजे" is exactly as
+            # ambiguous as a bare "at six" in English, and turning an
+            # evening interview into a morning one is the error that
+            # actually costs something.
+            meridiem = next(
+                (
+                    half
+                    for word, half in _HINDI_MERIDIEM.items()
+                    if re.search(rf"\b{word}\b", text)
+                ),
+                None,
+            )
+            rest = _strip(text, match)
+            if meridiem == "pm":
+                return time((hour % 12) + 12, 0), rest, False
+            if meridiem == "am":
+                return time(hour % 12, 0), rest, False
+            # No part of day given: return the hour but keep it vague, so
+            # the app asks instead of inventing an AM or a PM.
+            return time(hour, 0), rest, True
 
     match = re.search(
         r"\b(morning|afternoon|evening|tonight|night"
