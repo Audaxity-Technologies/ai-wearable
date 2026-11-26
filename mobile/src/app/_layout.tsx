@@ -109,6 +109,7 @@ export default function RootLayout() {
               name="changes"
               options={{ title: 'What keeps changing' }}
             />
+            <Stack.Screen name="review" options={{ title: 'Your week' }} />
           </Stack.Protected>
 
           <Stack.Protected guard={!signedIn}>

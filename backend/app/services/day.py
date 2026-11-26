@@ -38,6 +38,7 @@ from zoneinfo import ZoneInfo
 from app.core.text import normalise
 from app.core.time_utils import utc_now, validate_timezone
 from app.models.analysis import ACTIONABLE_ACTS, DateResolution
+from app.models.noticing import DayLine, WeeklyReview
 from app.models.day import (
     MINUTES_IN_DAY,
     DayArc,
@@ -237,6 +238,108 @@ class DayService:
                 )
             )
         return out
+
+    async def review_week(
+        self,
+        *,
+        user_id: str,
+        tz: str,
+        end: dt.date | None = None,
+        now: dt.datetime | None = None,
+    ) -> WeeklyReview:
+        """Where the week actually went.
+
+        Built from the same arcs the ring draws, so the review and the day
+        cannot disagree - a summary that contradicts the screen it came
+        from is worse than no summary.
+
+        Reports and does not grade. The user is not told whether their week
+        was good; a memory product that editorialises about your life is
+        one you stop opening.
+        """
+        zone = ZoneInfo(validate_timezone(tz))
+        last = end or (now or utc_now()).astimezone(zone).date()
+        first = last - dt.timedelta(days=6)
+
+        lines: list[DayLine] = []
+        people: list[str] = []
+        places: list[str] = []
+        recorded = talk = 0.0
+        conversations = 0
+
+        for offset in range(7):
+            day = first + dt.timedelta(days=offset)
+            ring = await self.ring(user_id=user_id, tz=tz, date=day, now=now)
+            lines.append(
+                DayLine(
+                    date=day,
+                    recorded_s=ring.recorded_s,
+                    talk_s=ring.talk_s,
+                    conversations=ring.session_count,
+                )
+            )
+            recorded += ring.recorded_s
+            talk += ring.talk_s
+            conversations += ring.session_count
+            for person in ring.people:
+                if person.present and person.name not in people:
+                    people.append(person.name)
+            for place in ring.places:
+                if place.name not in places:
+                    places.append(place.name)
+
+        window_start, _ = _day_bounds(first, tz)
+        _, window_end = _day_bounds(last, tz)
+        tasks = [
+            task
+            for task in await self._tasks.list(user_id=user_id)
+            if window_start <= task.created_at < window_end
+        ]
+        completed = sum(1 for t in tasks if t.status is TaskStatus.DONE)
+        still_open = sum(1 for t in tasks if t.is_open)
+        overdue = sum(1 for t in tasks if t.is_overdue(last))
+
+        active = [line for line in lines if line.recorded_s > 0]
+        busiest = (
+            max(active, key=lambda line: line.recorded_s).date
+            if active
+            else None
+        )
+
+        # Said first, because every number above is only as good as what
+        # reached the server, and on this hardware that is often not much.
+        caveat = ""
+        if not active:
+            caveat = "Nothing was recorded this week, so there is nothing here to summarise."
+        elif len(active) <= 2:
+            caveat = (
+                f"Only {len(active)} day{'' if len(active) == 1 else 's'} of"
+                " this week has any audio, so this covers less than it looks."
+            )
+        elif recorded < 600:
+            caveat = (
+                "Under ten minutes was recorded all week. This is a summary"
+                " of that, not of your week."
+            )
+
+        return WeeklyReview(
+            start=first,
+            end=last,
+            tz=tz,
+            days=lines,
+            recorded_s=round(recorded, 1),
+            talk_s=round(talk, 1),
+            conversations=conversations,
+            days_with_anything=len(active),
+            made=len(tasks),
+            completed=completed,
+            still_open=still_open,
+            overdue=overdue,
+            people=people,
+            places=places,
+            busiest_day=busiest,
+            caveat=caveat,
+        )
 
     # --- internals --------------------------------------------------------
 

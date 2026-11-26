@@ -19,6 +19,9 @@ import type {
   CaptureReceipt,
   DayRing,
   DaySummaryList,
+  NoticingList,
+  PrepBrief,
+  WeeklyReview,
   HealthResponse,
   IngestAccepted,
   MemoryKind,
@@ -438,6 +441,19 @@ export class AudaxityApi {
       limit,
       tz: tz ?? undefined,
     });
+
+  // --- noticings, review, prep brief ---
+  /** Ranked and capped, never filtered: see the backend module docs. */
+  noticings = (limit?: number) =>
+    this.request<NoticingList>('/noticings', undefined, { limit });
+
+  weeklyReview = (end?: string | null) =>
+    this.request<WeeklyReview>('/review/week', undefined, {
+      end: end ?? undefined,
+    });
+
+  prepBrief = (personId: string) =>
+    this.request<PrepBrief>(`/people/${personId}/brief`);
 
   // --- questions (phase D) ---
   /** Returns the resolved filter AND the evidence. The `verdict` is never

@@ -203,6 +203,42 @@ export function useDays(limit = 14) {
   });
 }
 
+/**
+ * What the records noticed.
+ *
+ * Short cache: this is the first thing on the day screen and the user
+ * acts on it, so a stale list showing a commitment they just closed is
+ * worse than a refetch.
+ */
+export function useNoticings(limit?: number) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['noticings', limit ?? 'default'],
+    queryFn: () => api!.noticings(limit),
+    enabled: !!api,
+    staleTime: 30000,
+  });
+}
+
+export function useWeeklyReview(end?: string | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['review', 'week', end ?? 'now'],
+    queryFn: () => api!.weeklyReview(end),
+    enabled: !!api,
+  });
+}
+
+/** Pulled, never pushed: only fetched when a person is actually opened. */
+export function usePrepBrief(personId: string | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['prep-brief', personId],
+    queryFn: () => api!.prepBrief(personId!),
+    enabled: !!api && !!personId,
+  });
+}
+
 export function useChat() {
   const api = useApi();
   const queryClient = useQueryClient();

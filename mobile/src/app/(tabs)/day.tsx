@@ -40,7 +40,7 @@ import {
   View,
 } from 'react-native';
 
-import { useDay, useDays } from '@/api/hooks';
+import { useDay, useDays, useNoticings } from '@/api/hooks';
 import type { DayArc, DayRing, DaySummary } from '@/api/types';
 import {
   Badge,
@@ -52,6 +52,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
+import { NoticingsCard } from '@/ui/NoticingsCard';
 import {
   arcAtMinute,
   colourForArc,
@@ -102,6 +103,7 @@ export default function DayScreen() {
 
   const day = useDay(date);
   const strip = useDays(14);
+  const noticings = useNoticings();
   const ring = day.data;
 
   const size = Math.min(width - space.lg * 2, 340);
@@ -160,6 +162,20 @@ export default function DayScreen() {
   return (
     <Screen>
       <ScrollView contentContainerStyle={styles.container}>
+        {/* Above the dial on purpose. The ring answers "what happened";
+            this answers "what now", and the second is the question people
+            actually arrive with. Shown only on today - a noticing is about
+            the present, and putting it over last Tuesday would be reading
+            the wrong day's news. */}
+        {date === null && noticings.data ? (
+          <NoticingsCard
+            noticings={noticings.data.noticings}
+            considered={noticings.data.considered}
+            onOpenTask={() => router.push('/(tabs)/tasks')}
+            onOpenPerson={() => router.push('/people')}
+          />
+        ) : null}
+
         {strip.data ? (
           <DateStrip
             days={strip.data.days}
@@ -273,6 +289,15 @@ export default function DayScreen() {
                 ) : null}
               </Card>
             ) : null}
+
+            <Pressable
+              onPress={() => router.push('/review')}
+              style={styles.weekLink}
+            >
+              <Text style={[type.body, { color: colors.accent }]}>
+                See the whole week
+              </Text>
+            </Pressable>
 
             {ring.plans.length > 0 ? (
               <Card>
@@ -618,5 +643,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   chipOn: { borderColor: colors.accent, backgroundColor: colors.surfaceAlt },
+  weekLink: {
+    alignItems: 'center',
+    paddingVertical: space.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+  },
   dot: { width: 5, height: 5, borderRadius: 3, marginTop: 2 },
 });

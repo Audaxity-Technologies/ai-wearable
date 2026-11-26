@@ -41,6 +41,7 @@ from app.services.sessions import SessionService
 from app.services.people import PersonService
 from app.services.chat import ChatService
 from app.services.day import DayService
+from app.services.insights import InsightService
 from app.services.questions import QuestionParser
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
@@ -84,6 +85,7 @@ class Container:
     question_parser: QuestionParser
     chat_service: ChatService
     day_service: DayService
+    insight_service: InsightService
     briefing_service: BriefingService
     push: ExpoPushDriver | NullPushDriver
     pipeline: PipelineService
@@ -165,6 +167,12 @@ def build_container(
         tasks=tasks_repo,
     )
     task_service = TaskService(tasks=tasks_repo, people=person_service)
+    insight_service = InsightService(
+        tasks=task_service,
+        people=people_repo,
+        utterances=utterances_repo,
+        task_records=tasks_repo,
+    )
     action_engine = ActionEngine(actions=actions_repo)
     voice_service = VoiceService(
         profiles=voice_profiles_repo,
@@ -277,6 +285,7 @@ def build_container(
         question_parser=question_parser,
         chat_service=chat_service,
         day_service=day_service,
+        insight_service=insight_service,
         briefing_service=briefing_service,
         push=push_driver,
         pipeline=pipeline,

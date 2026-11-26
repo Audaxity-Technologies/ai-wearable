@@ -694,6 +694,89 @@ export interface DaySummaryList {
   days: DaySummary[];
 }
 
+// --- noticings, review, prep brief ---
+
+/**
+ * What sort of thing was noticed.
+ *
+ * These are statements about the RECORDS, never about the person. "You
+ * have not mentioned this since the 20th" is something the app can know
+ * and the user can check; "you forgot" is neither.
+ */
+export type NoticingKind =
+  | 'stale_commitment'
+  | 'due_soon'
+  | 'unanswered_ask'
+  | 'drifting'
+  | 'going_quiet';
+
+export interface Noticing {
+  kind: NoticingKind;
+  title: string;
+  detail: string;
+  /** Ranking score, exposed so the ordering is inspectable. */
+  score: number;
+  task_id: string | null;
+  person_id: string | null;
+  person_name: string | null;
+  /** Verbatim. A noticing with no evidence is not shown at all. */
+  quotes: string[];
+  due_date: string | null;
+  days_quiet: number;
+  /** What could be done. Never performed automatically. */
+  suggestion: string;
+}
+
+export interface NoticingList {
+  noticings: Noticing[];
+  /**
+   * How many candidates there were before the cap. The list is ranked and
+   * capped rather than filtered, so this is how the app stays honest
+   * about what it is not showing.
+   */
+  considered: number;
+  generated_at: string | null;
+}
+
+export interface DayLine {
+  date: string;
+  recorded_s: number;
+  talk_s: number;
+  conversations: number;
+}
+
+export interface WeeklyReview {
+  start: string;
+  end: string;
+  tz: string;
+  days: DayLine[];
+  recorded_s: number;
+  talk_s: number;
+  conversations: number;
+  days_with_anything: number;
+  made: number;
+  completed: number;
+  still_open: number;
+  overdue: number;
+  people: string[];
+  places: string[];
+  busiest_day: string | null;
+  /** Said when coverage is poor: every number above is only as good as
+   *  what actually reached the server. */
+  caveat: string;
+}
+
+export interface PrepBrief {
+  person_id: string;
+  name: string;
+  last_seen: string | null;
+  conversations: number;
+  they_owe: Noticing[];
+  you_owe: Noticing[];
+  together: Noticing[];
+  recent: string[];
+}
+
 // --- bi-temporal memory (phase E) ---
 
 export interface MemoryChange {

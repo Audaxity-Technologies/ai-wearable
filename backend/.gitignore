@@ -4,3 +4,6 @@ __pycache__/
 *.pyc
 .venv/
 .pytest_cache/
+# Local test sign-in, generated for development. Never committed.
+test-account.local.md
+data_phone/

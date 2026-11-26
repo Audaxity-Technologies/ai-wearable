@@ -23,6 +23,7 @@ from app.api.v1 import (
     chat,
     day,
     health,
+    insights,
     ingest,
     integrations,
     memory,
@@ -141,6 +142,7 @@ def create_app(
     app.include_router(ask.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
     app.include_router(day.router, prefix="/v1")
+    app.include_router(insights.router, prefix="/v1")
     app.include_router(auth.router, prefix="/v1")
     app.include_router(integrations.router, prefix="/v1")
     app.include_router(voice.router, prefix="/v1")
