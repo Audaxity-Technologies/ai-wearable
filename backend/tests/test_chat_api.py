@@ -211,3 +211,41 @@ async def test_a_window_with_no_label_still_reads_as_a_time(client) -> None:
 
     times = [f for f in reply["turn"]["filters"] if f["dimension"] == "time"]
     assert times[0]["label"].strip() != ""
+
+
+async def test_a_window_makes_a_wordless_question_answerable(client) -> None:
+    """"What was going on" names no constraint, and must still run.
+
+    The plan is classified while parsing, before the window is applied, so
+    a question like this stays UNKNOWN - and an UNKNOWN plan is refused
+    outright. That refusal is right for a question nothing can be made of
+    and wrong here: the window IS the constraint. Caught in real use, where
+    tapping an arc with thirteen sentences in it answered "I could not turn
+    that into a search."
+    """
+    reply = await _send(
+        client,
+        "what was going on",
+        since="2026-11-26T08:30:00+05:30",
+        until="2026-11-26T10:00:00+05:30",
+    )
+
+    assert "could not turn that into a search" not in reply["turn"]["text"]
+    assert reply["turn"]["resolved"]["kind"] == "temporal"
+
+
+async def test_a_window_does_not_rewrite_what_is_being_asked(client) -> None:
+    # A question the words already classified keeps its kind. The window
+    # narrows it; it does not change the question.
+    reply = await _send(
+        client,
+        "what did I commit to",
+        since="2026-11-26T08:30:00+05:30",
+        until="2026-11-26T10:00:00+05:30",
+    )
+
+    resolved = reply["turn"]["resolved"]
+    assert resolved["kind"] == "point_lookup"
+    assert resolved["acts"] == ["commitment"]
+    # And the window is applied on top rather than instead.
+    assert resolved["time_range"] is not None

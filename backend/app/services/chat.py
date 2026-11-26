@@ -244,6 +244,19 @@ def _apply_frame(
     )
     resolved.time_phrase = resolved.time_range.label
 
+    # The plan was classified while parsing, before this window existed, so
+    # a question whose WORDS named no constraint is still marked UNKNOWN -
+    # and `run` refuses an UNKNOWN plan outright. That refusal is right for
+    # a question nothing could be made of, and wrong here: "what was going
+    # on" is unanswerable as text and perfectly answerable as
+    # "18:23 to 18:25". The window is the constraint.
+    #
+    # Only promoted when the words carried nothing. A question that already
+    # classified as, say, a RELATIONSHIP stays one - the window narrows it,
+    # it does not change what is being asked.
+    if resolved.kind is QuestionKind.UNKNOWN:
+        resolved.kind = QuestionKind.TEMPORAL
+
 
 def _window_label(start: dt.datetime, end: dt.datetime) -> str:
     """A readable fallback, in the window's own offset.

@@ -62,9 +62,13 @@ export const TICKS = 144;
 export const MINUTES_PER_TICK = 1440 / TICKS;
 
 const TICK_WIDTH = 3;
+/** A recorded tick is drawn a little wider than an empty one as well as
+ *  longer, so "something happened here" survives being only forty seconds
+ *  long - which most real conversations are. */
+const TICK_WIDTH_ON = 4;
 const TICK_EMPTY = 3;
-const TICK_MIN = 7;
-const TICK_MAX = 26;
+const TICK_MIN = 11;
+const TICK_MAX = 28;
 
 /** Where the tick band starts, measured in from the edge. */
 const BAND_INSET = 40;
@@ -207,8 +211,12 @@ const Tick = memo(function Tick({
   // step back - rather than with a glow. `shadow*` does nothing on Android
   // without `elevation`, so a shadow-based highlight would be invisible on
   // the only device this runs on.
-  const width = selected ? TICK_WIDTH + 2 : TICK_WIDTH;
-  const grown = selected ? length + 3 : length;
+  // Only a tick with something behind it reacts to being selected. Growing
+  // the empty ones turned a selected gap into a row of blobs, which read as
+  // data where there is none - the one thing this screen must never do.
+  const lit = selected && recorded;
+  const width = lit ? TICK_WIDTH_ON + 2 : recorded ? TICK_WIDTH_ON : TICK_WIDTH;
+  const grown = lit ? length + 3 : length;
 
   const angle = index * (360 / TICKS);
   const radians = ((angle - 90) * Math.PI) / 180;
@@ -334,13 +342,18 @@ export function DayRingDial({
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
-        // Only claim a MOVE that began on the band. Without this the dial
-        // swallows every vertical swipe that starts anywhere on its 340
-        // points of screen, and the page cannot be scrolled past it.
-        onMoveShouldSetPanResponder: (event) => toMinute(event) !== null,
-        // ...and for the same reason, a gesture that began in the middle is
-        // handed to the ScrollView the moment it turns into a scroll, while
-        // one on the band is kept.
+        // Deliberately never claims a gesture it did not start.
+        //
+        // The obvious version - claim any move that is currently over the
+        // band - hijacks the page. A swipe that begins below the ring and
+        // travels up CROSSES the band on its way, the dial grabs it
+        // mid-flight, and scrolling the screen silently selects an hour of
+        // the user's day. Observed exactly that: one swipe to scroll, and
+        // 15:11-16:02 was selected.
+        onMoveShouldSetPanResponder: () => false,
+        // A gesture that began in the middle is handed to the ScrollView
+        // the moment it turns into a scroll; one that began on the band is
+        // kept, so a deliberate drag is never stolen back.
         onPanResponderTerminationRequest: () => !onBand.current,
         onPanResponderGrant: (event) => {
           const minute = toMinute(event);
@@ -390,6 +403,19 @@ export function DayRingDial({
     return middle >= selection.startMin && middle <= selection.endMin;
   };
 
+  // Dimming only earns its keep when there is something to spotlight.
+  // Selecting an empty stretch would otherwise grey out the whole day to
+  // draw attention to nothing.
+  const spotlit = useMemo(
+    () =>
+      selection !== null &&
+      buckets.some(
+        (bucket, index) => bucket.covered > 0 && inSelection(index),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [buckets, selection],
+  );
+
   return (
     <View style={{ width: size, height: size, alignSelf: 'center' }}>
       {/* The day itself: a faint full circle, so an empty day still looks
@@ -415,7 +441,7 @@ export function DayRingDial({
           size={size}
           bucket={bucket}
           selected={inSelection(index)}
-          dimmed={selection !== null && !inSelection(index)}
+          dimmed={spotlit && !inSelection(index)}
         />
       ))}
 
