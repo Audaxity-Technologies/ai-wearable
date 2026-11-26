@@ -67,7 +67,14 @@ def test_a_mentioned_dimension_replaces() -> None:
     assert chip(filters, "time").origin is FilterOrigin.SAID
 
 
-def test_every_dimension_can_be_inherited() -> None:
+def test_the_frame_is_inherited_but_not_the_topic() -> None:
+    """People, days, places and acts carry. The words do not.
+
+    The text filter is the QUESTION rather than the frame, and carrying
+    it forward was harmful in every case seen in real use - most clearly
+    when "Do you know pulkit" inherited "after tomorrow" from three turns
+    earlier and answered with a chemistry assignment.
+    """
     previous = question(
         person_ids=["p1"],
         person_names=["Pulkit"],
@@ -83,8 +90,16 @@ def test_every_dimension_can_be_inherited() -> None:
     assert merged.time_range.label == "last week"
     assert merged.place == "office"
     assert merged.acts == [SpeechAct.COMMITMENT]
-    assert merged.terms == ["pitch"]
+    assert merged.terms == []
     assert all(f.origin is FilterOrigin.INHERITED for f in filters)
+
+
+def test_a_new_topic_replaces_the_old_one() -> None:
+    previous = question(terms=["pitch"], person_names=["Pulkit"])
+    merged, _ = merge(previous, question(terms=["invoice"]))
+
+    assert merged.terms == ["invoice"]
+    assert merged.person_names == ["Pulkit"]
 
 
 def test_nothing_is_inherited_without_a_previous_turn() -> None:
@@ -169,7 +184,7 @@ def test_the_merge_does_not_mutate_either_input() -> None:
 
 
 @pytest.mark.parametrize(
-    "dimension", ["people", "time", "place", "acts", "text"]
+    "dimension", ["people", "time", "place", "acts"]
 )
 def test_each_dimension_can_be_dropped_individually(dimension: str) -> None:
     previous = question(
@@ -182,5 +197,7 @@ def test_each_dimension_can_be_dropped_individually(dimension: str) -> None:
     _merged, filters = merge(previous, question(), drop=[dimension])
 
     assert chip(filters, dimension) is None
-    # Everything else survives: dropping one chip is not a reset.
-    assert len(filters) == 4
+    # Everything else survives: dropping one chip is not a reset. Four
+    # dimensions are inheritable and `text` is not, so dropping one of
+    # the four leaves three.
+    assert len(filters) == 3

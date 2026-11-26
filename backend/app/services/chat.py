@@ -64,6 +64,25 @@ logger = get_logger(__name__)
 #: Dimensions a turn can carry, in the order the chips read best.
 DIMENSIONS = ("people", "time", "place", "acts", "text")
 
+#: Dimensions a follow-up inherits when it does not mention them.
+#:
+#: `text` is deliberately absent. It is the only dimension that is the
+#: QUESTION rather than the frame - people, days and places are where you
+#: are looking, the words are what you are looking for - and carrying it
+#: forward was harmful in every case observed in real use:
+#:
+#:   "Tomorrow?"            -> terms ['tomorrow'], because when.py faces
+#:                             backward and does not know future words, so
+#:                             they fall through to the text filter
+#:   "Day after tomorrow?"  -> terms ['after', 'tomorrow']
+#:   "Do you know pulkit"   -> inherited 'after tomorrow', and answered
+#:                             with a chemistry assignment
+#:
+#: That last one is the whole argument. The user changed subject
+#: completely and the search did not, so a real sentence was returned as
+#: though it were about Pulkit.
+INHERITABLE = ("people", "time", "place", "acts")
+
 MAX_SOURCES = 12
 
 
@@ -165,6 +184,8 @@ def merge(
             continue
         if _has(current, dimension):
             continue  # The user said it; current already holds it.
+        if dimension not in INHERITABLE:
+            continue  # The topic belongs to the turn that asked it.
         if previous is not None and _has(previous, dimension):
             _copy_dimension(previous, merged, dimension)
 
