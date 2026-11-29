@@ -89,6 +89,17 @@ class Segment(StoredModel):
     spans: list[TranscriptSpan] = Field(default_factory=list)
     error: str | None = None
 
+    #: When the audio file was removed, leaving everything derived from it
+    #: in place.
+    #:
+    #: The segment is NOT deleted with its audio. The transcript, the
+    #: utterances and the analysis are all still true, and a record saying
+    #: "there was 45 seconds here and the audio is gone" is honest; one
+    #: that vanished would make the day look like it had never been
+    #: recorded, which is the single thing the capture receipt exists to
+    #: prevent.
+    audio_deleted_at: datetime | None = None
+
     #: Roughly where this chunk was recorded. `None` whenever the user has not
     #: opted in, or the device had no fix - and `None` stays `None`: a place
     #: is never inferred from a neighbouring segment. Lives on the segment

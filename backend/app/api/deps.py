@@ -19,6 +19,7 @@ from app.services.chat import ChatService
 from app.services.day import DayService
 from app.services.insights import InsightService
 from app.services.saved import SavedService
+from app.services.storage import StorageService
 from app.services.questions import QuestionParser
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
@@ -122,6 +123,12 @@ def get_saved_service(
     return container.saved_service
 
 
+def get_storage_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> StorageService:
+    return container.storage_service
+
+
 def get_auth_service(
     container: Annotated[Container, Depends(get_container)],
 ) -> AuthService:
@@ -172,6 +179,9 @@ InsightServiceDep = Annotated[
     InsightService, Depends(get_insight_service)
 ]
 SavedServiceDep = Annotated[SavedService, Depends(get_saved_service)]
+StorageServiceDep = Annotated[
+    StorageService, Depends(get_storage_service)
+]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 BriefingServiceDep = Annotated[BriefingService, Depends(get_briefing_service)]
 CurrentUserId = Annotated[str, Depends(resolve_user_id)]

@@ -193,6 +193,10 @@ export default function RootLayout() {
                 and no place in the stack. */}
             <Stack.Screen name="chat" options={{ title: 'Chat' }} />
             <Stack.Screen name="saved" options={{ title: 'Saved' }} />
+            <Stack.Screen
+              name="brief/[id]"
+              options={{ title: 'Before you meet' }}
+            />
             <Stack.Screen name="save" options={{ title: 'Save this' }} />
           </Stack.Protected>
 

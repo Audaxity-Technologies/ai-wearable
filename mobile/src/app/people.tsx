@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 /**
  * People: the identities behind the names in your conversations.
  *
@@ -42,10 +43,12 @@ import { colors, radius, space, type } from '../ui/theme';
 function PersonRow({
   person,
   onMarkSelf,
+  onBrief,
   busy,
 }: {
   person: PersonSummary;
   onMarkSelf: (person: PersonSummary) => void;
+  onBrief: (person: PersonSummary) => void;
   busy: boolean;
 }) {
   return (
@@ -61,12 +64,21 @@ function PersonRow({
         {person.is_self ? (
           <Badge label="you" color={colors.success} />
         ) : (
-          <Button
-            title="This is me"
-            variant="ghost"
-            onPress={() => onMarkSelf(person)}
-            disabled={busy}
-          />
+          <>
+            {/* Pulled, not pushed: the one minute before you see
+                somebody is when this cannot be noise. */}
+            <Button
+              title="Brief me"
+              variant="secondary"
+              onPress={() => onBrief(person)}
+            />
+            <Button
+              title="This is me"
+              variant="ghost"
+              onPress={() => onMarkSelf(person)}
+              disabled={busy}
+            />
+          </>
         )}
       </Row>
 
@@ -129,6 +141,7 @@ function SuggestionCard({
 }
 
 export default function PeopleScreen() {
+  const router = useRouter();
   const { data, isLoading, error } = usePeople();
   const voice = useVoiceStatus();
   const update = useUpdatePerson();
@@ -279,6 +292,7 @@ export default function PeopleScreen() {
               key={person.id}
               person={person}
               onMarkSelf={markSelf}
+              onBrief={(p) => router.push(`/brief/${p.id}`)}
               busy={busy}
             />
           ))}

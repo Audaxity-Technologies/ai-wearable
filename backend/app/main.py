@@ -31,6 +31,7 @@ from app.api.v1 import (
     questions,
     saved,
     sessions,
+    storage,
     tasks,
     utterances,
     voice,
@@ -81,12 +82,24 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await container.pipeline.start()
     scheduler = asyncio.create_task(_briefing_loop(container))
     requeued = await container.pipeline.requeue_unfinished()
+
+    # The standing retention instruction, applied here rather than by a
+    # scheduler. A policy that only runs on a timer silently stops holding
+    # the moment the timer breaks; one that runs every time the server
+    # comes up cannot drift for longer than an uptime. Default is 0, which
+    # keeps everything and does nothing at all.
+    purged = await container.storage_service.apply_retention(
+        retention_days=container.settings.audio_retention_days
+    )
+
     log_event(
         logger,
         "app.started",
         app_env=container.settings.app_env,
         transcription_provider=container.settings.transcription_provider,
         requeued_jobs=requeued,
+        audio_retention_days=container.settings.audio_retention_days,
+        audio_purged_segments=purged.segments_affected,
     )
     try:
         yield
@@ -145,6 +158,7 @@ def create_app(
     app.include_router(day.router, prefix="/v1")
     app.include_router(insights.router, prefix="/v1")
     app.include_router(saved.router, prefix="/v1")
+    app.include_router(storage.router, prefix="/v1")
     app.include_router(auth.router, prefix="/v1")
     app.include_router(integrations.router, prefix="/v1")
     app.include_router(voice.router, prefix="/v1")

@@ -21,9 +21,11 @@ import type {
   DaySummaryList,
   NoticingList,
   PrepBrief,
+  PurgeResult,
   SaveRequest,
   SavedItemList,
   SavedItemResponse,
+  StorageReport,
   WeeklyReview,
   HealthResponse,
   IngestAccepted,
@@ -443,6 +445,17 @@ export class AudaxityApi {
     this.request<DaySummaryList>('/day/days', undefined, {
       limit,
       tz: tz ?? undefined,
+    });
+
+  // --- storage ---
+  storageReport = () => this.request<StorageReport>('/storage');
+
+  /** Deletes audio only. Everything derived from it survives. */
+  purgeAudio = (olderThanDays: number) =>
+    this.request<PurgeResult>('/storage/purge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ older_than_days: olderThanDays }),
     });
 
   // --- saved material ---

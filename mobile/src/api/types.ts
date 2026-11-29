@@ -694,6 +694,26 @@ export interface DaySummaryList {
   days: DaySummary[];
 }
 
+// --- storage ---
+
+export interface StorageReport {
+  audio_bytes: number;
+  audio_files: number;
+  /** `null` when nothing is stored — a real state, not a zero date. */
+  oldest_recording: string | null;
+  newest_recording: string | null;
+  /** What a purge at each cutoff would free, keyed by days as a string. */
+  freeable_bytes: Record<string, number>;
+  generated_at: string | null;
+}
+
+export interface PurgeResult {
+  segments_affected: number;
+  bytes_freed: number;
+  /** What "older than" resolved to, so the UI can say what went. */
+  cutoff: string | null;
+}
+
 // --- saved material ---
 
 /**

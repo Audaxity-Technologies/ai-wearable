@@ -29,6 +29,7 @@ import {
   Screen,
 } from '@/ui/components';
 import { GoogleCard } from '@/ui/GoogleCard';
+import { StorageCard } from '@/ui/StorageCard';
 import { VoiceCard } from '@/ui/VoiceCard';
 import { colors, radius, space, type } from '@/ui/theme';
 
@@ -222,7 +223,9 @@ export default function SettingsScreen() {
             onChanged={() => void google.refetch()}
           />
 
-          <VoiceCard
+          <StorageCard />
+
+        <VoiceCard
             status={voice.data}
             loading={voice.isLoading}
             onChanged={() => void voice.refetch()}

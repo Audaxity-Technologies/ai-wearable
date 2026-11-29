@@ -79,3 +79,20 @@ class LocalBlobStore:
 
     async def exists(self, key: str) -> bool:
         return self._path(key).exists()
+
+    async def size(self, key: str) -> int:
+        """Bytes on disk, or 0 when the blob is already gone.
+
+        Zero rather than raising: the caller is adding up what storage
+        holds, and one missing file is not a failure of the total. It also
+        makes the sum self-correcting if a blob is removed by hand.
+        """
+        path = self._path(key)
+
+        def _measure() -> int:
+            try:
+                return path.stat().st_size
+            except OSError:
+                return 0
+
+        return await asyncio.to_thread(_measure)

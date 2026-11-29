@@ -240,6 +240,28 @@ export function usePrepBrief(personId: string | null) {
   });
 }
 
+export function useStorageReport() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['storage'],
+    queryFn: () => api!.storageReport(),
+    enabled: !!api,
+  });
+}
+
+export function usePurgeAudio() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (olderThanDays: number) => api!.purgeAudio(olderThanDays),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['storage'] });
+      // A receipt reports what audio is still held, so it changes too.
+      void qc.invalidateQueries({ queryKey: ['receipt'] });
+    },
+  });
+}
+
 export function useSavedItems(limit = 50) {
   const api = useApi();
   return useQuery({

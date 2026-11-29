@@ -53,6 +53,15 @@ class Settings(BaseSettings):
     #: Change this in production. The app refuses to start with the default
     #: when APP_ENV=prod.
     jwt_secret: str = "dev-secret-change-me"
+    #: Delete audio older than this many days. 0 keeps everything.
+    #:
+    #: Off by default on purpose: audio is the only primary record here -
+    #: the transcript, utterances and analysis are all derived FROM it and
+    #: can be rebuilt, while it cannot - so deleting it on the user's
+    #: behalf, to manage a risk they have not been shown, is not a default
+    #: this layer gets to pick. See `services/storage`.
+    audio_retention_days: int = 0
+
     jwt_expires_minutes: int = 60 * 24 * 30  # 30 days; this is a personal app
     #: When false, endpoints fall back to a user_id query parameter. Tests use
     #: this; production must not.
