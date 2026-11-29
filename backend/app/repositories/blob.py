@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from pathlib import Path
 
+from app.core.crypto import Cipher, NullCipher
 from app.core.errors import NotFoundError
 
 #: Accepted upload types, mapped to the extension used on disk. Groq accepts
@@ -40,9 +41,10 @@ def blob_key(session_id: str, segment_id: str, extension: str) -> str:
 
 
 class LocalBlobStore:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, cipher: Cipher | None = None) -> None:
         self._root = root
         self._root.mkdir(parents=True, exist_ok=True)
+        self._cipher = cipher or NullCipher()
 
     def _path(self, key: str) -> Path:
         path = (self._root / key).resolve()
@@ -58,7 +60,7 @@ class LocalBlobStore:
         def _write() -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_bytes(data)
+            tmp.write_bytes(self._cipher.seal(data))
             tmp.replace(path)
 
         await asyncio.to_thread(_write)
@@ -68,7 +70,8 @@ class LocalBlobStore:
         path = self._path(key)
         if not path.exists():
             raise NotFoundError(f"Audio blob not found: {key}")
-        return await asyncio.to_thread(path.read_bytes)
+        stored = await asyncio.to_thread(path.read_bytes)
+        return self._cipher.open(stored)
 
     async def delete(self, key: str) -> bool:
         path = self._path(key)

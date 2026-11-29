@@ -53,6 +53,18 @@ class Settings(BaseSettings):
     #: Change this in production. The app refuses to start with the default
     #: when APP_ENV=prod.
     jwt_secret: str = "dev-secret-change-me"
+    #: Base64 AES-256 key for data at rest. Empty means plaintext.
+    #:
+    #: Read from AUDAXITY_ENCRYPTION_KEY in .env, which is gitignored.
+    #: Losing it loses every encrypted recording and transcript - there is
+    #: no recovery path and there deliberately is not one, because a
+    #: recovery path is a second key. Back up .env.
+    #:
+    #: A key that is set but malformed stops the app rather than falling
+    #: back to plaintext: writing unencrypted data while the operator
+    #: believes it is protected is worse than not starting.
+    encryption_key: str = ""
+
     #: Delete audio older than this many days. 0 keeps everything.
     #:
     #: Off by default on purpose: audio is the only primary record here -

@@ -26,4 +26,5 @@ async def health(container: ContainerDep) -> HealthResponse:
         llm_ready=llm_ready,
         llm_detail=llm_detail,
         pipeline_pending_jobs=container.pipeline.pending_jobs,
+        encryption=container.cipher.describe(),
     )

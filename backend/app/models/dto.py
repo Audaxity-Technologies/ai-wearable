@@ -394,6 +394,11 @@ class HealthResponse(BaseModel):
     llm_detail: str
     pipeline_pending_jobs: int
 
+    #: Whether data at rest is encrypted, and with what. Reported because
+    #: "is my data protected" should be answerable without reading the
+    #: config, and never says anything about the key itself.
+    encryption: str = "off: data is stored unencrypted"
+
 
 class ErrorResponse(BaseModel):
     code: str

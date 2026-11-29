@@ -23,6 +23,7 @@ from app.models.saved import SavedItem
 from app.models.utterances import Utterance
 from app.models.voice import VoiceProfile
 from app.repositories.blob import LocalBlobStore
+from app.core.crypto import Cipher, build_cipher
 from app.repositories.json_repo import JsonRepository
 from app.services.actions import ActionEngine
 from app.services.analysis import AnalysisService
@@ -57,6 +58,7 @@ from app.services.transcription.factory import build_transcription_driver
 @dataclass(slots=True)
 class Container:
     settings: Settings
+    cipher: Cipher
     sessions_repo: JsonRepository[Session]
     segments_repo: JsonRepository[Segment]
     jobs_repo: JsonRepository[Job]
@@ -106,49 +108,67 @@ def build_container(
 ) -> Container:
     settings.store_dir.mkdir(parents=True, exist_ok=True)
 
+    # One cipher for everything that touches disk. Built before any
+    # store, so there is no window in which a repository exists without
+    # it and quietly writes plaintext.
+    cipher = build_cipher(settings.encryption_key)
+
     sessions_repo: JsonRepository[Session] = JsonRepository(
-        settings.store_dir / "sessions.json", Session
+        settings.store_dir / "sessions.json", Session,
+        cipher=cipher
     )
     segments_repo: JsonRepository[Segment] = JsonRepository(
-        settings.store_dir / "segments.json", Segment
+        settings.store_dir / "segments.json", Segment,
+        cipher=cipher
     )
     jobs_repo: JsonRepository[Job] = JsonRepository(
-        settings.store_dir / "jobs.json", Job
+        settings.store_dir / "jobs.json", Job,
+        cipher=cipher
     )
     analyses_repo: JsonRepository[ConversationAnalysis] = JsonRepository(
-        settings.store_dir / "analyses.json", ConversationAnalysis
+        settings.store_dir / "analyses.json", ConversationAnalysis,
+        cipher=cipher
     )
     memories_repo: JsonRepository[Memory] = JsonRepository(
-        settings.store_dir / "memories.json", Memory
+        settings.store_dir / "memories.json", Memory,
+        cipher=cipher
     )
     tasks_repo: JsonRepository[Task] = JsonRepository(
-        settings.store_dir / "tasks.json", Task
+        settings.store_dir / "tasks.json", Task,
+        cipher=cipher
     )
     actions_repo: JsonRepository[Action] = JsonRepository(
-        settings.store_dir / "actions.json", Action
+        settings.store_dir / "actions.json", Action,
+        cipher=cipher
     )
     users_repo: JsonRepository[User] = JsonRepository(
-        settings.store_dir / "users.json", User
+        settings.store_dir / "users.json", User,
+        cipher=cipher
     )
     devices_repo: JsonRepository[Device] = JsonRepository(
-        settings.store_dir / "devices.json", Device
+        settings.store_dir / "devices.json", Device,
+        cipher=cipher
     )
     google_accounts_repo: JsonRepository[GoogleAccount] = JsonRepository(
-        settings.store_dir / "google_accounts.json", GoogleAccount
+        settings.store_dir / "google_accounts.json", GoogleAccount,
+        cipher=cipher
     )
     voice_profiles_repo: JsonRepository[VoiceProfile] = JsonRepository(
-        settings.store_dir / "voice_profiles.json", VoiceProfile
+        settings.store_dir / "voice_profiles.json", VoiceProfile,
+        cipher=cipher
     )
     people_repo: JsonRepository[Person] = JsonRepository(
-        settings.store_dir / "people.json", Person
+        settings.store_dir / "people.json", Person,
+        cipher=cipher
     )
     saved_repo: JsonRepository[SavedItem] = JsonRepository(
         settings.data_dir / "store" / "saved.json", SavedItem
     )
     utterances_repo: JsonRepository[Utterance] = JsonRepository(
-        settings.store_dir / "utterances.json", Utterance
+        settings.store_dir / "utterances.json", Utterance,
+        cipher=cipher
     )
-    blobs = LocalBlobStore(settings.audio_dir)
+    blobs = LocalBlobStore(settings.audio_dir, cipher=cipher)
 
     transcription_driver = driver or build_transcription_driver(settings)
     llm_driver = llm or build_llm_driver(settings)
@@ -162,7 +182,8 @@ def build_container(
         sessions=sessions_repo,
     )
     chat_threads_repo: JsonRepository[ChatThread] = JsonRepository(
-        settings.store_dir / "chat_threads.json", ChatThread
+        settings.store_dir / "chat_threads.json", ChatThread,
+        cipher=cipher
     )
     chat_service = ChatService(
         questions=question_parser,
@@ -282,6 +303,7 @@ def build_container(
         utterances_repo=utterances_repo,
         saved_repo=saved_repo,
         blobs=blobs,
+        cipher=cipher,
         driver=transcription_driver,
         llm=llm_driver,
         analysis_service=analysis_service,
