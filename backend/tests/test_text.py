@@ -56,3 +56,44 @@ def test_extract_json_from_surrounding_prose() -> None:
 
 def test_extract_json_passes_through_clean_json() -> None:
     assert extract_json_object('{"a": 1}') == '{"a": 1}'
+
+
+# --- Devanagari and Urdu -------------------------------------------------
+#
+# The app's primary user speaks Hindi and Urdu, so these are not an edge
+# case. `\w` does not match Unicode combining marks, which silently deleted
+# every vowel sign and let fabricated Hindi quotes pass verification.
+
+
+def test_devanagari_vowel_signs_survive_normalisation() -> None:
+    assert normalise("काम का.") == "काम का"
+
+
+def test_words_distinguished_only_by_a_vowel_sign_stay_distinct() -> None:
+    # काम (work), कम (less), कामा and कीमा all collapsed onto "क म" before.
+    forms = {normalise(word) for word in ("काम", "कम", "कामा", "कीमा")}
+    assert len(forms) == 4
+
+
+def test_urdu_is_left_alone() -> None:
+    assert normalise("کام ہو گیا!") == "کام ہو گیا"
+
+
+def test_a_real_hindi_quote_still_verifies() -> None:
+    assert verify_quote("मुझे कम पैसे चाहिए", "अच्छा, मुझे कम पैसे चाहिए भाई")
+
+
+def test_a_fabricated_hindi_quote_is_refused() -> None:
+    # "काम पैसा" was never said; "कम पैसे" was. One vowel sign apart, which
+    # scored 0.919 on characters alone - above the 0.85 threshold.
+    assert not verify_quote(
+        "मुझे काम पैसा चाहिए", "अच्छा, मुझे कम पैसे चाहिए भाई"
+    )
+
+
+def test_a_fabricated_english_quote_is_still_refused() -> None:
+    assert not verify_quote("I need work money", "I need less money")
+
+
+def test_punctuation_drift_in_a_real_quote_is_still_tolerated() -> None:
+    assert verify_quote("I'll send the deck.", "ok so I'll send the deck tomorrow")
