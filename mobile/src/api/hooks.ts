@@ -591,3 +591,56 @@ export function useAsk() {
     mutationFn: (question: string) => api!.ask(question, tz),
   });
 }
+
+/**
+ * What happened on a day, as opposed to how much of it was recorded.
+ *
+ * Separate from `useDay` rather than folded into it: the ring is drawn
+ * constantly while recording, and re-pulling every commitment and quote
+ * twenty seconds apart to redraw a dial would be wasteful. This one is
+ * read when somebody asks what happened.
+ */
+export function useDayRecap(date: string | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['day-recap', date ?? 'today'],
+    queryFn: () => api!.dayRecap(date),
+    enabled: !!api,
+  });
+}
+
+/**
+ * Settling a contradiction.
+ *
+ * Invalidates every memory view, because resolving one conflict changes
+ * which version is current in all of them, and a list still showing the
+ * rejected version as live is the exact confusion this feature exists to
+ * remove.
+ */
+export function useResolveMemoryConflict() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api!.resolveMemoryConflict(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['memory'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-changes'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-history'] });
+    },
+  });
+}
+
+/** Rewriting a fact. The original is kept as history, not overwritten. */
+export function useCorrectMemory() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; content: string; name?: string }) =>
+      api!.correctMemory(input.id, input.content, input.name),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['memory'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-changes'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-history'] });
+    },
+  });
+}

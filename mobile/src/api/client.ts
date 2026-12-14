@@ -17,6 +17,7 @@ import type {
   AnalysisResponse,
   AskResult,
   CaptureReceipt,
+  DayRecap,
   DayRing,
   DaySummaryList,
   NoticingList,
@@ -447,6 +448,13 @@ export class AudaxityApi {
       tz: tz ?? undefined,
     });
 
+  /** What was actually said on a day, rather than how much was recorded. */
+  dayRecap = (date?: string | null, tz?: string | null) =>
+    this.request<DayRecap>('/day/recap', undefined, {
+      date: date ?? undefined,
+      tz: tz ?? undefined,
+    });
+
   // --- storage ---
   storageReport = () => this.request<StorageReport>('/storage');
 
@@ -634,6 +642,19 @@ export class AudaxityApi {
 
   deleteMemory = (id: string) =>
     this.request<void>(`/memory/${id}`, { method: 'DELETE' });
+
+  /** Settle a contradiction: this version is the one that is true. The
+   *  others are closed, not deleted, so the history still reads. */
+  resolveMemoryConflict = (id: string) =>
+    this.request<MemoryResponse>(`/memory/${id}/resolve`, { method: 'POST' });
+
+  /** Rewrite a fact that was recorded wrongly. Returns the new version;
+   *  the original stays readable and is marked as replaced. */
+  correctMemory = (id: string, content: string, name?: string) =>
+    this.request<MemoryResponse>(`/memory/${id}/correct`, {
+      method: 'POST',
+      body: JSON.stringify({ content, name: name ?? null }),
+    });
 
   // --- tasks ---
   listTasks = (status?: TaskStatus, overdue = false) =>

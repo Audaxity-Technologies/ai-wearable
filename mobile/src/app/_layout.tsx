@@ -22,7 +22,7 @@ import {
 } from '@/notifications/push';
 import { hasPendingShare, onShared } from '@/../modules/share-intent';
 import { useHydrateSession, useIsSignedIn } from '@/store/session';
-import { useHydrateSettings } from '@/store/settings';
+import { useHydrateSettings, useSettings } from '@/store/settings';
 import { useWakeStore } from '@/store/wake';
 import { colors } from '@/ui/theme';
 
@@ -65,6 +65,33 @@ export default function RootLayout() {
       }),
     [],
   );
+
+  /**
+   * Throw away everything cached when the server address changes.
+   *
+   * Query keys describe WHAT was asked for, not WHO was asked. Point the
+   * app at a different backend and every cached answer - and every cached
+   * failure - from the old one survives under the same key.
+   *
+   * The failure is the half that bites. Changing the address to a working
+   * server left the Record screen insisting "Cannot reach
+   * http://172.20.189.12:8012", the old address, in the old error, while
+   * the app was at that moment successfully uploading audio to the new
+   * one. The server was fine; the error was a souvenir. Half an hour went
+   * into looking for a saving bug that did not exist.
+   *
+   * Clearing is right rather than refetching: answers from another backend
+   * are another person's data as far as this app knows, and showing them
+   * for even one frame is worse than a spinner.
+   */
+  const baseUrl = useSettings((state) => state.baseUrl);
+  const previousBaseUrl = useRef(baseUrl);
+  useEffect(() => {
+    if (previousBaseUrl.current !== baseUrl) {
+      previousBaseUrl.current = baseUrl;
+      client.clear();
+    }
+  }, [baseUrl, client]);
 
   /**
    * Make `refetchOnWindowFocus` mean something.
@@ -187,6 +214,7 @@ export default function RootLayout() {
               name="changes"
               options={{ title: 'What keeps changing' }}
             />
+            <Stack.Screen name="recap" options={{ title: 'The day' }} />
             <Stack.Screen name="review" options={{ title: 'Your week' }} />
             {/* Was never declared, which is how it ended up stranding the
                 app: an undeclared route still renders, just with no title

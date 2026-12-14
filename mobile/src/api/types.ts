@@ -138,6 +138,36 @@ export interface MemoryResponse {
   is_cross_conversation: boolean;
   score?: number | null;
   matched_terms?: string[] | null;
+  /** Set when a person corrected this row, so the app can say a human
+   *  decided rather than presenting it as the pipeline's conclusion. */
+  corrected_at?: string | null;
+  correction?: 'kept' | 'rejected' | 'edited' | null;
+}
+
+/** One thing that happened, with the words that justify it. */
+export interface RecapMoment {
+  session_id: string;
+  when: string;
+  title: string;
+  owner: string;
+  act: string;
+  quote: string;
+  due: string | null;
+}
+
+/** A day in content rather than coverage. */
+export interface DayRecap {
+  date: string;
+  tz: string;
+  conversations: number;
+  people: string[];
+  places: string[];
+  recorded_s: number;
+  talk_s: number;
+  commitments: RecapMoment[];
+  decisions: RecapMoment[];
+  asks: RecapMoment[];
+  still_open: string[];
 }
 
 export type TaskStatus = 'pending' | 'done' | 'cancelled';
