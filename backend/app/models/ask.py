@@ -40,6 +40,10 @@ class RetrievalResult(BaseModel):
     query: str
     terms: list[str] = Field(default_factory=list)
     items: list[RetrievedItem] = Field(default_factory=list)
+    #: term -> other forms it was also searched as. Shown to the user, so a
+    #: result found via a synonym or another script is never passed off as a
+    #: literal match on what they typed.
+    expansions: dict[str, list[str]] = Field(default_factory=dict)
 
     @property
     def is_empty(self) -> bool:

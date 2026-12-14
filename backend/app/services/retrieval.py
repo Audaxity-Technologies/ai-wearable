@@ -30,6 +30,7 @@ from app.models.memory import Memory
 from app.models.tasks import Task, TaskStatus
 from app.repositories.base import Repository
 from app.services.memory import STOPWORDS
+from app.services.paraphrase import expand, expansions_for
 
 logger = get_logger(__name__)
 
@@ -64,15 +65,28 @@ def query_terms(query: str) -> list[str]:
 
 
 def _score(terms: list[str], text: str, weight: float) -> tuple[float, list[str]]:
+    """Score `text` against `terms`, allowing paraphrases.
+
+    Each term contributes at most once, at the weight of the best form that
+    matched, so a document containing both "pitch" and "deck" does not score
+    twice for one idea. The matched form is reported rather than the term
+    the user typed: a hit on "deck" is shown as "deck", not relabelled.
+    """
     if not text:
         return 0.0, []
     haystack = normalise(text)
     score = 0.0
     matched: list[str] = []
     for term in terms:
-        if term in haystack:
-            score += weight
-            matched.append(term)
+        best = 0.0
+        best_form = ""
+        for form, multiplier in expand(term).items():
+            if multiplier > best and form in haystack:
+                best = multiplier
+                best_form = form
+        if best_form:
+            score += weight * best
+            matched.append(best_form)
     return score, matched
 
 
@@ -122,7 +136,12 @@ class RetrievalService:
             returned=len(top),
             kinds=sorted({item.kind.value for item in top}),
         )
-        return RetrievalResult(query=query, terms=terms, items=top)
+        return RetrievalResult(
+            query=query,
+            terms=terms,
+            items=top,
+            expansions=expansions_for(terms),
+        )
 
     # --- per-source scoring ------------------------------------------------
 
