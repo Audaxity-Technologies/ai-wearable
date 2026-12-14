@@ -1,6 +1,8 @@
 package com.audaxity.wakelock
 
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.os.PowerManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -49,6 +51,39 @@ class WakeLockModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("AudaxityWakeLock")
+
+    Function("captureSnapshot") {
+      val context = appContext.reactContext ?: error("App context unavailable")
+      val state = CaptureStore.read(context)
+      if (state.optBoolean("active") && !CaptureService.running) {
+        CaptureStore.update(context) {
+          it.put("active", false).put("error", "Recording was interrupted. Completed segments were preserved; the unfinished tail may be missing.")
+          it.getJSONArray("closed").put(it.getString("sessionId"))
+        }
+      }
+      CaptureStore.read(context).apply {
+        put("ready", optBoolean("active"))
+        put("active", CaptureService.running)
+        CaptureService.lastError?.let { put("error", it) }
+      }.toString()
+    }
+    Function("startCapture") { session: String, seconds: Int ->
+      check(appContext.currentActivity != null) { "Open Audaxity before starting recording" }
+      check(!CaptureService.running) { "Already recording" }
+      val context = appContext.reactContext ?: error("App context unavailable")
+      val intent = Intent(context, CaptureService::class.java).putExtra("session", session).putExtra("seconds", seconds)
+      if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+      true
+    }
+    Function("stopCapture") {
+      val context = appContext.reactContext ?: error("App context unavailable")
+      if (CaptureService.running) context.startService(Intent(context, CaptureService::class.java).setAction(CaptureService.STOP))
+      true
+    }
+    Function("acknowledgeCapture") { kind: String, id: String ->
+      require(kind == "segments" || kind == "closed")
+      CaptureStore.acknowledge(appContext.reactContext ?: error("App context unavailable"), kind, id)
+    }
 
     Function("acquire") {
       val existing = wakeLock

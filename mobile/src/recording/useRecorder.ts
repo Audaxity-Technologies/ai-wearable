@@ -25,6 +25,8 @@ import {
 } from '../../modules/wake-lock';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
+import { nativeCapture } from './nativeCapture';
+import { useNativeRecorder } from './useNativeRecorder';
 
 import { ApiError, AudaxityApi } from '../api/client';
 import { useSettings } from '../store/settings';
@@ -60,6 +62,7 @@ const KEEP_AWAKE_TAG = 'audaxity-recording';
 export type RecorderState = 'idle' | 'starting' | 'recording' | 'stopping';
 
 export interface RecorderStatus {
+  nativeCapture?: boolean;
   state: RecorderState;
   sessionId: string | null;
   elapsedSeconds: number;
@@ -95,7 +98,10 @@ function logError(message: string, error: unknown): void {
   console.error(`[recorder] ${message}:`, error);
 }
 
-export function useRecorder(api: AudaxityApi | null) {
+// The installed native module is fixed for the lifetime of this JS runtime.
+export const useRecorder = nativeCapture ? useNativeRecorder : useExpoRecorder;
+
+function useExpoRecorder(api: AudaxityApi | null) {
   const tz = useSettings((s) => s.tz);
   const segmentSeconds = useSettings((s) => s.segmentSeconds);
   const capturePlaceEnabled = useSettings((s) => s.capturePlace);

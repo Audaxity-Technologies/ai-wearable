@@ -225,6 +225,8 @@ def build_google_executors(
     llm: object | None = None,
     transport: object | None = None,
     enable_gmail: bool = False,
+    calendar_id: str = "primary",
+    timeout_s: float = 30.0,
 ) -> dict[ActionType, ActionExecutor]:
     """Executor registry with Google wired in behind the local ones.
 
@@ -249,11 +251,15 @@ def build_google_executors(
     local = build_executors(tasks=tasks)
     local_reminder = local[ActionType.REMINDER]
 
-    calendar = GoogleCalendarExecutor(oauth=oauth, transport=transport)  # type: ignore[arg-type]
+    calendar = GoogleCalendarExecutor(
+        oauth=oauth, transport=transport, calendar_id=calendar_id, timeout_s=timeout_s
+    )  # type: ignore[arg-type]
     reminder = GoogleReminderExecutor(
         oauth=oauth,  # type: ignore[arg-type]
         local_fallback=local_reminder,
         transport=transport,  # type: ignore[arg-type]
+        calendar_id=calendar_id,
+        timeout_s=timeout_s,
     )
     gmail = (
         GmailDraftExecutor(

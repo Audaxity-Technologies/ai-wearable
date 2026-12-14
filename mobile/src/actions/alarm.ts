@@ -15,14 +15,10 @@
  * Do Not Disturb, it survives a reboot, it survives this app being killed
  * or uninstalled, and the user already knows how to snooze and dismiss it.
  *
- * ## iOS cannot do this at all
+ * ## iOS is not implemented here
  *
- * There is no public API for a third-party app to create a system alarm on
- * iOS. The nearest thing is a local notification, which obeys the silent
- * switch and plays once - useful, but it is not an alarm, and calling it
- * one would be a promise the phone does not keep. So this returns
- * `unsupported` there and the UI says so plainly rather than appearing to
- * work.
+ * This adapter uses Android's Clock intent. iOS 26 has AlarmKit, but an
+ * authorized native AlarmKit adapter still needs to be built for Audaxity.
  *
  * ## This CREATES the alarm. It does not merely suggest one.
  *
@@ -48,6 +44,7 @@
  */
 
 import { Linking, Platform } from 'react-native';
+import { clockCanRepresent } from './alarmDate';
 
 /** Android's public alarm-clock intent. */
 const ACTION_SET_ALARM = 'android.intent.action.SET_ALARM';
@@ -59,10 +56,15 @@ export type AlarmOutcome =
   | 'sent'
   | 'unsupported-platform'
   | 'no-time'
+  | 'unsupported-date'
   | 'no-clock-app'
   | 'failed';
 
 export interface AlarmRequest {
+  /** YYYY-MM-DD when the reminder carries one. Absent means "the next
+   *  time this clock reads that hour", which is what a Clock alarm is. */
+  date?: string | null;
+  tz?: string;
   /** 0-23. */
   hour: number;
   /** 0-59. */
@@ -85,7 +87,7 @@ export function alarmTimeFrom(
   const raw = payload.time;
   if (!raw) return null;
 
-  const match = /^(\d{1,2}):(\d{2})/.exec(raw.trim());
+  const match = /^(\d{1,2}):(\d{2})(?::00)?$/.exec(raw.trim());
   if (!match) return null;
 
   const hour = Number(match[1]);
@@ -103,6 +105,7 @@ export function alarmTimeFrom(
  */
 export async function setAlarm(request: AlarmRequest): Promise<AlarmOutcome> {
   if (Platform.OS !== 'android') return 'unsupported-platform';
+  if (!clockCanRepresent(request)) return 'unsupported-date';
 
   try {
     await Linking.sendIntent(ACTION_SET_ALARM, [
@@ -128,7 +131,9 @@ export function describeOutcome(outcome: AlarmOutcome): string {
     case 'sent':
       return 'Handed to your clock app. Most phones create it straight away - check the alarm list if you are unsure.';
     case 'unsupported-platform':
-      return 'iOS does not let other apps create alarms. Set it in the Clock app yourself.';
+      return 'Alarm scheduling on iOS is not implemented in Audaxity. Set it in the Clock app yourself.';
+    case 'unsupported-date':
+      return 'No alarm was created. This Clock handoff cannot safely represent the requested date and time zone. Use the dated Calendar reminder, or set the alarm manually.';
     case 'no-time':
       return 'This reminder has a day but no time, so there is nothing to set an alarm for.';
     case 'no-clock-app':

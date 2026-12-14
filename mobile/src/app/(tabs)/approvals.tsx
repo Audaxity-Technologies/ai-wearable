@@ -23,6 +23,7 @@ import {
   useEditAction,
   usePendingActions,
   useRejectAction,
+  useGoogleStatus,
 } from '@/api/hooks';
 import type { ActionResponse } from '@/api/types';
 import {
@@ -53,6 +54,7 @@ const TYPE_LABEL: Record<string, string> = {
 
 export default function ApprovalsScreen() {
   const pending = usePendingActions();
+  const google = useGoogleStatus();
   const approve = useApproveAction();
   const reject = useRejectAction();
   const edit = useEditAction();
@@ -105,6 +107,8 @@ export default function ApprovalsScreen() {
 
     const fire = (hour: number) => () => {
       void setAlarm({
+        date: action.payload.date,
+        tz: action.payload.tz,
         hour,
         minute: at.minute,
         message: action.title,
@@ -143,7 +147,7 @@ export default function ApprovalsScreen() {
 
     Alert.alert(
       `Set an alarm for ${show(at.hour)}?`,
-      `${action.title}.\n\nThis creates a real alarm in your clock app. ` +
+      `${action.title} (${action.payload.date ?? 'date unknown'}).\n\nThis creates a real alarm in your clock app. ` +
         `You would have to delete it there yourself.`,
       [
         { text: 'No thanks', style: 'cancel' },
@@ -294,9 +298,11 @@ export default function ApprovalsScreen() {
 
             <View style={{ padding: space.md }}>
               <Text style={type.tiny}>
-                Approving records the action locally. Calendar and email
-                integrations are not connected yet, so nothing leaves this
-                network.
+                {google.isPending || google.isError
+                  ? 'Check Settings for the Google connection status before approving.'
+                  : google.data?.connected
+                    ? 'Approved calendar events and dated reminders are sent to your connected Google Calendar, including their source quote. Check the result after approving.'
+                    : 'No Google account is connected. Approved calendar events and reminders are recorded in Audaxity only.'}
               </Text>
             </View>
           </>

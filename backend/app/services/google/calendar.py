@@ -21,6 +21,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from urllib.parse import quote
 
 import httpx
 
@@ -94,7 +95,7 @@ class GoogleCalendarExecutor:
             "reminders": {"useDefault": True},
         }
 
-        url = f"{CALENDAR_API}/calendars/{self._calendar_id}/events"
+        url = f"{CALENDAR_API}/calendars/{quote(self._calendar_id, safe='')}/events"
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout_s, transport=self._transport
@@ -269,7 +270,7 @@ class GoogleReminderExecutor:
             "reminders": {"useDefault": True},
         }
 
-        url = f"{CALENDAR_API}/calendars/{self._calendar_id}/events"
+        url = f"{CALENDAR_API}/calendars/{quote(self._calendar_id, safe='')}/events"
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout_s, transport=self._transport

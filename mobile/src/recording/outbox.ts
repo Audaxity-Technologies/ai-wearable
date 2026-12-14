@@ -233,6 +233,16 @@ export async function pendingForSession(sessionId: string): Promise<number> {
   return row?.count ?? 0;
 }
 
+/** A rejected file must block automatic analysis of a partial recording. */
+export async function unresolvedForSession(sessionId: string): Promise<number> {
+  const database = await db();
+  const row = await database.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM segments WHERE session_id = ? AND status != 'uploaded'`,
+    sessionId,
+  );
+  return row?.count ?? 0;
+}
+
 /** Drop uploaded rows older than a day to keep the local table small. */
 export async function pruneUploaded(): Promise<void> {
   const database = await db();
