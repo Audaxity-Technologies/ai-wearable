@@ -1,23 +1,49 @@
 /**
- * Memory: what the assistant believes, and why.
+ * Memory: what the assistant believes, why, and how to correct it.
  *
- * Conflicts are shown rather than resolved. When two conversations disagree
- * about a deadline, both are kept and surfaced here — that disagreement is
- * usually the thing the user most needs to know.
+ * ## Conflicts are surfaced first, then settled by you
+ *
+ * When two conversations disagree about a deadline, both are kept and shown
+ * here - that disagreement is usually the thing most worth knowing. What
+ * the app cannot do is work out which is true: that is a fact about the
+ * world, and the person who was in the room is the only one who knows.
+ *
+ * So there are two corrections, and they mean different things:
+ *
+ * - **This one is right** settles a contradiction. The rivals are closed,
+ *   not deleted, so "what did we think last month" still answers.
+ * - **Correct** rewrites a fact that was recorded wrongly. It writes a new
+ *   version; the original stays readable underneath.
+ *
+ * Forget remains, and remains destructive. It is the right action for
+ * something that should never have been stored at all - not for something
+ * merely out of date, which is what the other two are for.
+ *
+ * ## Nothing is edited in place
+ *
+ * An app that can silently rewrite its own past is one you cannot check,
+ * and checkability is the whole claim this product makes.
  */
 
 import { useState } from 'react';
 import {
   Alert,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
-import { useApi, useMemories } from '@/api/hooks';
+import {
+  useApi,
+  useCorrectMemory,
+  useMemories,
+  useResolveMemoryConflict,
+} from '@/api/hooks';
 import type { MemoryKind } from '@/api/types';
 import {
   Badge,
@@ -44,6 +70,48 @@ export default function MemoryScreen() {
   const filter = FILTERS[index];
   const memories = useMemories(filter.kind, filter.conflicts ?? false);
   const api = useApi();
+  const resolve = useResolveMemoryConflict();
+  const correct = useCorrectMemory();
+
+  //: The row being rewritten, or null. A modal rather than `Alert.prompt`,
+  //: which exists only on iOS - on Android it silently does nothing.
+  const [editing, setEditing] = useState<
+    { id: string; name: string; content: string } | null
+  >(null);
+  const [draft, setDraft] = useState('');
+
+  function confirmKeep(id: string, name: string) {
+    Alert.alert(
+      'This version is right?',
+      `"${name}" will be the version kept. The ones it contradicts are ` +
+        'closed, not deleted - your history still reads correctly.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: "It's right",
+          onPress: () => {
+            resolve.mutate(id, {
+              onError: (error) =>
+                Alert.alert('Could not settle it', String(error)),
+            });
+          },
+        },
+      ],
+    );
+  }
+
+  function saveCorrection() {
+    if (!editing) return;
+    const content = draft.trim();
+    if (!content) return;
+    correct.mutate(
+      { id: editing.id, content },
+      {
+        onSuccess: () => setEditing(null),
+        onError: (error) => Alert.alert('Could not save', String(error)),
+      },
+    );
+  }
 
   function confirmForget(id: string, name: string) {
     Alert.alert('Forget this?', `"${name}" will be removed from memory.`, [
@@ -121,6 +189,21 @@ export default function MemoryScreen() {
                     {memory.has_conflict ? (
                       <Badge label="conflicting" color={colors.danger} />
                     ) : null}
+                    {memory.correction ? (
+                      <Badge
+                        label={
+                          memory.correction === 'edited'
+                            ? 'you corrected this'
+                            : memory.correction === 'kept'
+                              ? 'you confirmed this'
+                              : 'you rejected this'
+                        }
+                        color={colors.accent}
+                      />
+                    ) : null}
+                    {memory.is_current === false ? (
+                      <Badge label="replaced" color={colors.textFaint} />
+                    ) : null}
                     {memory.is_cross_conversation ? (
                       <Badge
                         label={`${memory.mention_count} conversations`}
@@ -151,17 +234,97 @@ export default function MemoryScreen() {
                   <Text style={type.tiny}>
                     last heard {formatDate(memory.last_seen)}
                   </Text>
-                  <Pressable onPress={() => confirmForget(memory.id, memory.name)}>
-                    <Text style={[type.tiny, { color: colors.danger }]}>
-                      Forget
-                    </Text>
-                  </Pressable>
+                  <Row style={{ gap: space.lg }}>
+                    {memory.has_conflict ? (
+                      <Pressable
+                        onPress={() => confirmKeep(memory.id, memory.name)}
+                      >
+                        <Text style={[type.tiny, { color: colors.success }]}>
+                          This one&apos;s right
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    <Pressable
+                      onPress={() => {
+                        setEditing({
+                          id: memory.id,
+                          name: memory.name,
+                          content: memory.content,
+                        });
+                        setDraft(memory.content);
+                      }}
+                    >
+                      <Text style={[type.tiny, { color: colors.accent }]}>
+                        Correct
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => confirmForget(memory.id, memory.name)}
+                    >
+                      <Text style={[type.tiny, { color: colors.danger }]}>
+                        Forget
+                      </Text>
+                    </Pressable>
+                  </Row>
                 </View>
               </Card>
             ))
           )}
         </ScrollView>
       )}
+
+      <Modal
+        visible={editing !== null}
+        animationType="slide"
+        transparent
+        onRequestClose={() => setEditing(null)}
+      >
+        <View style={styles.sheetBacking}>
+          <View style={styles.sheet}>
+            <Text style={type.heading}>Correct this</Text>
+            <Text style={[type.tiny, { marginTop: space.xs }]}>
+              {editing?.name}
+            </Text>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              multiline
+              autoFocus
+              style={styles.input}
+              placeholder="What it should say"
+              placeholderTextColor={colors.textFaint}
+            />
+            {/* Said plainly, because it is the reason this is safe to use. */}
+            <Text style={[type.tiny, { marginTop: space.sm }]}>
+              The version recorded now stays readable underneath, along with
+              what was actually said.
+            </Text>
+            <Row style={{ justifyContent: 'flex-end', gap: space.lg, marginTop: space.lg }}>
+              <Pressable onPress={() => setEditing(null)}>
+                <Text style={[type.body, { color: colors.textDim }]}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={saveCorrection}
+                disabled={!draft.trim() || correct.isPending}
+              >
+                <Text
+                  style={[
+                    type.body,
+                    {
+                      color: draft.trim() ? colors.accent : colors.textFaint,
+                      fontWeight: '600',
+                    },
+                  ]}
+                >
+                  {correct.isPending ? 'Saving…' : 'Save'}
+                </Text>
+              </Pressable>
+            </Row>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -183,5 +346,30 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  sheetBacking: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.6)',
+  },
+  sheet: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space.lg,
+    paddingBottom: space.xxl,
+  },
+  input: {
+    marginTop: space.md,
+    minHeight: 90,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surfaceAlt,
+    color: colors.text,
+    padding: space.md,
+    textAlignVertical: 'top',
   },
 });

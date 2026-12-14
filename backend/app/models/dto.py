@@ -199,6 +199,10 @@ class MemoryResponse(BaseModel):
     valid_to: datetime | None = None
     superseded_by: str | None = None
     is_current: bool = True
+    #: Set when a person corrected this row, so the app can say so rather
+    #: than presenting a human decision as the pipeline's conclusion.
+    corrected_at: datetime | None = None
+    correction: str | None = None
     #: Only set on search results.
     score: float | None = None
     matched_terms: list[str] | None = None
@@ -231,9 +235,19 @@ class MemoryResponse(BaseModel):
             valid_to=memory.valid_to,
             superseded_by=memory.superseded_by,
             is_current=memory.is_current,
+            corrected_at=memory.corrected_at,
+            correction=memory.correction,
             score=score,
             matched_terms=matched_terms,
         )
+
+
+class MemoryCorrection(BaseModel):
+    """A fact rewritten by the person it belongs to."""
+
+    content: str = Field(min_length=1, max_length=2000)
+    #: Optional: the short label as well, when the name itself was wrong.
+    name: str | None = Field(default=None, max_length=200)
 
 
 class MemoryList(BaseModel):

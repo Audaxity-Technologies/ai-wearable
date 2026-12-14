@@ -97,6 +97,24 @@ class Memory(StoredModel):
     #: chain of changes walkable in order.
     superseded_by: str | None = None
 
+    # --- human corrections ------------------------------------------------
+    #
+    # Kept apart from the pipeline's own conclusions on purpose. "We inferred
+    # this was superseded" and "the owner told us it was wrong" are different
+    # claims, and only one of them should ever be re-litigated by a later
+    # recording. Without the distinction, the next conversation that mentions
+    # the subject can quietly undo a correction the person made by hand.
+
+    #: When a person last corrected this row.
+    corrected_at: dt.datetime | None = None
+
+    #: What they did: "kept", "rejected" or "edited". `None` if untouched.
+    correction: str | None = None
+
+    @property
+    def was_corrected(self) -> bool:
+        return self.correction is not None
+
     @property
     def has_conflict(self) -> bool:
         return bool(self.conflicts_with)

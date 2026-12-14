@@ -33,9 +33,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from app.core.errors import NotFoundError
+from app.core.errors import NotFoundError, ValidationError
 from app.core.logging import get_logger, log_event
 from app.core.text import normalise, quote_similarity
+from app.core.time_utils import utc_now
 from app.models.analysis import (
     ACTIONABLE_ACTS,
     ConversationAnalysis,
@@ -572,6 +573,114 @@ class MemoryService:
             await self._memories.put(other)
         await self._memories.delete(memory_id)
         log_event(logger, "memory.deleted", memory_id=memory_id)
+
+    # --- human corrections -------------------------------------------------
+
+    async def resolve_conflict(self, memory_id: str) -> Memory:
+        """The owner says this row is the right one.
+
+        Detection can only say two statements disagree. Which is true is a
+        question about the world, and the person who was there is the only
+        one who can answer it. Until now the app could show a conflict and
+        offer nothing but Delete, which throws away the losing version and
+        with it the record that the fact ever changed.
+
+        The rivals are closed rather than deleted: `as_of` still answers
+        "what did we think in February", and `history` still shows the
+        change. What is different from an automatic supersede is that these
+        rows carry `correction`, so a later recording mentioning the subject
+        cannot quietly re-open what a person settled.
+        """
+        keeper = await self.get(memory_id)
+        now = utc_now()
+        rejected: list[str] = []
+
+        for rival_id in keeper.conflicts_with:
+            rival = await self._memories.get(rival_id)
+            if rival is None:
+                continue
+            rival.conflicts_with = [
+                value for value in rival.conflicts_with if value != memory_id
+            ]
+            rival.valid_to = max(now, rival.became_true_at)
+            rival.superseded_by = keeper.id
+            rival.correction = "rejected"
+            rival.corrected_at = now
+            rival.touch()
+            await self._memories.put(rival)
+            rejected.append(rival.id)
+
+        keeper.conflicts_with = []
+        # Whatever closed it, the person has now said it stands.
+        keeper.valid_to = None
+        keeper.superseded_by = None
+        keeper.correction = "kept"
+        keeper.corrected_at = now
+        keeper.touch()
+        await self._memories.put(keeper)
+
+        log_event(
+            logger,
+            "memory.conflict_resolved",
+            memory_id=keeper.id,
+            rejected=rejected,
+        )
+        return keeper
+
+    async def correct(
+        self, memory_id: str, *, content: str, name: str | None = None
+    ) -> Memory:
+        """The owner rewrites a fact that was recorded wrongly.
+
+        A new version, not an edit in place. Editing in place would leave no
+        trace that the app had ever believed something else, which is the
+        same mistake as silently overwriting a contradiction.
+
+        The original's source quotes travel with the new row, and
+        `correction` marks it, so the app can show "you corrected this" next
+        to what was actually heard instead of presenting the new wording as
+        something the recording said.
+        """
+        text = content.strip()
+        if not text:
+            raise ValidationError("A correction cannot be empty.")
+
+        old = await self.get(memory_id)
+        now = utc_now()
+
+        corrected = Memory(
+            user_id=old.user_id,
+            kind=old.kind,
+            key=old.key,
+            name=(name or old.name).strip() or old.name,
+            content=text,
+            attributes=dict(old.attributes),
+            source_session_ids=list(old.source_session_ids),
+            source_quotes=list(old.source_quotes),
+            confidence=old.confidence,
+            mention_count=old.mention_count,
+            first_seen=old.first_seen,
+            last_seen=old.last_seen,
+            observed_at=now,
+            valid_from=now,
+            correction="edited",
+            corrected_at=now,
+        )
+
+        self._invalidate(old, corrected)
+        old.correction = "edited"
+        old.corrected_at = now
+        old.touch()
+        await self._memories.put(old)
+        await self._memories.put(corrected)
+
+        log_event(
+            logger,
+            "memory.corrected",
+            memory_id=old.id,
+            replacement_id=corrected.id,
+        )
+        return corrected
 
     # --- bi-temporal reads (phase E) --------------------------------------
 

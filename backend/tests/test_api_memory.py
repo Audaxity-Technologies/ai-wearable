@@ -252,3 +252,77 @@ async def test_degraded_analysis_writes_no_memory(
         "degraded"
     ] is True
     assert (await client.get("/v1/memory")).json()["total"] == 0
+
+
+# --- corrections over HTTP ------------------------------------------------
+
+
+async def _a_memory(container: Container) -> str:
+    """One stored fact, returning its id."""
+    from app.models.memory import Memory
+
+    memory = Memory(
+        user_id="dev-user",
+        kind=MemoryKind.FACT,
+        key="fact::ship the launch",
+        name="Launch",
+        content="Launch is in April",
+    )
+    await container.memory_service._memories.put(memory)
+    return memory.id
+
+
+async def test_correcting_a_fact_returns_the_new_version(
+    client: AsyncClient, container: Container
+) -> None:
+    memory_id = await _a_memory(container)
+    response = await client.post(
+        f"/v1/memory/{memory_id}/correct",
+        json={"content": "Launch is in May"},
+        params={"user_id": "dev-user"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["content"] == "Launch is in May"
+    assert body["correction"] == "edited"
+    assert body["id"] != memory_id
+
+
+async def test_the_corrected_original_is_still_fetchable(
+    client: AsyncClient, container: Container
+) -> None:
+    memory_id = await _a_memory(container)
+    await client.post(
+        f"/v1/memory/{memory_id}/correct",
+        json={"content": "Launch is in May"},
+        params={"user_id": "dev-user"},
+    )
+    original = await client.get(
+        f"/v1/memory/{memory_id}", params={"user_id": "dev-user"}
+    )
+    assert original.status_code == 200
+    assert original.json()["content"] == "Launch is in April"
+    assert original.json()["is_current"] is False
+
+
+async def test_an_empty_correction_is_rejected(
+    client: AsyncClient, container: Container
+) -> None:
+    memory_id = await _a_memory(container)
+    response = await client.post(
+        f"/v1/memory/{memory_id}/correct",
+        json={"content": ""},
+        params={"user_id": "dev-user"},
+    )
+    assert response.status_code == 422
+
+
+async def test_correcting_something_that_does_not_exist_is_a_404(
+    client: AsyncClient,
+) -> None:
+    response = await client.post(
+        f"/v1/memory/{uuid.uuid4()}/correct",
+        json={"content": "anything"},
+        params={"user_id": "dev-user"},
+    )
+    assert response.status_code == 404

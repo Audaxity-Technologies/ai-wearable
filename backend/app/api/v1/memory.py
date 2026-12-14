@@ -1,4 +1,4 @@
-"""Memory routes: browse, search, inspect conflicts, delete."""
+"""Memory routes: browse, search, inspect conflicts, correct, delete."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from fastapi import APIRouter, Query, Response, status
 from app.api.deps import CurrentUserId, MemoryServiceDep
 from app.models.dto import (
     MemoryChange,
+    MemoryCorrection,
     MemoryList,
     MemoryResponse,
     MemorySearchResponse,
@@ -158,3 +159,39 @@ async def delete_memory(
 ) -> Response:
     await service.delete(memory_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{memory_id}/resolve",
+    response_model=MemoryResponse,
+    summary="Settle a contradiction: this version is the right one",
+)
+async def resolve_conflict(
+    memory_id: str, service: MemoryServiceDep
+) -> MemoryResponse:
+    """Keep this version and close the ones it contradicts.
+
+    Nothing is deleted, so "what did we believe in February" still answers
+    correctly. The difference from an automatic supersede is that a person
+    decided, and the rows say so.
+    """
+    return MemoryResponse.from_domain(await service.resolve_conflict(memory_id))
+
+
+@router.post(
+    "/{memory_id}/correct",
+    response_model=MemoryResponse,
+    summary="Rewrite a fact that was recorded wrongly",
+)
+async def correct_memory(
+    memory_id: str, body: MemoryCorrection, service: MemoryServiceDep
+) -> MemoryResponse:
+    """Write a corrected version, keeping the original as history.
+
+    Returns the new version. The original stays readable and is marked as
+    replaced, because an app that can silently rewrite its own past is one
+    you cannot check.
+    """
+    return MemoryResponse.from_domain(
+        await service.correct(memory_id, content=body.content, name=body.name)
+    )
