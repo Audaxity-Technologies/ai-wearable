@@ -1,8 +1,9 @@
 """One day, as a ring.
 
-Two reads. `GET /v1/day` is the ring itself; `GET /v1/day/days` is the strip
-of recent days, which exists so the user can see at a glance which days have
-anything on them at all.
+Three reads. `GET /v1/day` is the ring itself; `GET /v1/day/days` is the
+strip of recent days, which exists so the user can see at a glance which days
+have anything on them at all; `GET /v1/day/recap` is what was actually said
+on one day, which is the question people ask about yesterday.
 
 Both are read-only and derive everything from stored records, so either can
 be called repeatedly while a conversation is still being processed.
@@ -16,7 +17,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.api.deps import AuthServiceDep, CurrentUserId, DayServiceDep
-from app.models.day import DayRing, DaySummaryList
+from app.models.day import DayRecap, DayRing, DaySummaryList
 
 router = APIRouter(prefix="/day", tags=["day"])
 
@@ -88,3 +89,27 @@ async def days(
         limit=limit,
     )
     return DaySummaryList(days=rows)
+
+
+@router.get(
+    "/recap",
+    response_model=DayRecap,
+    summary="What happened on a day, rather than how much was recorded",
+)
+async def recap(
+    user_id: CurrentUserId,
+    service: DayServiceDep,
+    auth: AuthServiceDep,
+    date: Annotated[dt.date | None, Query()] = None,
+    tz: Annotated[str | None, Query()] = None,
+) -> DayRecap:
+    """Commitments, decisions and asks from one day, each with its quote.
+
+    Defaults to today. Built from the same arcs the ring draws, so the
+    recap and the day screen cannot tell different stories.
+    """
+    return await service.recap(
+        user_id=user_id,
+        tz=tz or await _timezone(auth, user_id),
+        date=date,
+    )

@@ -38,6 +38,11 @@ from app.services.tasks import TaskService
 
 logger = get_logger(__name__)
 
+#: How many quiet things the morning notification may mention. Far below
+#: the in-app cap: a notification is read in about a second, and the fourth
+#: line is what makes someone swipe the whole thing away.
+BRIEFING_FOLLOW_UPS = 3
+
 
 class Briefing(BaseModel):
     """What the user needs to know this morning."""
@@ -50,6 +55,17 @@ class Briefing(BaseModel):
     needs_clarification: list[str] = Field(default_factory=list)
     pending_approvals: int = 0
 
+    #: Things that have gone quiet - a promise nothing has mentioned in
+    #: weeks, an ask nobody answered. These were already computed and shown
+    #: inside the app, where they are only seen by someone who opens the app
+    #: and scrolls. The one thing that reliably reaches a person is the
+    #: morning notification, so the most useful of them now ride along.
+    #:
+    #: Capped hard. See `models/noticing`: the cap is the design. A briefing
+    #: that lists everything that has gone quiet is a briefing people stop
+    #: reading, and it takes the overdue dates down with it.
+    follow_ups: list[str] = Field(default_factory=list)
+
     @property
     def is_empty(self) -> bool:
         return not (
@@ -57,6 +73,7 @@ class Briefing(BaseModel):
             or self.overdue
             or self.needs_clarification
             or self.pending_approvals
+            or self.follow_ups
         )
 
     def headline(self) -> str:
@@ -71,6 +88,8 @@ class Briefing(BaseModel):
             bits.append(f"{self.pending_approvals} to approve")
         if self.needs_clarification:
             bits.append(f"{len(self.needs_clarification)} need a date")
+        if self.follow_ups:
+            bits.append(f"{len(self.follow_ups)} gone quiet")
         return " · ".join(bits)
 
     def body(self) -> str:
@@ -83,8 +102,15 @@ class Briefing(BaseModel):
             lines.append(f"Today: {title}")
         for title in self.needs_clarification[:2]:
             lines.append(f"Needs a date: {title}")
+        # Last, and at most two: dates are actionable this morning, a
+        # three-week silence is not.
+        for title in self.follow_ups[:2]:
+            lines.append(f"Gone quiet: {title}")
         remaining = (
-            len(self.overdue) + len(self.due_today) + len(self.needs_clarification)
+            len(self.overdue)
+            + len(self.due_today)
+            + len(self.needs_clarification)
+            + len(self.follow_ups)
         ) - len(lines)
         if remaining > 0:
             lines.append(f"and {remaining} more")
@@ -99,11 +125,14 @@ class BriefingService:
         tasks: TaskService,
         actions,  # ApprovalService; imported lazily to avoid a cycle
         push,  # ExpoPushDriver | NullPushDriver
+        insights=None,  # InsightService; optional so the briefing still
+        # builds for callers that do not wire it.
     ) -> None:
         self._auth = auth
         self._tasks = tasks
         self._actions = actions
         self._push = push
+        self._insights = insights
 
     # --- briefing ---------------------------------------------------------
 
@@ -116,6 +145,21 @@ class BriefingService:
         )
         pending = await self._actions.list_pending(user_id=user.id)
 
+        follow_ups: list[str] = []
+        if self._insights is not None:
+            noticed = await self._insights.noticings(
+                user_id=user.id, tz=user.tz, limit=BRIEFING_FOLLOW_UPS
+            )
+            # Anything with a real date is already reported above as due or
+            # overdue; repeating it as "gone quiet" would double-count the
+            # same task in one notification.
+            due_titles = {t.title for t in open_tasks if t.due_date}
+            follow_ups = [
+                item.title
+                for item in noticed.noticings
+                if item.title not in due_titles
+            ]
+
         return Briefing(
             user_id=user.id,
             local_date=today,
@@ -126,6 +170,7 @@ class BriefingService:
                 t.title for t in open_tasks if t.needs_clarification
             ],
             pending_approvals=len(pending),
+            follow_ups=follow_ups,
         )
 
     async def send_briefing(self, user: User) -> PushResult:

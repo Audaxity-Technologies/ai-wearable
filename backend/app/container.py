@@ -195,6 +195,7 @@ def build_container(
         segments=segments_repo,
         utterances=utterances_repo,
         tasks=tasks_repo,
+        analyses=analyses_repo,
     )
     task_service = TaskService(tasks=tasks_repo, people=person_service)
     saved_service = SavedService(items=saved_repo)
@@ -226,7 +227,9 @@ def build_container(
     # phase 10 existing.
     executors = (
         build_google_executors(
-            tasks=tasks_repo, oauth=google_oauth, llm=llm_driver
+            tasks=tasks_repo, oauth=google_oauth, llm=llm_driver,
+            calendar_id=settings.google_calendar_id,
+            timeout_s=settings.google_timeout_s,
         )
         if google_oauth.configured
         else build_executors(tasks=tasks_repo)
@@ -253,6 +256,7 @@ def build_container(
         tasks=task_service,
         actions=approval_service,
         push=push_driver,
+        insights=insight_service,
     )
 
     pipeline = PipelineService(

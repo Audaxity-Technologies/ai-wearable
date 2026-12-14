@@ -169,10 +169,16 @@ export default function RecordScreen() {
               off this phone stops the segment timer even while a partial
               wake lock is held, inconsistently, which is how an afternoon
               goes missing. Promising a pocket would be the expensive lie. */}
-          {recording ? (
+          {recording && !status.nativeCapture ? (
             <Text style={[type.tiny, { color: colors.warning, textAlign: 'center' }]}>
               Leave the screen on — it is held awake for you. Locking the
               phone can silently stop new segments. Keep it charging.
+            </Text>
+          ) : null}
+          {recording && status.nativeCapture ? (
+            <Text style={[type.tiny, { textAlign: 'center' }]}>
+              Recording is handled by Android while the screen is locked.
+              Audio stays on this phone until uploaded. You can also stop from the recording notification.
             </Text>
           ) : null}
           {recording && !status.backgroundCapture ? (
@@ -287,6 +293,11 @@ export default function RecordScreen() {
         <Card>
           <Text style={type.heading}>Everything else</Text>
           <View style={{ marginTop: space.xs }}>
+            <NavRow
+              title="What happened"
+              detail="A day in what was said, not how much was recorded"
+              onPress={() => router.push('/recap')}
+            />
             <NavRow
               title="Saved"
               detail="Links and text you put in, rather than said"

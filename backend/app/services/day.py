@@ -37,7 +37,12 @@ from zoneinfo import ZoneInfo
 
 from app.core.text import normalise
 from app.core.time_utils import utc_now, validate_timezone
-from app.models.analysis import ACTIONABLE_ACTS, DateResolution
+from app.models.analysis import (
+    ACTIONABLE_ACTS,
+    ConversationAnalysis,
+    DateResolution,
+    SpeechAct,
+)
 from app.models.noticing import DayLine, WeeklyReview
 from app.models.day import (
     MINUTES_IN_DAY,
@@ -46,8 +51,10 @@ from app.models.day import (
     DayPerson,
     DayPlace,
     DayPlan,
+    DayRecap,
     DayRing,
     DaySummary,
+    RecapMoment,
 )
 from app.models.domain import ParticipationRole, Segment, Session
 from app.models.places import CoarsePlace
@@ -153,11 +160,15 @@ class DayService:
         segments: Repository[Segment],
         utterances: Repository[Utterance],
         tasks: Repository[Task],
+        analyses: Repository[ConversationAnalysis] | None = None,
     ) -> None:
         self._sessions = sessions
         self._segments = segments
         self._utterances = utterances
         self._tasks = tasks
+        # Optional so existing callers that only draw the ring keep working;
+        # `recap` is the only thing that needs it.
+        self._analyses = analyses
 
     async def ring(
         self,
@@ -238,6 +249,74 @@ class DayService:
                 )
             )
         return out
+
+    async def recap(
+        self,
+        *,
+        user_id: str,
+        tz: str,
+        date: dt.date | None = None,
+        now: dt.datetime | None = None,
+    ) -> DayRecap:
+        """What happened on a day, as opposed to how much was recorded.
+
+        Built from the same arcs as the ring, plus the analyses of the
+        conversations those arcs belong to, so the recap cannot claim
+        something the day screen does not show.
+
+        Only items whose quote survived verification reach here, because
+        they are the only ones stored. Nothing is summarised further: the
+        titles are the extractor's own words, and inventing a smoother
+        sentence over them is how a recap starts saying things that were
+        never said.
+        """
+        zone = ZoneInfo(validate_timezone(tz))
+        target = date or (now or utc_now()).astimezone(zone).date()
+        day_start, day_end = _day_bounds(target, tz)
+
+        ring = await self.ring(user_id=user_id, tz=tz, date=target, now=now)
+        recap = DayRecap(
+            date=target,
+            tz=tz,
+            conversations=ring.session_count,
+            people=[p.name for p in ring.people if p.present],
+            places=[p.name for p in ring.places],
+            recorded_s=ring.recorded_s,
+            talk_s=ring.talk_s,
+        )
+
+        session_ids = {arc.session_id for arc in ring.arcs}
+        if self._analyses is not None and session_ids:
+            sessions = await self._session_index(session_ids)
+            for analysis in await self._analyses.list():
+                if analysis.session_id not in session_ids:
+                    continue
+                session = sessions.get(analysis.session_id)
+                when = session.started_at if session else day_start
+                for item in analysis.items:
+                    moment = RecapMoment(
+                        session_id=analysis.session_id,
+                        when=when,
+                        title=item.title,
+                        owner=item.owner,
+                        act=item.act.value,
+                        quote=item.source_quote,
+                        due=item.due.date,
+                    )
+                    if item.act is SpeechAct.COMMITMENT:
+                        recap.commitments.append(moment)
+                    elif item.act is SpeechAct.DECISION:
+                        recap.decisions.append(moment)
+                    elif item.act is SpeechAct.ASSIGNMENT:
+                        recap.asks.append(moment)
+
+        for task in await self._tasks.list(user_id=user_id):
+            if day_start <= task.created_at < day_end and task.is_open:
+                recap.still_open.append(task.title)
+
+        for bucket in (recap.commitments, recap.decisions, recap.asks):
+            bucket.sort(key=lambda moment: moment.when)
+        return recap
 
     async def review_week(
         self,

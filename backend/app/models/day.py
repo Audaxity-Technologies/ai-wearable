@@ -198,3 +198,64 @@ class DaySummary(BaseModel):
 
 class DaySummaryList(BaseModel):
     days: list[DaySummary] = Field(default_factory=list)
+
+
+# --- what actually happened ----------------------------------------------
+#
+# `DaySummary` answers "was this day worth opening" with seconds and places.
+# It cannot answer "what happened", which is the question people actually
+# ask about yesterday. These carry content rather than coverage.
+
+
+class RecapMoment(BaseModel):
+    """One thing that happened, with the words that justify it.
+
+    `quote` is not decoration. Every other surface in this app shows why it
+    believes something, and a recap is the surface most likely to be read
+    quickly and trusted - which is exactly where an unsupported claim does
+    the most damage.
+    """
+
+    session_id: str
+    when: dt.datetime
+    title: str
+    owner: str = ""
+    act: str = ""
+    quote: str = ""
+    #: Set only when the item carried a real date.
+    due: dt.date | None = None
+
+
+class DayRecap(BaseModel):
+    """A day in content, not coverage."""
+
+    date: dt.date
+    tz: str
+
+    conversations: int = 0
+    people: list[str] = Field(default_factory=list)
+    places: list[str] = Field(default_factory=list)
+    recorded_s: float = 0.0
+    talk_s: float = 0.0
+
+    #: What the owner took on.
+    commitments: list[RecapMoment] = Field(default_factory=list)
+    #: What was settled.
+    decisions: list[RecapMoment] = Field(default_factory=list)
+    #: What someone else was asked for.
+    asks: list[RecapMoment] = Field(default_factory=list)
+
+    #: Tasks opened that day and still open now. Named rather than counted,
+    #: because "3 still open" is not something anyone can act on.
+    still_open: list[str] = Field(default_factory=list)
+
+    @property
+    def nothing_happened(self) -> bool:
+        """True when there is nothing worth sending.
+
+        A recap that arrives every morning saying "no conversations" trains
+        people to swipe it away, and takes the useful ones with it.
+        """
+        return not (
+            self.commitments or self.decisions or self.asks or self.still_open
+        )
