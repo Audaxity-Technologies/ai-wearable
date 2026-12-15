@@ -83,6 +83,25 @@ class Segment(StoredModel):
     blob_key: str
     source: str = "phone"  # phone | band | upload
 
+    # --- what the recorder measured ---
+    #
+    # Reported by the device, not derived here. Both are optional because
+    # absent evidence must never read as evidence of silence: an older build,
+    # a platform without native capture, and a metering failure all arrive
+    # with nothing, and all are transcribed.
+
+    #: Loudest sample in the segment, linear 0..32767. The Android capture
+    #: service has recorded this on every receipt since native capture
+    #: shipped, with a comment saying it is stored "so the threshold can be
+    #: raised once there are real numbers" - and then never uploaded it, so
+    #: those numbers could not exist. Now they can.
+    peak: int | None = None
+
+    #: Milliseconds of the segment the recorder measured as sound. The
+    #: duration measure a peak cannot give: one door slam and a sentence
+    #: have the same peak and nothing else in common.
+    speech_ms: int | None = None
+
     status: SegmentStatus = SegmentStatus.UPLOADED
     text: str | None = None
     language: str | None = None
@@ -99,6 +118,12 @@ class Segment(StoredModel):
     #: recorded, which is the single thing the capture receipt exists to
     #: prevent.
     audio_deleted_at: datetime | None = None
+
+    #: Why transcription was never attempted, from `transcription/gate.py`.
+    #: Set only on `SKIPPED` segments, and shown to the user on the capture
+    #: receipt: a skip they can read and judge beats a silent absence.
+    skip_reason: str = ""
+    skip_detail: str = ""
 
     #: Roughly where this chunk was recorded. `None` whenever the user has not
     #: opted in, or the device had no fix - and `None` stays `None`: a place

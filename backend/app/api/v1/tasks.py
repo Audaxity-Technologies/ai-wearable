@@ -6,8 +6,20 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import AuthServiceDep, CurrentUserId, TaskServiceDep
-from app.models.dto import TaskList, TaskResponse, UpdateTaskRequest
+from app.api.deps import (
+    AuthServiceDep,
+    CurrentUserId,
+    ReviewServiceDep,
+    TaskServiceDep,
+)
+from app.models.dto import (
+    ReviewAnswerRequest,
+    TaskList,
+    TaskResponse,
+    UpdateTaskRequest,
+)
+from app.models.people import AttributionQuality
+from app.models.review import LoopReview, ReviewQueue
 from app.models.tasks import TaskStatus
 from app.services.loops import OpenLoopLedger
 
@@ -76,6 +88,79 @@ async def open_loops(
 
     return await service.open_loops(
         user_id=user_id, self_names=self_names, tz=tz
+    )
+
+
+@router.get(
+    "/attribution",
+    response_model=AttributionQuality,
+    summary="How well we are answering who said this",
+)
+async def attribution_quality(
+    service: TaskServiceDep,
+    user_id: CurrentUserId,
+) -> AttributionQuality:
+    """Counts of stored rows, and the population owner enrolment would address.
+
+    Declared before `/{task_id}` so the path is not read as a task id.
+    """
+    return await service.attribution_quality(user_id)
+
+
+async def _user_context(auth, user_id: str) -> tuple[str, list[str]]:
+    """Timezone and the user's own names, from the account record only.
+
+    Same reasoning as `open_loops` above: attribution must never depend on a
+    string the client supplied.
+    """
+    try:
+        user = await auth.get_user(user_id)
+    except Exception:
+        return "UTC", []
+    return user.tz, [name for name in (user.display_name,) if name]
+
+
+@router.get(
+    "/review",
+    response_model=ReviewQueue,
+    summary="Today's loops worth asking about",
+)
+async def review_queue(
+    service: ReviewServiceDep,
+    auth: AuthServiceDep,
+    user_id: CurrentUserId,
+    mark_asked: bool = False,
+) -> ReviewQueue:
+    """At most three questions, chosen by score, with the refusals counted.
+
+    `mark_asked` is opt-in rather than automatic: reading the queue must not
+    burn the re-ask cooldown, because a client that prefetches or re-renders
+    would then silence loops the user never saw. The client that actually
+    shows the cards passes it.
+    """
+    tz, self_names = await _user_context(auth, user_id)
+    queue = await service.queue(user_id=user_id, self_names=self_names, tz=tz)
+    if mark_asked and queue.cards:
+        await service.mark_asked(
+            user_id=user_id, task_ids=[card.task_id for card in queue.cards]
+        )
+    return queue
+
+
+@router.post(
+    "/{task_id}/review",
+    response_model=LoopReview,
+    summary="Answer a loop review card",
+)
+async def answer_review(
+    task_id: str,
+    body: ReviewAnswerRequest,
+    service: ReviewServiceDep,
+    user_id: CurrentUserId,
+) -> LoopReview:
+    """`done` completes the task; `remind` snoozes it; `drop` is terminal."""
+    return await service.answer(
+        user_id=user_id, task_id=task_id, answer=body.answer
     )
 
 

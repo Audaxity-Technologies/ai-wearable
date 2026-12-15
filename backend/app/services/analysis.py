@@ -12,11 +12,18 @@ The pipeline stage that turns text into meaning. Four guarantees, in order:
    prompt regression is visible rather than silent.
 4. **Dates resolved in code.** The model supplies the phrase; `core.dates`
    resolves it against the session's own start time and timezone.
+
+Those four are guards: they catch what cannot be verified. They cannot catch a
+real sentence, correctly quoted, that should never have become a fact — only
+the person who was there can, and when they delete it we feed that back here as
+a negative example (`services/rejections.py`). With no rejections on record the
+prompt is byte-identical to what it was before that existed.
 """
 
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError as PydanticValidationError
 
@@ -35,10 +42,14 @@ from app.models.analysis import (
 from app.models.domain import Session
 from app.services.llm.base import LLMDriver
 from app.services.llm.prompts import (
+    REJECTED_BLOCK,
     REPAIR_TEMPLATE,
     SYSTEM_PROMPT,
     USER_TEMPLATE,
 )
+
+if TYPE_CHECKING:  # pragma: no cover
+    from app.services.rejections import RejectionService
 
 logger = get_logger(__name__)
 
@@ -47,8 +58,39 @@ MIN_TRANSCRIPT_CHARS = 20
 
 
 class AnalysisService:
-    def __init__(self, *, driver: LLMDriver) -> None:
+    def __init__(
+        self,
+        *,
+        driver: LLMDriver,
+        rejections: "RejectionService | None" = None,
+    ) -> None:
         self._driver = driver
+        # Optional: without it extraction behaves exactly as it did before
+        # rejections were recorded, which is also the behaviour for a user
+        # who has never deleted anything.
+        self._rejections = rejections
+
+    async def _rejected_block(self, user_id: str) -> str:
+        """The negative-example block, or an empty string when there is none.
+
+        Empty rather than absent-but-formatted: `USER_TEMPLATE` is written so
+        that an empty value reproduces the previous prompt exactly, which is
+        what lets a regression be reproduced against a user with no history.
+        """
+        if self._rejections is None or not user_id:
+            return ""
+        examples = await self._rejections.examples(user_id)
+        if not examples:
+            return ""
+        log_event(
+            logger,
+            "analysis.negative_examples",
+            user_id=user_id,
+            count=len(examples),
+        )
+        return REJECTED_BLOCK.format(
+            examples="\n".join(f"- {example}" for example in examples)
+        )
 
     async def analyze(self, session: Session) -> ConversationAnalysis:
         transcript = (session.transcript or "").strip()
@@ -67,6 +109,7 @@ class AnalysisService:
             weekday=anchor.strftime("%A"),
             tz=session.tz,
             transcript=transcript,
+            rejected=await self._rejected_block(session.user_id),
         )
 
         response = await self._driver.complete_json(

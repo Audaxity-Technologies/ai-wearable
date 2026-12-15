@@ -393,8 +393,43 @@ TRANSCRIPT
 ----------
 {transcript}
 ----------
-
+{rejected}
 Return the JSON object now.
+"""
+
+
+#: Negative examples from this user's own deletions, spliced into the user
+#: message after the transcript.
+#:
+#: Three properties, each deliberate:
+#:
+#: - It goes in the **user** message. The system prompt above is byte-identical
+#:   for every call and therefore cacheable; per-user text in it would make
+#:   every prefix unique and charge full price for the whole prompt on every
+#:   conversation.
+#: - It comes **after** the transcript, so the rules the model reads first are
+#:   the written ones, not this list.
+#: - When there are no rejections the user message is **unchanged, byte for
+#:   byte**, from what it was before this feature existed. A prompt that
+#:   quietly differs between users with and without history is a prompt whose
+#:   regressions cannot be reproduced.
+#:
+#: The framing matters as much as the content. These are statements a person
+#: looked at and said no to — not a taxonomy of error, because we do not know
+#: which part was wrong. Saying "do not record facts like these" would be the
+#: wrong instruction: a near-identical sentence may be exactly right in a
+#: different conversation. What transfers is caution, not a ban.
+REJECTED_BLOCK = """
+PREVIOUSLY REJECTED
+-------------------
+The user deleted these recorded facts. Each was wrong in some way - the
+wording, who it was attributed to, or that it was recorded at all. Treat a
+closely similar candidate in this transcript with more scepticism than usual,
+and prefer leaving it out when the transcript does not clearly support it.
+Do not treat these as forbidden topics, and do not mention this list.
+
+{examples}
+-------------------
 """
 
 

@@ -14,6 +14,7 @@ from app.core.text import normalise
 from app.core.time_utils import utc_now
 from app.models.people import (
     SUGGEST_THRESHOLD,
+    LabelMeans,
     MergeSuggestion,
     Person,
     is_name,
@@ -118,6 +119,23 @@ class PersonService:
             # Reported as missing rather than forbidden, as everywhere else.
             raise NotFoundError(f"Person not found: {person_id}")
         return person
+
+    async def record_label(self, person_id: str, means: LabelMeans) -> None:
+        """Count one attribution to this person, by how it was earned.
+
+        Best-effort and never raises: an attribution that happened is not
+        undone by failing to count it, and the counter exists to inform a
+        judgement rather than to gate one. A missing person is skipped
+        silently for the same reason - a merged-away id resolving to nothing
+        is normal.
+        """
+        person = await self.resolve_id(person_id)
+        if person is None:
+            return
+        tally = person.label_evidence
+        setattr(tally, means.value, getattr(tally, means.value) + 1)
+        person.touch()
+        await self._people.put(person)
 
     async def list_people(self, user_id: str) -> list[Person]:
         people = await self._people.list(user_id=user_id)

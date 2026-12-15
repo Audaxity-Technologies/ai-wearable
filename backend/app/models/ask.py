@@ -32,7 +32,11 @@ class RetrievedItem(BaseModel):
     content: str
     quotes: list[str] = Field(default_factory=list)
     occurred_at: dt.datetime | None = None
+    #: Field-weighted BM25 plus this row's priors (corroboration, a
+    #: contradiction, recency, task intent). Comparable within one answer;
+    #: not across queries, since document frequency is per candidate set.
     score: float = 0.0
+
     matched_terms: list[str] = Field(default_factory=list)
 
 

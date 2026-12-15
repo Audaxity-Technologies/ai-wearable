@@ -42,7 +42,7 @@ from app.services.analysis import AnalysisService
 from app.services.memory import MemoryService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
-from app.services.transcription import hallucination
+from app.services.transcription import gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
 
 logger = get_logger(__name__)
@@ -289,6 +289,34 @@ class PipelineService:
         assert job.segment_id is not None
         segment = await self._segments.get(job.segment_id)
         if segment is None or segment.status is SegmentStatus.TRANSCRIBED:
+            return
+
+        # Before paying for it. The device gate is the first line of defence
+        # and does not run everywhere - iOS has no native capture service, an
+        # older installed build has no gate, and every gate fails open when
+        # metering is unavailable. A near-silent segment reaching Whisper
+        # does not come back empty; it comes back invented.
+        verdict = gate.decide(
+            duration_s=segment.duration_s,
+            speech_ms=segment.speech_ms,
+            peak=segment.peak,
+        )
+        if verdict.skipped:
+            segment.status = SegmentStatus.SKIPPED
+            segment.skip_reason = verdict.reason
+            segment.skip_detail = verdict.detail
+            segment.text = None
+            segment.touch()
+            await self._segments.put(segment)
+            log_event(
+                logger,
+                "segment.skipped",
+                segment_id=segment.id,
+                reason=verdict.reason,
+                duration_s=segment.duration_s,
+                speech_ms=segment.speech_ms,
+                peak=segment.peak,
+            )
             return
 
         segment.status = SegmentStatus.TRANSCRIBING

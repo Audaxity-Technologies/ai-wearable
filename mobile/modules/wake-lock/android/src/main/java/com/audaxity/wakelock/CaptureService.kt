@@ -24,12 +24,39 @@ class CaptureService : Service() {
   private var audio: File? = null
   /** Loudest sample seen in the current segment, 0..32767. */
   private var peak = 0
+  /** Sampler ticks whose window held sound. Each stands for SAMPLE_MS. */
+  private var loudTicks = 0
+  /** Whether the previous tick was sound, for the lower continue threshold. */
+  private var inSpeech = false
   private val sampler = object : Runnable {
     override fun run() {
       // getMaxAmplitude() reports the loudest sample SINCE THE LAST CALL,
       // so this must keep running to see anything: one reading at the end
       // would only describe the final 500ms.
-      try { recorder?.let { peak = maxOf(peak, it.maxAmplitude) } } catch (_: Throwable) {}
+      //
+      // That per-call reset is what makes each tick a 500ms window with its
+      // own level - and it was being thrown away. Keeping only the running
+      // max answers "was there ever a noise", which a door slam passes as
+      // easily as a sentence. Counting the loud windows answers "for how
+      // long was there sound", which is the question that distinguishes
+      // them, and it is the reason Silero carries a
+      // `min_speech_duration_ms` of its own.
+      try {
+        recorder?.let {
+          val level = it.maxAmplitude
+          if (level > 0) {
+            peak = maxOf(peak, level)
+            // Two thresholds, as any speech gate needs: a sentence's
+            // quieter syllables stay part of it once speech has started,
+            // while an isolated quiet window never starts one. With a
+            // single threshold a level hovering at the boundary chatters
+            // in and out and undercounts a real conversation.
+            val speaking = if (inSpeech) level >= CONTINUE_PEAK else level >= QUIET_PEAK
+            if (speaking) loudTicks++
+            inSpeech = speaking
+          }
+        }
+      } catch (_: Throwable) {}
       worker.postDelayed(this, SAMPLE_MS)
     }
   }
@@ -110,6 +137,8 @@ class CaptureService : Service() {
     // The first reading after start() is meaningless; prime it away.
     try { next.maxAmplitude } catch (_: Throwable) {}
     peak = 0
+    loudTicks = 0
+    inSpeech = false
     worker.postDelayed(sampler, SAMPLE_MS)
     worker.postDelayed({
       try { endSegment(); beginSegment() }
@@ -122,6 +151,7 @@ class CaptureService : Service() {
     recorder = null
     worker.removeCallbacks(sampler)
     val loudest = peak
+    val speechMs = loudTicks * SAMPLE_MS
     val duration = (SystemClock.elapsedRealtime() - elapsedBegan) / 1000.0
     try { current.stop() } finally { current.release() }
     val completed = audio ?: error("Missing audio file")
@@ -140,6 +170,13 @@ class CaptureService : Service() {
     //
     // `peak` of 0 means the measurement itself failed, which is NOT
     // evidence of silence - the segment is kept.
+    //
+    // Only the level rule drops a segment here, and deliberately so: this
+    // deletes the file, and a deletion cannot be reconsidered. The stricter
+    // duration rule lives in the backend (`transcription/gate.py`), where
+    // the audio survives a wrong judgement and the capture receipt can show
+    // the user what was measured. `speechMs` travels with the receipt so it
+    // can be applied there.
     if (loudest in 1 until QUIET_PEAK) {
       completed.delete()
       CaptureStore.update(this) {
@@ -155,8 +192,10 @@ class CaptureService : Service() {
       .put("startedAt", Instant.ofEpochMilli(began).toString())
       .put("durationS", duration)
       // Recorded on every receipt so the threshold can be tuned from real
-      // recordings rather than from taste.
+      // recordings rather than from taste - and now uploaded, which it never
+      // was, so those real numbers can actually exist.
       .put("peak", loudest)
+      .put("speechMs", speechMs)
     CaptureStore.update(this) {
       it.getJSONArray("segments").put(receipt)
       it.put("count", seq)
@@ -207,6 +246,16 @@ class CaptureService : Service() {
      * it against.
      */
     private const val QUIET_PEAK = 700
+
+    /**
+     * Once sound has started, the level it must stay above to count as the
+     * same stretch of speech. Silero uses 0.5 to enter and 0.35 to leave for
+     * the same reason: speech is not uniformly loud, and a gate with one
+     * threshold cuts a sentence into pieces at every unstressed syllable.
+     *
+     * 500 is about -36 dBFS.
+     */
+    private const val CONTINUE_PEAK = 500
 
     @Volatile var running = false
     @Volatile var lastError: String? = null

@@ -310,3 +310,84 @@ async def test_open_loops_is_scoped_to_the_acting_user(
         "/v1/tasks/open-loops", params={"user_id": "pulkit"}
     )
     assert mine.status_code == theirs.status_code == 200
+
+
+# --- loop review over HTTP -------------------------------------------------
+
+
+async def test_review_route_is_not_captured_by_the_task_id_route(
+    client: AsyncClient,
+) -> None:
+    """Same ordering trap as `/open-loops`, one route further down."""
+    response = await client.get("/v1/tasks/review", params={"user_id": "manan"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["cards"] == []
+    assert body["held_back"] == 0
+    assert "refusals" in body
+
+
+async def test_reading_the_queue_does_not_mark_anything_asked(
+    client: AsyncClient, container: Container
+) -> None:
+    """The default must be the safe one: a prefetch cannot silence a card."""
+    await client.get("/v1/tasks/review", params={"user_id": "manan"})
+    assert await container.loop_reviews_repo.list() == []
+
+
+async def test_answering_an_unknown_task_is_refused(
+    client: AsyncClient,
+) -> None:
+    response = await client.post(
+        "/v1/tasks/does-not-exist/review",
+        params={"user_id": "manan"},
+        json={"answer": "done"},
+    )
+    assert response.status_code == 404
+
+
+async def test_an_unknown_answer_is_refused(client: AsyncClient) -> None:
+    response = await client.post(
+        "/v1/tasks/whatever/review",
+        params={"user_id": "manan"},
+        json={"answer": "maybe"},
+    )
+    assert response.status_code == 422
+
+
+async def test_snoozing_an_unknown_task_is_refused_too(
+    client: AsyncClient, container: Container
+) -> None:
+    """"Remind me" reads no task of its own, so it needed the check adding."""
+    response = await client.post(
+        "/v1/tasks/does-not-exist/review",
+        params={"user_id": "manan"},
+        json={"answer": "remind"},
+    )
+    assert response.status_code == 404
+    assert await container.loop_reviews_repo.list() == []
+
+
+async def test_attribution_route_is_not_captured_by_the_task_id_route(
+    client: AsyncClient,
+) -> None:
+    response = await client.get(
+        "/v1/tasks/attribution", params={"user_id": "manan"}
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["unattributed_open"] == 0
+    assert body["resolvable_by_owner_voice"] == 0
+    assert body["totals"]["voice_confirmed"] == 0
+
+
+async def test_a_person_reports_how_their_labels_were_earned(
+    client: AsyncClient,
+) -> None:
+    """The figure ROADMAP.md's argument for building the ledger first rests
+    on, now readable rather than assumed."""
+    response = await client.get("/v1/people", params={"user_id": "manan"})
+    assert response.status_code == 200
+    for person in response.json()["people"]:
+        assert "label_evidence" in person
+        assert "human_share" in person

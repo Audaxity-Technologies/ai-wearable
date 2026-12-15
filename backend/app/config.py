@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     #: believes it is protected is worse than not starting.
     encryption_key: str = ""
 
+    #: Make a missing `encryption_key` fatal at start-up. Off by default:
+    #: plaintext on a laptop is a documented choice, not an accident. Set it
+    #: wherever encryption is assumed, because the failure it prevents -
+    #: writing a month of transcripts in the clear while believing they are
+    #: encrypted - is silent and cannot be undone after the fact.
+    require_encryption: bool = False
+
     #: Delete audio older than this many days. 0 keeps everything.
     #:
     #: Off by default on purpose: audio is the only primary record here -

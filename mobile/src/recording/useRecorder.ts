@@ -206,6 +206,8 @@ function useExpoRecorder(api: AudaxityApi | null) {
           startedAt: segment.started_at,
           durationS: segment.duration_s,
           uri: segment.uri,
+          peak: segment.peak,
+          speechMs: segment.speech_ms,
           place: {
             lat: segment.place_lat,
             lon: segment.place_lon,
@@ -325,6 +327,13 @@ function useExpoRecorder(api: AudaxityApi | null) {
             uri,
             startedAt: new Date(segmentStartRef.current).toISOString(),
             durationS,
+            // What this gate measured, reported rather than only acted on.
+            // The server applies the duration rule where a wrong judgement
+            // is recoverable, so it needs the measurement even when this
+            // gate decided to keep the segment.
+            speechMs: activity.meteringUnavailable
+              ? null
+              : activity.speechSeconds * 1000,
             place,
           });
           log(`rotate: queued segment seq=${seqRef.current}`);

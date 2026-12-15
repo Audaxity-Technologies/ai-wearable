@@ -6,6 +6,8 @@ device gateway all call these same functions.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from datetime import datetime
 
 from app.config import Settings
@@ -37,7 +39,11 @@ from app.repositories.blob import blob_key, extension_for
 from app.services.approval import ApprovalService
 from app.services.memory import MemoryService
 from app.services.pipeline import PipelineService
+from app.models.people import LabelMeans
 from app.services.tasks import TaskService
+
+if TYPE_CHECKING:  # avoids a cycle: ReviewService holds TaskService
+    from app.services.review import ReviewService
 
 logger = get_logger(__name__)
 
@@ -66,6 +72,7 @@ class SessionService:
         approval: ApprovalService,
         utterances: UtteranceService | None = None,
         people: PersonService | None = None,
+        reviews: "ReviewService | None" = None,
         blobs: BlobStore,
         pipeline: PipelineService,
         settings: Settings,
@@ -75,6 +82,7 @@ class SessionService:
         self._approval = approval
         self._utterances = utterances
         self._people = people
+        self._reviews = reviews
         self._sessions = sessions
         self._segments = segments
         self._jobs = jobs
@@ -320,6 +328,15 @@ class SessionService:
             await self._task_service.update(
                 task.id, owner_person_id=person.id
             )
+            if self._people is not None:
+                # A name matched, which is identity evidence about the
+                # person and says nothing about whose voice spoke the
+                # sentence. Counted as `auto_matched` for that reason - see
+                # `LabelEvidence`, and their rule that a contact name or
+                # meeting roster alone does not identify a voice.
+                await self._people.record_label(
+                    person.id, LabelMeans.AUTO_MATCHED
+                )
 
     async def get_receipt(
         self, session_id: str, *, user_id: str | None = None
@@ -398,6 +415,9 @@ class SessionService:
         )
         memories_deleted = await self._memory.delete_for_session(session_id)
         tasks_deleted = await self._task_service.delete_for_session(session_id)
+        if self._reviews is not None:
+            # Whatever we asked about those tasks goes with them.
+            await self._reviews.purge_orphans()
         # Executed actions survive: they record something that already
         # happened, and erasing that would misrepresent history.
         actions_deleted = await self._approval.delete_for_session(session_id)
@@ -427,6 +447,8 @@ class SessionService:
         mime_type: str,
         audio: bytes,
         source: str = "phone",
+        peak: int | None = None,
+        speech_ms: int | None = None,
         place: CoarsePlace | None = None,
         user_id: str | None = None,
     ) -> tuple[Segment, bool]:
@@ -466,7 +488,7 @@ class SessionService:
         extension = extension_for(mime_type)
         assert extension is not None  # guaranteed by _validate_upload
 
-        key = blob_key(session_id, segment_id, extension)
+        key = blob_key(session.user_id, session_id, segment_id, extension)
         await self._blobs.put(key, audio)
 
         segment = Segment(
@@ -480,6 +502,8 @@ class SessionService:
             size_bytes=len(audio),
             blob_key=key,
             source=source,
+            peak=peak,
+            speech_ms=speech_ms,
             status=SegmentStatus.UPLOADED,
             place=place,
         )

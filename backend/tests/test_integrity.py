@@ -41,6 +41,8 @@ def _segment(
     duration_s: float = 30.0,
     status: SegmentStatus = SegmentStatus.TRANSCRIBED,
     text: str | None = "something was said",
+    skip_reason: str = "",
+    skip_detail: str = "",
 ) -> Segment:
     return Segment(
         session_id="sess-1",
@@ -53,6 +55,8 @@ def _segment(
         blob_key=f"k{seq}",
         status=status,
         text=text,
+        skip_reason=skip_reason,
+        skip_detail=skip_detail,
     )
 
 
@@ -327,3 +331,90 @@ def test_segments_are_ordered_by_time_not_by_sequence() -> None:
     )
     assert receipt.gaps == []
     assert receipt.wall_clock_s == 90.0
+
+
+# --- skipped audio: held, not transcribed, and not called silent -----------
+
+
+def test_a_skipped_segment_is_counted_as_captured() -> None:
+    """We hold the audio. What we withhold is the claim to know what is in it."""
+    receipt = build_receipt(
+        session=_session(),
+        analysis=None,
+        segments=[
+            _segment(
+                0,
+                offset_s=0,
+                status=SegmentStatus.SKIPPED,
+                text=None,
+                skip_reason="too_little_speech",
+                skip_detail="30s segment, 1.2s of sound, peak 820",
+            )
+        ],
+    )
+
+    assert receipt.segments_skipped == 1
+    assert receipt.captured_s == 30.0
+    assert receipt.skipped_s == 30.0
+
+
+def test_a_skip_is_never_reported_as_silence() -> None:
+    """The distinction this screen exists for.
+
+    "Silent" says the audio held no speech. "Skipped" says we never asked.
+    Only one of those is a claim about the world.
+    """
+    receipt = build_receipt(
+        session=_session(),
+        analysis=None,
+        segments=[
+            _segment(0, offset_s=0, status=SegmentStatus.SKIPPED, text=None),
+            _segment(1, offset_s=30, text=""),
+        ],
+    )
+
+    assert receipt.skipped_s == 30.0
+    assert receipt.silent_s == 30.0
+
+
+def test_a_skip_carries_what_was_measured() -> None:
+    receipt = build_receipt(
+        session=_session(),
+        analysis=None,
+        segments=[
+            _segment(
+                0,
+                offset_s=0,
+                status=SegmentStatus.SKIPPED,
+                text=None,
+                skip_reason="too_quiet",
+                skip_detail="30s segment, peak 120",
+            )
+        ],
+    )
+
+    assert len(receipt.skips) == 1
+    skip = receipt.skips[0]
+    assert skip.reason == "too_quiet"
+    assert skip.detail == "30s segment, peak 120"
+    assert skip.duration_s == 30.0
+
+
+def test_a_skipped_segment_leaves_no_gap() -> None:
+    """We hold the audio for that stretch, so the timeline is covered.
+
+    A gap means we do not know what happened. We know exactly what happened
+    here: we chose not to transcribe it, and said so.
+    """
+    receipt = build_receipt(
+        session=_session(),
+        analysis=None,
+        segments=[
+            _segment(0, offset_s=0),
+            _segment(1, offset_s=30, status=SegmentStatus.SKIPPED, text=None),
+            _segment(2, offset_s=60),
+        ],
+    )
+
+    assert receipt.gaps == []
+    assert receipt.skipped_s == 30.0

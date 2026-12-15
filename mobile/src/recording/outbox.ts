@@ -37,6 +37,9 @@ export interface OutboxSegment {
   status: OutboxStatus;
   attempts: number;
   last_error: string | null;
+  /** What the recorder measured. Null means unknown, never silent. */
+  peak: number | null;
+  speech_ms: number | null;
   /** Coarse place, already rounded on the device. Null is normal. */
   place_lat: number | null;
   place_lon: number | null;
@@ -58,7 +61,7 @@ let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
  * which is the worst possible shape of bug, because it only appears for
  * people who have been using the app.
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const PLACE_COLUMNS: [string, string][] = [
   ['place_lat', 'REAL'],
@@ -68,6 +71,18 @@ const PLACE_COLUMNS: [string, string][] = [
   ['place_locality', 'TEXT'],
   ['place_region', 'TEXT'],
   ['place_country', 'TEXT'],
+];
+
+/**
+ * What the recorder measured about this segment's audio.
+ *
+ * Nullable, and read as "unknown" rather than "silent" everywhere: a segment
+ * queued by an older build has neither, and the server transcribes anything
+ * that arrives without them.
+ */
+const ACOUSTIC_COLUMNS: [string, string][] = [
+  ['peak', 'INTEGER'],
+  ['speech_ms', 'INTEGER'],
 ];
 
 async function migrate(database: SQLite.SQLiteDatabase): Promise<void> {
@@ -87,6 +102,19 @@ async function migrate(database: SQLite.SQLiteDatabase): Promise<void> {
         // Already present. SQLite has no "ADD COLUMN IF NOT EXISTS", and a
         // half-applied migration from an interrupted launch must not brick
         // the queue - so each column is attempted independently.
+      }
+    }
+  }
+
+  if (current < 3) {
+    for (const [name, sqlType] of ACOUSTIC_COLUMNS) {
+      try {
+        await database.execAsync(
+          `ALTER TABLE segments ADD COLUMN ${name} ${sqlType}`,
+        );
+      } catch {
+        // Same reasoning as above: attempted independently so a half-applied
+        // migration cannot brick a queue holding unsent recordings.
       }
     }
   }
@@ -129,6 +157,8 @@ export async function enqueue(segment: {
   uri: string;
   startedAt: string;
   durationS: number;
+  peak?: number | null;
+  speechMs?: number | null;
   place?: CapturedPlace | null;
 }): Promise<void> {
   const database = await db();
@@ -138,15 +168,18 @@ export async function enqueue(segment: {
   await database.runAsync(
     `INSERT OR IGNORE INTO segments
        (id, session_id, seq, uri, started_at, duration_s, status, attempts,
+        peak, speech_ms,
         place_lat, place_lon, place_accuracy_m,
         place_label, place_locality, place_region, place_country)
-     VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     segment.id,
     segment.sessionId,
     segment.seq,
     segment.uri,
     segment.startedAt,
     segment.durationS,
+    segment.peak ?? null,
+    segment.speechMs ?? null,
     place?.lat ?? null,
     place?.lon ?? null,
     place?.accuracyM ?? null,

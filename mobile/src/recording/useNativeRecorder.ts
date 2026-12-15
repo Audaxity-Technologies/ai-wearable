@@ -61,6 +61,7 @@ export function useNativeRecorder(api: AudaxityApi | null) {
               await api.uploadSegment({
                 segmentId: row.id, sessionId: row.session_id, seq: row.seq,
                 startedAt: row.started_at, durationS: row.duration_s, uri: row.uri,
+                peak: row.peak, speechMs: row.speech_ms,
                 place: {
                   lat: row.place_lat, lon: row.place_lon, accuracyM: row.place_accuracy_m,
                   label: row.place_label, locality: row.place_locality,

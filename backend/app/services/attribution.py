@@ -82,12 +82,40 @@ class OwnerEvidence(StrEnum):
     #: Nothing to go on.
     UNKNOWN = "unknown"
 
+    #: A person said who it was. The strongest evidence there is, and the
+    #: only one no inference may overturn.
+    #:
+    #: Adopted from Omi, whose rule is that manual assignment *is* authority
+    #: and whose storage doc states the companion plainly: "Speaker names
+    #: require identity evidence or a manual correction: a contact name or
+    #: meeting roster alone does not identify a voice."
+    #:
+    #: Ours was missing the first half. `TaskService.update` set the owner
+    #: string and left the evidence reading `unresolved_speaker`, so a task
+    #: a person had already settled still carried its candidate list and
+    #: still answered `should_ask` - the app would keep putting a question
+    #: that had been answered. Two blocks away the same method marks a date
+    #: the user sets as CONFIDENT "by definition", which is exactly the right
+    #: instinct applied to the other field.
+    USER_ASSIGNED = "user_assigned"
+
     @property
     def is_attributed(self) -> bool:
         return self not in {
             OwnerEvidence.UNRESOLVED_SPEAKER,
             OwnerEvidence.UNKNOWN,
         }
+
+    @property
+    def is_authoritative(self) -> bool:
+        """Whether a person established this, and inference must leave it be.
+
+        Only `USER_ASSIGNED`. `STATED_ALONE` comes closest among the others -
+        the user told us who was in the room - but that is the user answering
+        "who was there", not "who said this sentence", and the difference is
+        the whole reason the uncertain band exists.
+        """
+        return self is OwnerEvidence.USER_ASSIGNED
 
     @property
     def should_ask(self) -> bool:

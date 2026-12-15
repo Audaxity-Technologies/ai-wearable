@@ -46,10 +46,13 @@ from __future__ import annotations
 
 import base64
 import os
+import threading
 from typing import Protocol
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from app.core.errors import AudaxityError
 
@@ -69,6 +72,63 @@ class DecryptionError(AudaxityError):
     """
 
 
+#: HKDF parameters, from Omi's `utils/encryption.py`. The info string is
+#: domain separation: a key derived for user data must never coincide with one
+#: derived for anything else from the same master secret.
+HKDF_INFO = b"user-data-encryption"
+
+#: Derived keys are cached because HKDF is called per blob read, not per
+#: process. Bounded so a long-lived server cannot grow a key per user id it has
+#: ever seen - including ones an attacker supplies.
+_DERIVED_CACHE_MAX = 10_000
+_derived_cache: dict[tuple[bytes, str], bytes] = {}
+_derive_lock = threading.Lock()
+
+
+def derive_user_key(master: bytes, user_id: str) -> bytes:
+    """A per-user key from the master secret.
+
+    HKDF-SHA256 with the user id as salt, which is Omi's construction. The
+    master secret still unlocks everything - anyone holding it can derive any
+    user's key - so this is not isolation from the operator, and claiming
+    otherwise would be the security theatre `core/crypto`'s own docstring
+    warns about.
+
+    What it does buy, and the reason it is worth having:
+
+    - **A tenancy bug fails loudly.** Audio written for one user cannot be
+      read in another user's context; it raises instead of returning bytes.
+      That turns the worst class of bug in a product like this - one person's
+      conversation served to another - from silent into impossible.
+    - **It is the prerequisite for storing audio anywhere but this disk.** A
+      per-user key is what lets one user's audio be handed to a backup or a
+      bucket without handing over everyone's.
+    """
+    if not user_id:
+        raise ValueError("Cannot derive a key without a user id.")
+
+    cache_key = (master, user_id)
+    with _derive_lock:
+        hit = _derived_cache.get(cache_key)
+        if hit is not None:
+            return hit
+
+    derived = HKDF(
+        algorithm=hashes.SHA256(),
+        length=KEY_BYTES,
+        salt=user_id.encode("utf-8"),
+        info=HKDF_INFO,
+    ).derive(master)
+
+    with _derive_lock:
+        if len(_derived_cache) >= _DERIVED_CACHE_MAX:
+            # Bounded, and simply cleared rather than evicted by age: the only
+            # cost of a miss is one HKDF, which is microseconds.
+            _derived_cache.clear()
+        _derived_cache[cache_key] = derived
+    return derived
+
+
 class Cipher(Protocol):
     """Seals bytes for storage and opens them again."""
 
@@ -81,6 +141,8 @@ class Cipher(Protocol):
 
     def open(self, stored: bytes) -> bytes: ...
 
+    def for_user(self, user_id: str) -> "Cipher": ...
+
 
 class NullCipher:
     """Stores plaintext. The default, and honest about it."""
@@ -91,6 +153,10 @@ class NullCipher:
 
     def describe(self) -> str:
         return "off: data is stored unencrypted"
+
+    def for_user(self, user_id: str) -> "NullCipher":
+        # Encryption is off; there is nothing to derive.
+        return self
 
     def seal(self, plaintext: bytes) -> bytes:
         return plaintext
@@ -106,7 +172,7 @@ class NullCipher:
         if stored.startswith(MAGIC):
             raise DecryptionError(
                 "This data is encrypted and no encryption key is configured. "
-                "Restore AUDAXITY_ENCRYPTION_KEY in .env."
+                "Restore ENCRYPTION_KEY in .env."
             )
         return stored
 
@@ -119,7 +185,17 @@ class AesGcmCipher:
             raise ValueError(
                 f"Encryption key must be {KEY_BYTES} bytes, got {len(key)}"
             )
+        self._key = key
         self._aead = AESGCM(key)
+
+    def for_user(self, user_id: str) -> "AesGcmCipher":
+        """A cipher that can only read this user's data.
+
+        Data sealed by one user's cipher raises `DecryptionError` in
+        another's: GCM authenticates, so a wrong key fails rather than
+        returning plausible nonsense.
+        """
+        return AesGcmCipher(derive_user_key(self._key, user_id))
 
     @property
     def enabled(self) -> bool:
@@ -160,22 +236,39 @@ def generate_key() -> str:
     return base64.b64encode(AESGCM.generate_key(bit_length=256)).decode()
 
 
-def build_cipher(encoded_key: str | None) -> Cipher:
+def build_cipher(
+    encoded_key: str | None, *, required: bool = False
+) -> Cipher:
     """The cipher the app runs with. Empty key means plaintext.
 
     A key that is set but malformed is an error rather than a silent
     fallback: falling back to plaintext when someone has clearly asked for
     encryption would write unencrypted data while the operator believed it
     was protected, which is worse than not starting.
+
+    `required` makes a *missing* key fatal too. It is off by default because
+    this product runs on a laptop where plaintext is a deliberate, documented
+    choice - but any deployment whose threat model assumes encryption should
+    set it, because the failure it prevents is silent and permanent: writing
+    a month of transcripts in the clear while believing otherwise. Omi
+    refuses to start outright; we let the operator choose, and refuse to let
+    them choose it by accident.
     """
     raw = (encoded_key or "").strip()
     if not raw:
+        if required:
+            raise ValueError(
+                "REQUIRE_ENCRYPTION is set but "
+                "ENCRYPTION_KEY is empty. Generate one with "
+                "`python -m scripts.new_encryption_key`, or unset the "
+                "requirement to store data in the clear."
+            )
         return NullCipher()
     try:
         key = base64.b64decode(raw, validate=True)
     except Exception as exc:
         raise ValueError(
-            "AUDAXITY_ENCRYPTION_KEY is not valid base64. Generate one with "
+            "ENCRYPTION_KEY is not valid base64. Generate one with "
             "`python -m scripts.new_encryption_key`."
         ) from exc
     return AesGcmCipher(key)

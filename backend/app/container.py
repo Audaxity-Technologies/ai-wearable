@@ -15,7 +15,9 @@ from app.models.chat import ChatThread
 from app.models.domain import Job, Segment, Session
 from app.models.actions import Action
 from app.models.integrations import GoogleAccount
-from app.models.memory import Memory
+from app.models.graph import GraphEdge
+from app.models.memory import Memory, Rejection
+from app.models.review import LoopReview
 from app.models.tasks import Task
 from app.models.users import Device, User
 from app.models.people import Person
@@ -35,7 +37,9 @@ from app.services.llm.base import LLMDriver
 from app.services.llm.factory import build_llm_driver
 from app.services.executors import build_executors, build_google_executors
 from app.services.google import GoogleOAuthService
+from app.services.graph import GraphService
 from app.services.memory import MemoryService
+from app.services.rejections import RejectionService
 from app.services.notifications import ExpoPushDriver, NullPushDriver
 from app.services.retrieval import RetrievalService
 from app.services.pipeline import PipelineService
@@ -47,6 +51,7 @@ from app.services.insights import InsightService
 from app.services.saved import SavedService
 from app.services.storage import StorageService
 from app.services.questions import QuestionParser
+from app.services.review import ReviewService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
 from app.services.voice.enrolment import VoiceService
@@ -64,7 +69,10 @@ class Container:
     jobs_repo: JsonRepository[Job]
     analyses_repo: JsonRepository[ConversationAnalysis]
     memories_repo: JsonRepository[Memory]
+    rejections_repo: JsonRepository[Rejection]
     tasks_repo: JsonRepository[Task]
+    graph_edges_repo: JsonRepository[GraphEdge]
+    loop_reviews_repo: JsonRepository[LoopReview]
     actions_repo: JsonRepository[Action]
     users_repo: JsonRepository[User]
     devices_repo: JsonRepository[Device]
@@ -78,7 +86,10 @@ class Container:
     llm: LLMDriver
     analysis_service: AnalysisService
     memory_service: MemoryService
+    rejection_service: RejectionService
     task_service: TaskService
+    graph_service: GraphService
+    review_service: ReviewService
     action_engine: ActionEngine
     approval_service: ApprovalService
     retrieval_service: RetrievalService
@@ -111,7 +122,9 @@ def build_container(
     # One cipher for everything that touches disk. Built before any
     # store, so there is no window in which a repository exists without
     # it and quietly writes plaintext.
-    cipher = build_cipher(settings.encryption_key)
+    cipher = build_cipher(
+        settings.encryption_key, required=settings.require_encryption
+    )
 
     sessions_repo: JsonRepository[Session] = JsonRepository(
         settings.store_dir / "sessions.json", Session,
@@ -131,6 +144,10 @@ def build_container(
     )
     memories_repo: JsonRepository[Memory] = JsonRepository(
         settings.store_dir / "memories.json", Memory,
+        cipher=cipher
+    )
+    rejections_repo: JsonRepository[Rejection] = JsonRepository(
+        settings.store_dir / "rejections.json", Rejection,
         cipher=cipher
     )
     tasks_repo: JsonRepository[Task] = JsonRepository(
@@ -172,8 +189,21 @@ def build_container(
 
     transcription_driver = driver or build_transcription_driver(settings)
     llm_driver = llm or build_llm_driver(settings)
-    analysis_service = AnalysisService(driver=llm_driver)
-    memory_service = MemoryService(memories=memories_repo)
+    rejection_service = RejectionService(rejections=rejections_repo)
+    analysis_service = AnalysisService(
+        driver=llm_driver, rejections=rejection_service
+    )
+    graph_edges_repo: JsonRepository[GraphEdge] = JsonRepository(
+        settings.store_dir / "graph_edges.json", GraphEdge, cipher=cipher
+    )
+    graph_service = GraphService(
+        edges=graph_edges_repo, memories=memories_repo
+    )
+    memory_service = MemoryService(
+        memories=memories_repo,
+        rejections=rejection_service,
+        graph=graph_service,
+    )
     person_service = PersonService(people=people_repo)
     utterance_service = UtteranceService(utterances=utterances_repo)
     question_parser = QuestionParser(
@@ -198,6 +228,11 @@ def build_container(
         analyses=analyses_repo,
     )
     task_service = TaskService(tasks=tasks_repo, people=person_service)
+    loop_reviews_repo: JsonRepository[LoopReview] = JsonRepository(
+        settings.store_dir / "loop_reviews.json", LoopReview,
+        cipher=cipher
+    )
+    review_service = ReviewService(reviews=loop_reviews_repo, tasks=task_service)
     saved_service = SavedService(items=saved_repo)
     storage_service = StorageService(
         segments=segments_repo, sessions=sessions_repo, blobs=blobs
@@ -286,6 +321,7 @@ def build_container(
         approval=approval_service,
         utterances=utterance_service,
         people=person_service,
+        reviews=review_service,
         blobs=blobs,
         pipeline=pipeline,
         settings=settings,
@@ -297,7 +333,10 @@ def build_container(
         jobs_repo=jobs_repo,
         analyses_repo=analyses_repo,
         memories_repo=memories_repo,
+        rejections_repo=rejections_repo,
         tasks_repo=tasks_repo,
+        graph_edges_repo=graph_edges_repo,
+        loop_reviews_repo=loop_reviews_repo,
         actions_repo=actions_repo,
         users_repo=users_repo,
         devices_repo=devices_repo,
@@ -312,7 +351,10 @@ def build_container(
         llm=llm_driver,
         analysis_service=analysis_service,
         memory_service=memory_service,
+        rejection_service=rejection_service,
         task_service=task_service,
+        graph_service=graph_service,
+        review_service=review_service,
         action_engine=action_engine,
         approval_service=approval_service,
         retrieval_service=retrieval_service,

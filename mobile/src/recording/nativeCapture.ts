@@ -16,6 +16,10 @@ export interface CaptureReceipt {
   /** Loudest sample in the segment, 0..32767. Stored so the silence
    *  threshold can be tuned from real recordings. */
   peak?: number;
+  /** Milliseconds of the segment measured as sound. The duration a peak
+   *  cannot give: a door slam and a sentence share a peak and nothing
+   *  else. The server's gate decides on this. */
+  speechMs?: number;
 }
 export interface CaptureSnapshot {
   active: boolean;

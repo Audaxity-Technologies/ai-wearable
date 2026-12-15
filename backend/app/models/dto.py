@@ -17,7 +17,14 @@ from app.models.analysis import (
     SpeechAct,
 )
 from app.models.domain import Segment, Session, TranscriptSpan
-from app.models.memory import Memory, MemoryKind
+from app.models.memory import (
+    Memory,
+    MemoryBasis,
+    MemoryKind,
+    MemoryLayer,
+    Rejection,
+)
+from app.models.review import ReviewAnswer
 from app.models.tasks import Task, TaskStatus
 from app.models.domain import Participation
 from app.models.places import CoarsePlace, SessionPlace
@@ -182,6 +189,28 @@ class MemoryResponse(BaseModel):
     kind: MemoryKind
     name: str
     content: str
+    #: How settled this is: `decided` was settled on tape, `observed` was
+    #: stated but not agreed. A client can say "you decided" for one and
+    #: "it was mentioned that" for the other, which is the difference
+    #: between a record and a claim.
+    basis: MemoryBasis
+    #: Whether this has been adjudicated: `short_term` is heard and recorded,
+    #: `long_term` is corroborated, `archive` is settled as no longer live. A
+    #: client that says "you decided" should be reading long-term rows.
+    layer: MemoryLayer
+    #: When a judgement is due on a short-term row. Past it, the row is
+    #: unchanged and `needs_adjudication` is true - never hidden.
+    adjudicate_by: datetime | None = None
+    #: Which rule promoted it, and when. Empty while short-term.
+    promotion_basis: str = ""
+    promoted_at: datetime | None = None
+    #: Why it is no longer current. Empty while live.
+    retired_reason: str = ""
+    #: What it is about: a project, a person, or the work itself.
+    subject: str = ""
+    #: How the owner in `attributes` was established. An owner nobody can
+    #: evidence reads identically to one the user stated without this.
+    owner_evidence: str = ""
     attributes: dict[str, str]
     confidence: float
     mention_count: int
@@ -220,6 +249,14 @@ class MemoryResponse(BaseModel):
             kind=memory.kind,
             name=memory.name,
             content=memory.content,
+            basis=memory.basis,
+            layer=memory.layer,
+            adjudicate_by=memory.adjudicate_by,
+            promotion_basis=memory.promotion_basis,
+            promoted_at=memory.promoted_at,
+            retired_reason=memory.retired_reason,
+            subject=memory.subject,
+            owner_evidence=memory.owner_evidence,
             attributes=memory.attributes,
             confidence=memory.confidence,
             mention_count=memory.mention_count,
@@ -242,6 +279,12 @@ class MemoryResponse(BaseModel):
         )
 
 
+class ReviewAnswerRequest(BaseModel):
+    """What the user said to a loop review card. One field, three values."""
+
+    answer: ReviewAnswer
+
+
 class MemoryCorrection(BaseModel):
     """A fact rewritten by the person it belongs to."""
 
@@ -253,6 +296,44 @@ class MemoryCorrection(BaseModel):
 class MemoryList(BaseModel):
     memories: list[MemoryResponse]
     total: int
+
+
+class RejectionResponse(BaseModel):
+    """A fact the owner deleted, as it is shown back to them.
+
+    Readable on purpose: "why has it stopped recording X" and "why is it still
+    recording Y" are both questions this list answers, and a feature that
+    changes extraction invisibly is one nobody can debug.
+    """
+
+    id: str
+    content: str
+    name: str = ""
+    kind: str | None = None
+    rejected_at: datetime
+    #: Whether this one is inside the window and budget that extraction sees.
+    #: The record is kept either way; only the newest few are ever shown.
+    in_use: bool = False
+
+    @classmethod
+    def from_domain(
+        cls, rejection: "Rejection", *, in_use: bool
+    ) -> "RejectionResponse":
+        return cls(
+            id=rejection.id,
+            content=rejection.content,
+            name=rejection.name,
+            kind=rejection.kind.value if rejection.kind else None,
+            rejected_at=rejection.created_at,
+            in_use=in_use,
+        )
+
+
+class RejectionList(BaseModel):
+    rejections: list[RejectionResponse]
+    total: int
+    #: How many are actually reaching the model right now.
+    in_use: int
 
 
 class MemorySearchResponse(BaseModel):

@@ -367,6 +367,10 @@ export class AudaxityApi {
     durationS: number;
     uri: string;
     mimeType?: string;
+    /** Loudest sample, 0..32767. Omitted when the device did not measure. */
+    peak?: number | null;
+    /** Milliseconds measured as sound. Omitted when unmeasured. */
+    speechMs?: number | null;
     /** Coarse place, already rounded on the device. Omitted when absent. */
     place?: {
       lat: number | null;
@@ -396,6 +400,13 @@ export class AudaxityApi {
           started_at: args.startedAt,
           duration_s: String(args.durationS),
           source: 'phone',
+          // What the recorder measured, when it measured anything. Omitted
+          // rather than sent as 0, because the server reads a missing value
+          // as "unknown" and transcribes, while 0 would be a measurement.
+          ...(args.peak != null ? { peak: String(args.peak) } : {}),
+          ...(args.speechMs != null
+            ? { speech_ms: String(args.speechMs) }
+            : {}),
           // Only send what we actually have. An empty string would be
           // parsed as a field the user never consented to supplying.
           ...placeParameters(args.place),

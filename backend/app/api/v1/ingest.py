@@ -38,6 +38,10 @@ async def ingest_audio(
     ],
     duration_s: Annotated[float, Form()],
     source: Annotated[str, Form()] = "phone",
+    #: What the recorder measured. Both optional: a build that does not send
+    #: them is transcribed as before, never silently gated.
+    peak: Annotated[int | None, Form()] = None,
+    speech_ms: Annotated[int | None, Form()] = None,
     # Coarse location, all optional. Absent whenever the user has not opted
     # in, which is the default. The client is expected to round before
     # sending; the server rounds again (see `models/places.py`) so the
@@ -64,6 +68,8 @@ async def ingest_audio(
         mime_type=mime_type,
         audio=audio,
         source=source,
+        peak=peak,
+        speech_ms=speech_ms,
         place=CoarsePlace.build(
             lat=place_lat,
             lon=place_lon,
