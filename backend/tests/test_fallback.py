@@ -145,3 +145,25 @@ def test_settings_build_the_chain_gemini_first() -> None:
     assert [d.name for d in build_transcription_driver(settings).drivers] == ["gemini", "groq"]  # type: ignore[attr-defined]
     single = Settings(llm_provider="groq", llm_fallbacks=("groq",))
     assert build_llm_driver(single).name == "groq"
+
+
+async def test_one_groq_model_out_of_quota_does_not_bench_the_other() -> None:
+    """Measured: gpt-oss-120b's 100 requests a day ran out; 20b's had not."""
+    big = Scripted("groq", "Rate limit reached on requests per day (RPD). Please try again in 14m24s.")
+    big._model = "openai/gpt-oss-120b"  # type: ignore[attr-defined]
+    small = Scripted("groq")
+    small._model = "openai/gpt-oss-20b"  # type: ignore[attr-defined]
+    gemini = Scripted("gemini", *["GEMINI_API_KEY is not set"] * 2, retryable=False, ready=False)
+    driver = FallbackLLMDriver([gemini, big, small])
+
+    assert (await driver.complete_json(system="s", user="u")).provider == "groq"
+    assert (await driver.complete_json(system="s", user="u")).provider == "groq"
+    assert big.calls == 1 and small.calls == 2
+    ready, detail = await driver.readiness()
+    assert detail == "groq:ready (rate limited, cooling down) -> groq:ready"
+
+
+def test_the_default_chain_ends_with_the_small_groq_model() -> None:
+    chain = build_llm_driver(Settings(llm_provider="gemini", llm_fallbacks=("groq", "groq_small")))
+    assert [getattr(d, "_model", None) for d in chain.drivers][1:] == [  # type: ignore[attr-defined]
+        "openai/gpt-oss-120b", "openai/gpt-oss-20b"]

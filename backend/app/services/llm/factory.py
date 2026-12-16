@@ -28,6 +28,13 @@ def _one(provider: str, settings: Settings) -> LLMDriver:
             base_url=settings.groq_base_url,
             timeout_s=settings.llm_timeout_s,
         )
+    if provider == "groq_small":
+        return GroqLLMDriver(
+            api_key=settings.groq_api_key,
+            model=settings.groq_small_llm_model,
+            base_url=settings.groq_base_url,
+            timeout_s=settings.llm_timeout_s,
+        )
     if provider == "gemini":
         return GeminiLLMDriver(
             api_key=settings.gemini_api_key,

@@ -30,7 +30,9 @@ TranscriptionProvider = Literal["groq", "gemini", "local", "fake"]
 #: Arabic script, and it disagreed with itself *within a single session* -
 #: that is the bug this setting exists to close, not an option to offer.
 TranscriptionMode = Literal["translate", "transcribe"]
-LLMProvider = Literal["groq", "gemini", "fake"]
+#: `groq_small` is Groq with `groq_small_llm_model`: a second Groq model,
+#: whose daily allowance is separate from the first's.
+LLMProvider = Literal["groq", "groq_small", "gemini", "fake"]
 #: "none" is a supported mode, not a failure: retrieval runs on keywords alone.
 EmbeddingProvider = Literal["local", "fake", "none"]
 PushProvider = Literal["expo", "none"]
@@ -104,7 +106,12 @@ class Settings(BaseSettings):
     #: chain. A provider with no key is skipped, so with no GEMINI_API_KEY
     #: this is Groq alone.
     llm_provider: LLMProvider = "gemini"
-    llm_fallbacks: tuple[LLMProvider, ...] = ("groq",)
+    llm_fallbacks: tuple[LLMProvider, ...] = ("groq", "groq_small")
+    #: Last resort. Measured 2026-12-16: gpt-oss-120b's free tier allows 100
+    #: requests a day; the 20b model has its own allowance and, on the
+    #: advice bench, cited the right precedent 8/8 and agreed with the
+    #: person's history 8/8.
+    groq_small_llm_model: str = "openai/gpt-oss-20b"
     groq_llm_model: str = "openai/gpt-oss-120b"
     gemini_api_key: str = ""
     #: The model the Minutes backend runs on.

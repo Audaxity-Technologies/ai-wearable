@@ -74,15 +74,24 @@ class _Chain(Generic[D]):
     kind: str
     error: type[Exception]
     clock: Callable[[], float] = time.monotonic
-    _until: dict[str, float] = field(default_factory=dict)
+    #: Cooldowns by position in the chain, not by provider: Groq limits
+    #: each model separately, so gpt-oss-120b being out says nothing about
+    #: gpt-oss-20b.
+    _until: dict[int, float] = field(default_factory=dict)
+
+    @staticmethod
+    def _label(driver: object) -> str:
+        model = getattr(driver, "_model", None)
+        name = getattr(driver, "name", "?")
+        return f"{name}:{model}" if model else name
 
     async def run(self, call: Callable[[D], Awaitable[R]]) -> R:
         failures: list[str] = []
         retryable = False
         now = self.clock()
-        for driver in self.drivers:
-            name = driver.name  # type: ignore[attr-defined]
-            if self._until.get(name, 0.0) > now:
+        for index, driver in enumerate(self.drivers):
+            name = self._label(driver)
+            if self._until.get(index, 0.0) > now:
                 failures.append(f"{name}: cooling down after a rate limit")
                 retryable = True
                 continue
@@ -96,7 +105,7 @@ class _Chain(Generic[D]):
                 retryable = retryable or bool(getattr(exc, "retryable", True))
                 failures.append(f"{name}: {message[:200]}")
                 if (wait := cooldown_for(message)) is not None:
-                    self._until[name] = now + wait
+                    self._until[index] = now + wait
                 log_event(
                     logger, f"{self.kind}.provider_failed", provider=name,
                     cooldown_s=wait, falling_back=driver is not self.drivers[-1],
@@ -109,11 +118,11 @@ class _Chain(Generic[D]):
     async def readiness(self) -> tuple[bool, str]:
         details: list[str] = []
         ready_any = False
-        for driver in self.drivers:
+        for index, driver in enumerate(self.drivers):
             ready, detail = await driver.readiness()  # type: ignore[attr-defined]
             if ready:
                 ready_any = True
-                if self._until.get(driver.name, 0.0) > self.clock():  # type: ignore[attr-defined]
+                if self._until.get(index, 0.0) > self.clock():
                     detail += " (rate limited, cooling down)"
                 details.append(detail)
         if not ready_any:
