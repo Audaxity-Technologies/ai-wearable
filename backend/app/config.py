@@ -33,6 +33,7 @@ TranscriptionMode = Literal["translate", "transcribe"]
 #: `groq_small` is Groq with `groq_small_llm_model`: a second Groq model,
 #: whose daily allowance is separate from the first's.
 LLMProvider = Literal["groq", "groq_small", "gemini", "fake"]
+SpeechProvider = Literal["gemini", "groq", "fake", "none"]
 #: "none" is a supported mode, not a failure: retrieval runs on keywords alone.
 EmbeddingProvider = Literal["local", "fake", "none"]
 PushProvider = Literal["expo", "none"]
@@ -94,6 +95,18 @@ class Settings(BaseSettings):
     )
     #: Off: the model is fetched once, deliberately, never on a first query.
     embedding_allow_download: bool = False
+
+    # Speaking answers aloud (P5). Gemini first - it speaks Hindi and
+    # Hinglish and follows an accent instruction; Orpheus on Groq after it,
+    # English only. With neither, the app shows the answer without a voice.
+    speech_provider: SpeechProvider = "gemini"
+    speech_fallbacks: tuple[SpeechProvider, ...] = ("groq",)
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_tts_voice: str = "Sulafat"
+    speech_accent: str = "Indian English"
+    groq_tts_model: str = "canopylabs/orpheus-v1-english"
+    groq_tts_voice: str = "hannah"
+    speech_timeout_s: float = 60.0
 
     # Consolidation into experiences (P3). One LLM call per conversation not
     # read before, at this local hour, once a night per user.

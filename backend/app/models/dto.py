@@ -497,6 +497,9 @@ class HealthResponse(BaseModel):
     embedding_provider: str = "none"
     embedding_ready: bool = False
     embedding_detail: str = "keyword retrieval only"
+    speech_provider: str = "none"
+    speech_ready: bool = False
+    speech_detail: str = "speech is turned off"
 
     #: Whether data at rest is encrypted, and with what. Reported because
     #: "is my data protected" should be answerable without reading the

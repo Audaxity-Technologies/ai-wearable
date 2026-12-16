@@ -329,6 +329,20 @@ Known weaknesses:
 - "Is it too early to pitch investors?" was answered from the first pitch, although a later one had gone well. The prompt now asks for the current state, also not re-measured.
 - An answer slipped into "I" for the user's history once.
 
+**P5 shipped 2026-12-16.** Answers can be heard, and questions asked aloud.
+
+- **Speaking.** `app/services/speech/` speaks with Gemini first (`gemini-3.8-flash-tts`, the Minutes tutor's voice: Sulafat, Indian English). Orpheus on Groq is the fallback (`canopylabs/orpheus-v1-english`, voice hannah). Orpheus is English-only and takes at most 200 characters a request, so:
+  - every answer arrives already cut at sentences (`AskResult.speech_parts`, at most 200 characters each);
+  - Hindi script goes to Gemini only.
+- **Playback.** The app plays part one while part two is being made, so the wait is for one sentence, not the whole answer. `POST /v1/speech` takes the text in the body and returns an id; the player streams `GET /v1/speech/{id}`. No answer text ever sits in a URL. The audio is held in memory for ten minutes, per user, and never written to disk.
+- **Asking aloud.** `POST /v1/ask/voice` transcribes the question, shows back what it heard ("Heard: ..."), answers it, and speaks the answer. The question's audio is discarded: it is a question, not a conversation to remember.
+- **The app.** The Ask tab's button reads "Speak" when the box is empty, and every answer has Listen and Stop. The audio mode is never changed, so listening cannot stop the always-on recording.
+
+Not yet done:
+- Nothing has been heard yet. Gemini needs `GEMINI_API_KEY`. Orpheus needs its terms accepted once, by the Groq organisation's admin, in the Groq console. Until then Groq answers `model_terms_required`, the chain skips it, and health still shows it as configured, because only a paid request can tell.
+- Asking aloud while the always-on recording runs may find the microphone busy; the app then says so. This has not been tried on a phone.
+- Kokoro, a voice that runs on the device, needs a package install that has not been approved.
+
 ## Providers: Gemini first, Groq as the fallback
 
 For the LLM and for speech to text alike, `app/services/fallback.py` tries Gemini, then Groq. This is the Minutes backend's chain, with its lessons kept:
@@ -350,7 +364,7 @@ Each step ends with the bench re-run, and with the real-data spot check once eno
 | P2 | Speech-aware secret redaction: spoken digits, cross-turn "what's the OTP / it's…", passwords said aloud | must land before more derived copies of transcripts exist |
 | P3 ✓ | Experience records + nightly consolidation: verbatim quotes, citation repair, `led_to/applies` edges, proposed basis, undo | the advisor's material; measured +0.11 on advice through the shipped retriever |
 | P4 ✓ | Advisor answer mode + advice eval on the bench (does it cite the right cases; does it say "no precedent") | turns P3 into the product |
-| P5 | TTS driver (Kokoro local, Gemini when keyed) + voice ask | "ask him and he replies" |
+| P5 ✓ | TTS driver (Gemini, Orpheus on Groq as fallback) + voice ask | "ask him and he replies" |
 | P6 | Cited profile + routine mining | habits and preferences, each line traceable |
 | P7 | Postgres + pgvector migration | when scale triggers hit |
 

@@ -34,6 +34,7 @@ from app.api.v1 import (
     questions,
     saved,
     experiences,
+    speech,
     sessions,
     storage,
     tasks,
@@ -225,6 +226,7 @@ def create_app(
     app.include_router(insights.router, prefix="/v1")
     app.include_router(saved.router, prefix="/v1")
     app.include_router(experiences.router, prefix="/v1")
+    app.include_router(speech.router, prefix="/v1")
     app.include_router(storage.router, prefix="/v1")
     app.include_router(auth.router, prefix="/v1")
     app.include_router(integrations.router, prefix="/v1")

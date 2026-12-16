@@ -9,6 +9,8 @@
 import { File, UploadType } from 'expo-file-system';
 
 import type {
+  SpeakResponse,
+  VoiceAskResult,
   ChatReply,
   ChatRequest,
   ChatThread,
@@ -721,4 +723,35 @@ export class AudaxityApi {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question, tz, limit: 8 }),
     });
+
+  /** Ask aloud. The clip is transcribed and answered on the server, then
+   *  discarded there: a question is not a conversation to remember. */
+  askByVoice = (uri: string, tz: string, mimeType = 'audio/m4a') => {
+    const form = new FormData();
+    form.append('file', {
+      uri,
+      name: 'question.m4a',
+      type: mimeType,
+    } as unknown as Blob);
+    form.append('tz', tz);
+    return this.request<VoiceAskResult>('/ask/voice', {
+      method: 'POST',
+      body: form,
+    });
+  };
+
+  // --- speech ---
+  /** Have one part of an answer spoken; the audio is then streamed from
+   *  `speechSource(id)`. The text goes in the body, never in a URL. */
+  speak = (text: string) =>
+    this.request<SpeakResponse>('/speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+
+  speechSource = (id: string) => ({
+    uri: buildUrl(this.baseUrl, `/speech/${encodeURIComponent(id)}`),
+    headers: this.authHeaders(),
+  });
 }

@@ -123,3 +123,17 @@ class AskResult(BaseModel):
     #: Text the model put in quotation marks that no supplied source
     #: contains. Never empty on a confident answer.
     unverified_quotes: list[str] = Field(default_factory=list)
+    #: The answer cut into parts small enough to speak one at a time
+    #: (`POST /v1/speech`), at sentence boundaries.
+    speech_parts: list[str] = Field(default_factory=list)
+
+
+class VoiceAskResult(BaseModel):
+    """A question asked aloud: what was heard, and the answer to it."""
+
+    #: What speech to text heard. Shown, so a misheard question is visible
+    #: rather than silently answered.
+    transcript: str
+    language: str | None = None
+    transcribed_by: str = "unknown"
+    result: AskResult

@@ -29,6 +29,8 @@ def settings(tmp_path: Path) -> Settings:
         llm_provider="fake",
         # Deterministic and torch-free; the real model is the bench's job.
         embedding_provider="fake",
+        speech_provider="fake",
+        speech_fallbacks=(),
         pipeline_workers=1,
         job_max_attempts=3,
         # No sleeping in tests; backoff itself is covered separately.

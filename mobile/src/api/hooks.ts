@@ -592,6 +592,14 @@ export function useAsk() {
   });
 }
 
+export function useAskByVoice() {
+  const api = useApi();
+  const tz = useSettings((s) => s.tz);
+  return useMutation({
+    mutationFn: (uri: string) => api!.askByVoice(uri, tz),
+  });
+}
+
 /**
  * What happened on a day, as opposed to how much of it was recorded.
  *

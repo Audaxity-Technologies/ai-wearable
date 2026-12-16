@@ -28,9 +28,10 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Generic, TypeVar
 
-from app.core.errors import LLMError, TranscriptionError
+from app.core.errors import LLMError, SpeechError, TranscriptionError
 from app.core.logging import get_logger, log_event
 from app.services.llm.base import EXTRACTION_SEED, LLMDriver, LLMResponse
+from app.services.speech.base import SpeechDriver, SpeechResult
 from app.services.transcription.base import TranscriptionDriver, TranscriptionResult
 
 logger = get_logger(__name__)
@@ -43,7 +44,12 @@ _PART = re.compile(r"([0-9]*\.?[0-9]+)\s*(ms|h|m|s)", re.IGNORECASE)
 _SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 _DAILY = re.compile(r"per day|\b(TPD|RPD)\b|daily|quota", re.IGNORECASE)
 _RATE_LIMITED = re.compile(r"\b429\b|rate limit|too many requests|RESOURCE_EXHAUSTED", re.IGNORECASE)
-_NOT_CONFIGURED = re.compile(r"API_KEY is not set", re.IGNORECASE)
+#: Not a failure of the provider, just not something it can do here: no key,
+#: terms not yet accepted in its console, or a language it does not speak.
+#: Skipped without a cooldown or a retry.
+_NOT_CONFIGURED = re.compile(
+    r"API_KEY is not set|model_terms_required|does not speak", re.IGNORECASE
+)
 
 #: Skip a rate-limited provider for at most this long, whatever it says.
 MAX_COOLDOWN_S = 3600.0
@@ -179,6 +185,29 @@ class FallbackTranscriptionDriver:
         return await self._chain.run(
             lambda d: d.transcribe(audio, filename=filename, language=language)
         )
+
+    async def readiness(self) -> tuple[bool, str]:
+        return await self._chain.readiness()
+
+
+class FallbackSpeechDriver:
+    """`SpeechDriver` over several, in order."""
+
+    name = "fallback"
+
+    def __init__(
+        self, drivers: Sequence[SpeechDriver], *, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        if not drivers:
+            raise ValueError("at least one driver")
+        self._chain = _Chain(drivers, "speech", SpeechError, clock)
+
+    @property
+    def drivers(self) -> Sequence[SpeechDriver]:
+        return self._chain.drivers
+
+    async def synthesize(self, text: str) -> SpeechResult:
+        return await self._chain.run(lambda d: d.synthesize(text))
 
     async def readiness(self) -> tuple[bool, str]:
         return await self._chain.readiness()

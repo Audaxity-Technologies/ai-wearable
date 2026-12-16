@@ -62,6 +62,8 @@ from app.services.voice.enrolment import VoiceService
 from app.services.voice.factory import build_speaker_embedding_driver
 from app.services.transcription.base import TranscriptionDriver
 from app.services.transcription.factory import build_transcription_driver
+from app.services.speech.factory import build_speech_driver
+from app.services.speech.service import SpeechService
 
 
 @dataclass(slots=True)
@@ -101,6 +103,7 @@ class Container:
     approval_service: ApprovalService
     retrieval_service: RetrievalService
     ask_service: AskService
+    speech_service: SpeechService
     auth_service: AuthService
     google_oauth: GoogleOAuthService
     voice_service: VoiceService
@@ -402,6 +405,7 @@ def build_container(
         approval_service=approval_service,
         retrieval_service=retrieval_service,
         ask_service=ask_service,
+        speech_service=SpeechService(build_speech_driver(settings)),
         auth_service=auth_service,
         google_oauth=google_oauth,
         voice_service=voice_service,

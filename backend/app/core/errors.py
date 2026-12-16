@@ -77,3 +77,14 @@ class AnalysisError(AudaxityError):
 class ConfigurationError(AudaxityError):
     status_code = 500
     code = "configuration_error"
+
+
+class SpeechError(AudaxityError):
+    """A text-to-speech driver failed. Retryable unless stated otherwise."""
+
+    status_code = 502
+    code = "speech_failed"
+
+    def __init__(self, message: str, *, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.retryable = retryable

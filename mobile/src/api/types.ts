@@ -272,6 +272,25 @@ export interface AskResult {
   no_precedent?: boolean;
   /** Quoted words no source contains; the answer is then not confident. */
   unverified_quotes?: string[];
+  /** The answer cut at sentences into parts of at most 200 characters,
+   *  each spoken by one POST /speech. */
+  speech_parts?: string[];
+}
+
+/** A question asked aloud: what was heard, and the answer. */
+export interface VoiceAskResult {
+  transcript: string;
+  language: string | null;
+  transcribed_by: string;
+  result: AskResult;
+}
+
+export interface SpeakResponse {
+  id: string;
+  provider: string;
+  model: string;
+  voice: string;
+  bytes: number;
 }
 
 export interface HealthResponse {
