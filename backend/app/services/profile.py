@@ -71,6 +71,7 @@ logger = get_logger(__name__)
 MAX_LINES = 40
 MAX_CANDIDATE_LINES = 60
 TOP_PEOPLE = 8
+TITLES_PER_PERSON = 6
 #: Word overlap at which a new line is the same as an old one.
 SAME_AS_REMOVED = 0.5
 SAME_AS_CURRENT = 0.6
@@ -133,6 +134,10 @@ the profile as it stands (P1..), and lines the person REMOVED.
 Rules:
 - Every line must cite the sources it rests on, by label. Nothing else.
 - Write about the person as "you". One short sentence per line.
+- A line about how they decide must rest on a lesson, a rule they said,
+  or the same kind of choice in at least two experiences - the code drops
+  any resting on one decision alone. Look for the pattern ACROSS
+  experiences: "twice you tested in-house before paying an outsider".
 - A line is something that holds over time: a rule they keep, a lesson
   they drew, a preference, a rhythm, who someone is to them. NOT a single
   event: "you booked tickets for the final", "you moved the launch to
@@ -141,10 +146,9 @@ Rules:
 - Use every section the sources support:
   - "how you decide": their rules and lessons (from x and L);
   - "people": who the people they talk with most are TO THEM - cofounder,
-    mother, friend, investor - only where an experience or line shows it,
-    with how often they talk (from p). Never guess a role from a count:
-    "indicating a supportive role" is a guess. If nothing shows who
-    someone is, say only how often and since when;
+    mother, friend, investor - as their conversations show it (the titles
+    in p, the experiences naming them), with how often. Never guess a role
+    from a count alone: "indicating a supportive role" is a guess;
   - "rhythms": from the routines (r), saying if one stopped or moved;
   - "work", "what matters to you", "preferences": only when shown.
 - Only what the sources show. No flattery, no psychology, no guessing at
@@ -201,8 +205,17 @@ class ProfileReport(BaseModel):
     error: str | None = None
 
 
+_SUFFIX = re.compile(r"(ing|ed|es|s|e)$")
+
+
+def _stem(word: str) -> str:
+    """Crude, and enough: "underpricing" and "underprice" are one word here.
+    Measured: without it a line and the lesson it restates were kept twice."""
+    return _SUFFIX.sub("", word) if len(word) > 4 else word
+
+
 def _words(text: str) -> set[str]:
-    return {w for w in _WORD.findall(text.lower()) if w not in _STOP and len(w) > 1}
+    return {_stem(w) for w in _WORD.findall(text.lower()) if w not in _STOP and len(w) > 1}
 
 
 def similarity(a: str, b: str) -> float:
@@ -216,6 +229,17 @@ def with_spoken_figures(text: str) -> str:
     """The text, followed by the digits of the small numbers it says in words."""
     digits = [_SPOKEN[m.group(1).lower()] for m in _SPOKEN_WORD.finditer(text)]
     return f"{text} {' '.join(digits)}" if digits else text
+
+
+#: A shared word this long is distinctive enough to tie a quote to a line
+#: on its own ("underpric"); a short one ("pay") is not.
+DISTINCTIVE = 6
+
+
+def says_like(quote: str, line: str) -> bool:
+    """Does `line` say something like `quote`?"""
+    shared = _words(quote) & _words(line)
+    return similarity(quote, line) >= COVERS_RULE or any(len(w) >= DISTINCTIVE for w in shared)
 
 
 def is_statement(text: str) -> bool:
@@ -411,6 +435,7 @@ class ProfileService:
     def _people_summary(sessions: list[Session], self_names: set[str]) -> list[dict]:
         counts: Counter[str] = Counter()
         ids: dict[str, list[str]] = {}
+        titles: dict[str, list[str]] = {}
         first: dict[str, dt.datetime] = {}
         last: dict[str, dt.datetime] = {}
         for session in sessions:
@@ -420,11 +445,17 @@ class ProfileService:
                     continue
                 counts[name] += 1
                 ids.setdefault(name, []).append(session.id)
+                if session.title:
+                    titles.setdefault(name, []).append(session.title)
                 first[name] = min(first.get(name, session.started_at), session.started_at)
                 last[name] = max(last.get(name, session.started_at), session.started_at)
         return [
             {"name": name, "count": n, "first": first[name], "last": last[name],
-             "session_ids": ids[name]}
+             "session_ids": ids[name],
+             # What their conversations were about, latest last: "Call with
+             # Maa", "Papa's surgery day" says who someone is in a way a
+             # count cannot. Titles are the analysis's, never a guess here.
+             "about": titles.get(name, [])[-TITLES_PER_PERSON:]}
             for name, n in counts.most_common(TOP_PEOPLE)
         ]
 
@@ -463,8 +494,9 @@ class ProfileService:
             add(f"r{i}", f"{r.description} [{r.status.value}]", routine=r)
         blocks.append("\nPEOPLE THEY TALK WITH MOST")
         for i, p in enumerate(people, 1):
+            about = f"; talked about: {', '.join(p['about'])}" if p["about"] else ""
             add(f"p{i}", f"{p['name']}: {p['count']} conversations, "
-                f"{p['first']:%B %Y} to {p['last']:%B %Y}", person=p)
+                f"{p['first']:%B %Y} to {p['last']:%B %Y}{about}", person=p)
         blocks.append("\nLINES FROM THEIR CONVERSATIONS")
         for i, u in enumerate(sorted(candidates, key=lambda u: u.started_at), 1):
             speaker = _SPEAKER.match(u.text)
@@ -540,6 +572,9 @@ class ProfileService:
                     session_ids |= set(r.session_ids)
                 elif (p := source.get("person")) is not None:
                     session_ids |= set(p["session_ids"])
+            if not self._lasting(cites, sources):
+                reject("one event, not a pattern", text)
+                continue
             if not numbers_check(text, [Evidence(session_id="", utterance_id="", text=t,
                                                   said_at=dt.datetime.now(dt.UTC))
                                          for t in backing_text]):
@@ -551,7 +586,7 @@ class ProfileService:
                 source = sources.get(proposed.quote_from.strip(), {})
                 if (u := source.get("utterance")) is None:
                     reject("quote without its line", text)
-                elif similarity(_SPEAKER.sub("", u.text), text) < COVERS_RULE:
+                elif not says_like(_SPEAKER.sub("", u.text), text):
                     # Measured: the model pinned the agency lesson to "you
                     # took five days of rest". The line stays; the quote,
                     # which it does not say, goes.
@@ -600,6 +635,22 @@ class ProfileService:
                 row.touch()
                 await self._lines.put(row)
 
+    @staticmethod
+    def _lasting(cites: list[str], sources: dict[str, dict]) -> bool:
+        """Does what a line cites show something that holds over time?
+
+        One decision is news, not character: on the bench, half the lines
+        were single events ("you offered Meera a full-time position").
+        Asking the model not to write them did not stop it, so the code
+        decides. A line holds if it rests on something said as a rule or
+        preference (an L line), a rhythm, who someone talks with, a lesson
+        drawn from an experience, or the same kind of choice made twice.
+        """
+        experiences = [sources[c]["experience"] for c in cites if "experience" in sources[c]]
+        if any("experience" not in sources[c] for c in cites):
+            return True  # L, r or p: said, counted, or a relationship
+        return len(experiences) >= 2 or any(e.lesson for e in experiences)
+
     async def _keep_said_rules(
         self,
         user_id: str,
@@ -642,7 +693,7 @@ class ProfileService:
             covering = next((
                 line for line in live
                 if u.id in {e.utterance_id for e in line.evidence}
-                and similarity(words, line.text) >= COVERS_RULE
+                and says_like(words, line.text)
             ), None)
             if covering is not None and u.id in evidenced:
                 # Already a line on it; make sure it carries their words.

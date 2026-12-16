@@ -67,7 +67,9 @@ ROUTINES = {
 JUDGE = """You check lines of a profile written about Kabir, each with the
 evidence it cites. For each line answer:
 - supported: the evidence shows it (true/false).
-- about_kabir: it describes Kabir, not someone he talked to (true/false).
+- about_kabir: it describes Kabir or his relationship with someone ("Riya
+  is your cofounder" counts) - false only if it puts someone else's view,
+  habit or words on Kabir (true/false).
 - generic: it would fit almost anyone ("you value hard work") (true/false).
 - lasting: it describes something that holds over time - a rule, lesson,
   preference, rhythm or relationship - not a one-off event (true/false).
@@ -91,7 +93,7 @@ async def seed(root: Path) -> ProfileService:
     for c in load_corpus():
         names = [n.strip() for n in c.people.split(",")]
         session = Session(
-            id=c.id, user_id=USER, tz="Asia/Kolkata", started_at=c.at,
+            id=c.id, user_id=USER, tz="Asia/Kolkata", started_at=c.at, title=c.title,
             transcript="\n".join(c.lines),
             participants=[Participation(person_id=f"p-{n.lower()}", name=n) for n in names],
             places=(
@@ -124,7 +126,9 @@ def _evidence(line: ProfileLine, routines: dict[str, Routine], exps: dict[str, E
     parts += [routines[r].description for r in line.routine_ids if r in routines]
     parts += [f"Decided: {exps[x].decision}. Outcome: {exps[x].outcome}. Lesson: {exps[x].lesson}"
               for x in line.experience_ids if x in exps]
-    return " | ".join(parts) or f"(who he talks with, and how often) {people}"
+    if line.section.value == "people" or not parts:
+        parts.append(f"(who he talks with, how often, and about what) {people}")
+    return " | ".join(parts)
 
 
 async def run() -> None:
@@ -140,6 +144,7 @@ async def run() -> None:
         sessions = await service._sessions.list(user_id=USER)
         people = "; ".join(
             f"{p['name']}: {p['count']} conversations, {p['first']:%B %Y} to {p['last']:%B %Y}"
+            + (f", talked about: {', '.join(p['about'])}" if p["about"] else "")
             for p in service._people_summary(sessions, {"kabir"})
         )
 

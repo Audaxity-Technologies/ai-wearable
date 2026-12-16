@@ -360,18 +360,31 @@ Not yet done:
 - **Refresh.** It runs nightly after consolidation, or via `POST /v1/profile/refresh`. A night with nothing new makes no model call. Deleting a conversation takes its quotes out of the profile, and its routines are re-counted.
 - **Where it shows.** Ask can find and cite routines and profile lines. The app has an "About you" screen: tap a line to see its quotes and open the conversation, then "That's right" or "Remove".
 
-Bench (`python -m evals.memory_bench.profile_eval`, fictional corpus, answered by gpt-oss-20b because Gemini was overloaded):
+**Traits, not events (sharpened the same day).** Asking the model not to write one-off events did not stop it, so the code decides. A line must rest on at least one of:
+- a rule or preference someone said (an L line);
+- a rhythm, or who someone talks with;
+- a lesson drawn from an experience;
+- the same kind of choice in at least two experiences.
 
-| check | result |
-|---|---|
-| routines (Tuesdays with Riya now, Mondays until August) | 2/2 |
-| must say: milestones, trial before hiring, not underpricing, Riya, Maa | 5/5 |
-| Ishaan's "I hate the follow-ups" put on Kabir | 0 |
-| lines supported by their evidence (judge) | 30/30 |
-| about Kabir / generic | 30/30 / 0 |
-| lasting traits rather than one-off events | 16/30 |
+One decision alone ("you offered Meera a full-time position") is dropped as "one event, not a pattern".
 
-Not yet good enough: about half the lines are one-off events ("you offered Meera a full-time position"). People lines only give how often you talk, because nothing yet tells the model who someone is to you.
+People lines now see what each person's conversations were about (their titles: "Call with Maa", "Papa's surgery day"), so they can say who someone is rather than only how often you talk.
+
+A quote is tied to a line when the two share 30% of their words, or one distinctive word (six letters or more, after crude stemming: "underpricing" and "underprice" are the same word).
+
+Bench (`python -m evals.memory_bench.profile_eval`, fictional corpus, gpt-oss-120b):
+
+| check | first version (gpt-oss-20b) | sharpened |
+|---|---|---|
+| routines (Tuesdays with Riya now, Mondays until August) | 2/2 | 2/2 |
+| must say: milestones, trial before hiring, not underpricing, Riya, Maa | 5/5 | 5/5 |
+| Ishaan's "I hate the follow-ups" put on Kabir | 0 | 0 |
+| lines supported by their evidence (judge) | 30/30 | 15/15 |
+| about Kabir / generic | 30/30 / 0 | 15/15 / 0 |
+| lasting rather than one-off (judge) | 16/30 | 11/15 |
+| one-off events dropped by the code | - | 5 |
+
+The judge's 4 "not lasting" are the two rhythms (it reads a dated routine as an event), Ishaan, who has since left, and one supplier comparison. A people line can still state something it learnt from the titles without citing the experience that shows it.
 
 Also fixed on the way:
 - gpt-oss on Groq spent its 2,048-token default on reasoning and never closed the JSON (`json_validate_failed`), every time. The last fallback now runs with `reasoning_effort: low`, and a malformed-JSON answer counts as retryable.

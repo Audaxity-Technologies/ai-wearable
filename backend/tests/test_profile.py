@@ -456,3 +456,59 @@ async def test_a_quote_pinned_to_a_line_it_does_not_match_is_dropped(world: dict
     report = await service.refresh(USER)
     [line] = await service.profile(USER)
     assert line.quote is None and report.rejected == {"quote unlike its line": 1}
+
+
+async def _with_experiences(world: dict, *rows: Experience) -> None:
+    for row in rows:
+        await world["experiences"].put(row)
+
+
+@pytest.mark.parametrize(("experiences", "kept"), [
+    # One decision is news, not who someone is.
+    ([Experience(user_id=USER, decision="Offered Meera a full-time job")], False),
+    # A lesson drawn from it is.
+    ([Experience(user_id=USER, decision="Paid FrameWorks upfront",
+                 lesson="Pay agencies in milestones")], True),
+    # So is the same kind of choice twice.
+    ([Experience(user_id=USER, decision="Tested the launch film in-house"),
+      Experience(user_id=USER, decision="Tested the brand refresh in-house")], True),
+])
+async def test_a_line_must_rest_on_more_than_one_event(
+    world: dict, experiences: list[Experience], kept: bool
+) -> None:
+    await _with_experiences(world, *experiences)
+    cites = [f"x{i}" for i in range(1, len(experiences) + 1)]
+    answer = {"lines": [{"section": "how you decide", "text": "You try things in-house first.",
+                         "cites": cites}]}
+    service, _ = _service(world, answer)
+    report = await service.refresh(USER)
+    assert (report.added == 1) is kept
+    if not kept:
+        assert report.rejected == {"one event, not a pattern": 1}
+
+
+async def test_people_are_shown_with_what_their_conversations_were_about(world: dict) -> None:
+    for sid, title in (("c1", "Pricing call"), ("c2", "Monday standup")):
+        session = await world["sessions"].get(sid)
+        session.title = title
+        await world["sessions"].put(session)
+    service, llm = _service(world, {"lines": []})
+    await service.refresh(USER)
+    assert "Riya: 3 conversations" in llm.calls[-1][1]
+    assert "talked about: Pricing call, Monday standup" in llm.calls[-1][1]
+
+
+def test_similarity_sees_one_word_in_its_forms() -> None:
+    lesson = "Lesson: don't underprice to win users. The serious ones pay."
+    assert similarity(lesson, "You avoid underpricing your product.") >= 0.3
+
+
+def test_a_distinctive_shared_word_ties_a_quote_to_its_line() -> None:
+    from app.services.profile import says_like
+    lesson = "Lesson: don't underprice to win users. The serious ones pay."
+    assert says_like(lesson, "You avoid underpricing your product; you raise prices to reflect value.")
+    # Measured: the model pinned the agency lesson to this line.
+    assert not says_like(
+        "Lesson for me: never pay an agency a hundred percent upfront. Milestones only.",
+        "You take five days of complete rest, no laptop.",
+    )
