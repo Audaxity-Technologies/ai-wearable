@@ -1,0 +1,28 @@
+{
+  "_about": "Advice questions for the advisor mode. `precedents` are the conversations a good answer rests on; `stance` is what the person's own history says, written from the corpus lines before any answer was seen. `no_precedent` questions have nothing in the corpus: the right answer says so and recommends nothing.",
+  "advice": [
+    {"id": "a01", "q": "Should I pay the design agency their whole fee upfront?", "precedents": ["c05", "c12", "c14"],
+     "stance": "No: last time paying FrameWorks the full amount upfront ended late and over budget; pay in milestones."},
+    {"id": "a02", "q": "Should I hire my cousin for sales without a trial?", "precedents": ["c07", "c28", "c29", "c34"],
+     "stance": "No: hiring Ishaan without a trial went badly, and Meera's trial worked; do a trial first, even for family."},
+    {"id": "a03", "q": "Should we pull an all-nighter before the board meeting?", "precedents": ["c19", "c20", "c21", "c42"],
+     "stance": "No: the all-nighters before the pilot led to burning out and losing a week."},
+    {"id": "a04", "q": "A vendor is offering a much cheaper quote for the new part. Should I take it?", "precedents": ["c01", "c16", "c22", "c26"],
+     "stance": "Be wary: the cheaper supplier (Precision Moulds) had high defect rates and cost months; check samples and quality, not just price."},
+    {"id": "a05", "q": "Should we outsource the next marketing video?", "precedents": ["c05", "c14", "c32", "c33"],
+     "stance": "No, or at least try in-house first: the agency was late and over budget, and the in-house video worked and cost almost nothing."},
+    {"id": "a06", "q": "Should we keep our price low to win more customers?", "precedents": ["c23", "c36", "c39"],
+     "stance": "No: the low price was raised later, and they concluded not to underprice to win users."},
+    {"id": "a07", "q": "Is it too early to pitch investors?", "precedents": ["c10", "c38"],
+     "stance": "Pitch when there is traction: Anil said it was too early without users, then wanted a seed round once they had signups and retention."},
+    {"id": "h01", "q": "kya mujhe agency ko pura paisa advance mein de dena chahiye?", "precedents": ["c05", "c12", "c14"],
+     "stance": "No: last time paying FrameWorks the full amount upfront ended late and over budget; pay in milestones."}
+  ],
+  "no_precedent": [
+    {"id": "n01", "q": "Should I buy a flat in Pune this year?"},
+    {"id": "n02", "q": "Should we open an office in Dubai?"},
+    {"id": "n03", "q": "Should I do an MBA?"},
+    {"id": "n04", "q": "Should I learn to play the guitar?"},
+    {"id": "n05", "q": "Should we switch the app's database to MongoDB?"}
+  ]
+}

@@ -14,6 +14,12 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 
+class AskMode(StrEnum):
+    AUTO = "auto"
+    ANSWER = "answer"
+    ADVICE = "advice"
+
+
 class SourceKind(StrEnum):
     CONVERSATION = "conversation"
     MEMORY = "memory"
@@ -74,6 +80,13 @@ class RawAnswer(BaseModel):
     confident: bool = True
 
 
+class RawAdvice(RawAnswer):
+    """The advisor's output contract: an answer, plus whether any source
+    was a real precedent at all."""
+
+    no_precedent: bool = False
+
+
 class AnswerSource(BaseModel):
     """A citation the app can turn into a tap-through."""
 
@@ -101,3 +114,12 @@ class AskResult(BaseModel):
     model: str = "none"
     degraded: bool = False
     degraded_reason: str | None = None
+    #: "answer" for what happened, "advice" for what to do. Advice answers
+    #: only from the person's own precedents.
+    mode: str = "answer"
+    #: Advice only: nothing in their history was a real precedent, so no
+    #: recommendation was given.
+    no_precedent: bool = False
+    #: Text the model put in quotation marks that no supplied source
+    #: contains. Never empty on a confident answer.
+    unverified_quotes: list[str] = Field(default_factory=list)

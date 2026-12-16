@@ -29,4 +29,5 @@ async def ask(
         user_id=user_id,
         tz=body.tz,
         limit=body.limit,
+        mode=body.mode,
     )

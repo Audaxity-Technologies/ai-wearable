@@ -154,10 +154,14 @@ function Answer({
         </Text>
 
         <Row style={{ marginTop: space.md, flexWrap: 'wrap' }}>
-          {!result.grounded ? (
+          {result.no_precedent ? (
+            <Badge label="no precedent" color={colors.warning} />
+          ) : !result.grounded ? (
             <Badge label="nothing found" color={colors.warning} />
           ) : !result.confident ? (
             <Badge label="uncertain" color={colors.warning} />
+          ) : result.mode === 'advice' ? (
+            <Badge label="from your experience" color={colors.success} />
           ) : (
             <Badge label="from your conversations" color={colors.success} />
           )}

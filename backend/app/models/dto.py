@@ -8,6 +8,7 @@ from datetime import date, datetime, time
 from pydantic import BaseModel, Field
 
 from app.models.actions import Action, ActionEvent, ActionStatus, ActionType
+from app.models.ask import AskMode
 from app.models.analysis import (
     AnalysisItem,
     ConversationAnalysis,
@@ -476,6 +477,9 @@ class AskRequest(BaseModel):
     #: Used to resolve "today" when the answer involves dates.
     tz: str = "UTC"
     limit: int = Field(default=8, ge=1, le=20)
+    #: auto: advice when the question asks what to do ("should I ...?",
+    #: "kya karna chahiye"), an answer otherwise.
+    mode: AskMode = AskMode.AUTO
 
 
 class HealthResponse(BaseModel):

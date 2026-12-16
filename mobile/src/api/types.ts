@@ -246,7 +246,7 @@ export interface ActionResponse {
 
 export interface AskSource {
   label: number;
-  kind: 'conversation' | 'memory' | 'task';
+  kind: 'conversation' | 'memory' | 'task' | 'experience';
   id: string;
   session_id: string | null;
   title: string;
@@ -266,6 +266,12 @@ export interface AskResult {
   model: string;
   degraded: boolean;
   degraded_reason: string | null;
+  /** 'advice' answers "should I ...?" from the user's own precedents. */
+  mode?: 'answer' | 'advice';
+  /** Advice only: nothing in their history was a real precedent. */
+  no_precedent?: boolean;
+  /** Quoted words no source contains; the answer is then not confident. */
+  unverified_quotes?: string[];
 }
 
 export interface HealthResponse {
