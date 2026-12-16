@@ -42,7 +42,7 @@ from app.services.analysis import AnalysisService
 from app.services.memory import MemoryService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
-from app.services.transcription import gate, hallucination
+from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
 
 logger = get_logger(__name__)
@@ -339,6 +339,9 @@ class PipelineService:
         # the capture receipt depends on the difference.
         invented = hallucination.is_hallucinated(result.text)
         segment.language = result.language
+        # Declared before the branch: the log line below reports it either
+        # way, and a segment rejected whole never reaches the span judges.
+        review = confidence.Review()
 
         if invented:
             segment.text = ""
@@ -353,7 +356,17 @@ class PipelineService:
             #
             # Each span is judged on its own complete text, by the same
             # rules. A span is kept whole or dropped whole.
-            segment.spans = hallucination.clean_spans(result.spans)
+            #
+            # Two judges run, model first. `confidence.py` reads what Whisper
+            # itself reported about each decode window - whether it heard
+            # speech at all, and whether the text it produced is mostly its
+            # own echo. That is acoustic evidence about this audio, so it
+            # outranks `hallucination.py`, which can only recognise inventions
+            # it has a pattern for. The repetition loop that prompted this
+            # ("What's up?" four times on a two-second clock) is invisible to
+            # the pattern list and obvious in the compression ratio.
+            trusted, review = confidence.review(result.spans)
+            segment.spans = hallucination.clean_spans(trusted)
             dropped = len(result.spans) - len(segment.spans)
             if dropped and segment.spans:
                 # Rebuild so the stored transcript and the spans agree.
@@ -386,6 +399,14 @@ class PipelineService:
             # Surfaced so a filter that starts eating real speech is
             # visible in the logs rather than silently deleting it.
             discarded_as_filler=invented,
+            # Same reason, for the model's own verdict: counts and reasons
+            # only, never the text that was dropped.
+            spans_distrusted=review.dropped,
+            distrust_reasons=review.reasons or None,
+            # We paid for this request and kept none of it. Alongside
+            # `discarded_as_filler`, this is how a filter that starts eating
+            # real speech becomes visible before a user reports it.
+            kept_nothing=review.dropped_everything,
         )
 
         await self._maybe_finalize(segment.session_id)

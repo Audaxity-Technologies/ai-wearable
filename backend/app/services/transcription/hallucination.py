@@ -225,14 +225,62 @@ def _is_looping(core: str) -> bool:
     return False
 
 
+#: Consecutive spans carrying the same sentence before it reads as a stuck
+#: decoder rather than a person repeating themselves.
+#:
+#: Three, from the real case: a segment of this project's own audio came
+#: back as "What's up?" on four consecutive spans, then "How are you doing?"
+#: on three, each span exactly two seconds long. Two in a row is something
+#: people genuinely do - "sorry, sorry" - and deleting it would cost real
+#: speech. Four would have let the three-run through.
+_ECHO_RUN = 3
+
+
+def _echoes(spans: list[SpanT]) -> set[int]:
+    """Indexes of spans that are an earlier span said over again.
+
+    `_is_looping` asks whether one span's text repeats *within itself*, and
+    needs six words to do it. That is the wrong shape for the loop Whisper
+    actually produced here: each span was three words, internally fine, and
+    the repetition only exists when the spans are read in sequence.
+
+    The first of a run is always kept. A decoder that locks on usually locks
+    on to something that was said, and keeping one occurrence means this rule
+    can delete an echo but never the sentence.
+    """
+    echoed: set[int] = set()
+    run_start = 0
+    for index in range(1, len(spans) + 1):
+        same = (
+            index < len(spans)
+            and normalise(spans[index].text) == normalise(spans[run_start].text)
+            and normalise(spans[run_start].text) != ""
+        )
+        if same:
+            continue
+        if index - run_start >= _ECHO_RUN:
+            # Keep `run_start`, drop the rest of the run.
+            echoed.update(range(run_start + 1, index))
+        run_start = index
+    return echoed
+
+
 def clean_spans(spans: list[SpanT]) -> list[SpanT]:
     """Drop the spans that are invented, keeping the rest untouched.
 
     Each span is judged on its own complete text, by exactly the rules
     above. Nothing is edited: a span is kept whole or dropped whole, so a
     sentence can never come back subtly altered.
+
+    One rule here reads across spans rather than within them, because a
+    stuck decoder repeats itself a span at a time; see `_echoes`.
     """
-    return [span for span in spans if not is_hallucinated(span.text)]
+    echoed = _echoes(spans)
+    return [
+        span
+        for index, span in enumerate(spans)
+        if index not in echoed and not is_hallucinated(span.text)
+    ]
 
 
 def _is_repeated_stock(core: str) -> bool:

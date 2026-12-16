@@ -36,11 +36,21 @@ class StoredModel(BaseModel):
 
 
 class TranscriptSpan(BaseModel):
-    """One timestamped span of transcribed speech, relative to its segment."""
+    """One timestamped span of transcribed speech, relative to its segment.
+
+    `no_speech_prob`, `avg_logprob` and `compression_ratio` are what the model
+    reported about the decode window this span came from, carried through so
+    `transcription/confidence.py` can judge it. They describe the window, not
+    the span, so neighbouring spans often share one set of values. A driver
+    that does not publish them leaves them None, which means no judgement.
+    """
 
     start_s: float
     end_s: float
     text: str
+    no_speech_prob: float | None = None
+    avg_logprob: float | None = None
+    compression_ratio: float | None = None
 
 
 class ParticipationRole(StrEnum):

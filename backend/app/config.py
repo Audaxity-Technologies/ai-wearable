@@ -8,7 +8,27 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-TranscriptionProvider = Literal["groq", "local", "fake"]
+TranscriptionProvider = Literal["groq", "gemini", "local", "fake"]
+
+#: What we ask the model to produce from speech that is not English.
+#:
+#: Measured on this project's own recordings (three real Hinglish segments,
+#: `docs/STT_LANGUAGE_DECISION.md`), these are not close:
+#:
+#: - "translate" sends audio to Whisper's translation task, which renders any
+#:   language as English. It is the only setting that produced coherent text
+#:   from code-switched Hindi-English speech, and it recovered a real
+#:   commitment ("set an alarm for tomorrow at 6") that every other setting
+#:   returned as noise.
+#: - "transcribe" keeps the spoken language, using `transcription_language`.
+#:   Verbatim, worse, and the right choice only when the original wording
+#:   matters more than understanding it.
+#:
+#: There is deliberately no "auto" value. Whisper's own language detection
+#: identified Hindi speech as **Urdu** on two of three recordings and returned
+#: Arabic script, and it disagreed with itself *within a single session* -
+#: that is the bug this setting exists to close, not an option to offer.
+TranscriptionMode = Literal["translate", "transcribe"]
 LLMProvider = Literal["groq", "gemini", "fake"]
 PushProvider = Literal["expo", "none"]
 
@@ -27,10 +47,31 @@ class Settings(BaseSettings):
 
     # Transcription
     transcription_provider: TranscriptionProvider = "groq"
+    #: See `TranscriptionMode`. Translation is the default because it is the
+    #: only mode that was legible on this product's actual audio.
+    transcription_mode: TranscriptionMode = "translate"
+    #: The language spoken, for "transcribe" mode only; ignored when
+    #: translating. Never empty: see `TranscriptionMode` on why auto-detection
+    #: is not offered.
+    transcription_language: str = "en"
     groq_api_key: str = ""
-    groq_transcription_model: str = "whisper-large-v3-turbo"
+    #: `whisper-large-v3`, not `-turbo`. Turbo is the distilled variant and
+    #: was pruned hardest on multilingual decoding; on this project's
+    #: recordings it looped on a fixed two-second clock and produced word
+    #: salad where large-v3 stayed coherent. Turbo costs $0.04/hour against
+    #: $0.111, and that saving bought unusable transcripts.
+    groq_transcription_model: str = "whisper-large-v3"
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_timeout_s: float = 120.0
+    #: Gemini Transcribe 1. Costs about $0.19/audio-hour against $0.111 for
+    #: whisper-large-v3, and is the only option that transcribes code-switched
+    #: speech as the two languages it is, rather than choosing one.
+    gemini_transcription_model: str = "gemini-transcribe-1"
+    gemini_transcription_timeout_s: float = 180.0
+    #: Languages to expect, as BCP-47. Empty means let the model detect and
+    #: code-switch, which is the whole reason to use it; set this only to
+    #: constrain a known-monolingual deployment.
+    gemini_language_codes: tuple[str, ...] = ()
 
     # Conversation analysis (phase 3)
     llm_provider: LLMProvider = "groq"
