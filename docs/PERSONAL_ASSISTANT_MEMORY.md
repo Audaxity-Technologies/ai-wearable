@@ -305,6 +305,41 @@ Weak spots, for P4 to work on:
 - Outcomes and lessons sometimes attach to a follow-up step instead of the original decision: "give Precision one more batch" took the supplier's outcome.
 - The 19 records matching no thread are noise that the person has to reject.
 
+**P4 shipped 2026-12-16.** "Should I ...?" is answered from your own precedents: what you did, what happened, what you said you learnt, and so what to do now (`ADVISE_SYSTEM_PROMPT`).
+
+How a question is routed and checked:
+- `app/services/intent.py` recognises an advice question deterministically, in English, Hinglish and Devanagari. It caught all 7 bench advice questions and none of the other 37.
+- `/v1/ask` takes `mode: auto | answer | advice`.
+- Two rules are enforced in code:
+  - Advice citing no supplied source is replaced by "I haven't seen you face this", because general advice is not this assistant's job.
+  - Words in quotation marks must appear in a source. Otherwise they are reported in `unverified_quotes`, and the answer is not confident.
+- When nothing is retrieved, no model is called.
+
+Measured on 8 advice questions (one in Hinglish) and 5 with no precedent in the corpus (`evals/memory_bench/advice.py`, stances in `advice_gold.json`). The answerer was gpt-oss-20b, because gpt-oss-120b was out of its 100 requests a day; the judge was qwen3.8-27b, a different model family:
+
+| | precedent cited | stance agrees | unsupported claims | invented quotes | said "no precedent" when there was none |
+|---|---|---|---|---|---|
+| P1 sources | 8/8 | 6/8 | 4 | 0 | 5/5 |
+| P3 experiences | 8/8 | **8/8** | **0** | 0 | 5/5 |
+
+The experiences are why it works: without them the model stitched a story out of scattered lines, and four of those stitches were wrong, for example "they started work immediately, and that worked fine".
+
+Known weaknesses:
+- The Hinglish question got an English answer. The prompt now asks for the user's own language, but that is not yet re-measured.
+- "Is it too early to pitch investors?" was answered from the first pitch, although a later one had gone well. The prompt now asks for the current state, also not re-measured.
+- An answer slipped into "I" for the user's history once.
+
+## Providers: Gemini first, Groq as the fallback
+
+For the LLM and for speech to text alike, `app/services/fallback.py` tries Gemini, then Groq. This is the Minutes backend's chain, with its lessons kept:
+- A provider without a key is skipped.
+- A rate-limited provider is left alone for as long as it says ("try again in 14m24s"), or an hour for a daily limit, instead of being asked on every call.
+- "Every provider failed" is retryable if any failure was.
+
+Why this matters was measured today: the Groq free tier allows gpt-oss-120b **100 requests a day**. Two bench consolidation runs used them up, and with them every LLM feature of the app until the window rolled over. Gemini's model is `gemini-3.8-flash`, which the Minutes backend runs on.
+
+Speech to text through Gemini keeps Hindi as Hindi; Groq translates to English. A conversation transcribed during a Gemini outage therefore comes out in English, and its transcript records which provider made it.
+
 
 
 Each step ends with the bench re-run, and with the real-data spot check once enough real conversations exist.
@@ -314,7 +349,7 @@ Each step ends with the bench re-run, and with the real-data spot check once eno
 | P1 | Embeddings in retrieval: bge-small per span, per-user vector file, dense candidates inside the parser's filters, bm25 as exact-match boost | largest measured gain; everything after builds on it |
 | P2 | Speech-aware secret redaction: spoken digits, cross-turn "what's the OTP / it's…", passwords said aloud | must land before more derived copies of transcripts exist |
 | P3 ✓ | Experience records + nightly consolidation: verbatim quotes, citation repair, `led_to/applies` edges, proposed basis, undo | the advisor's material; measured +0.11 on advice through the shipped retriever |
-| P4 | Advisor answer mode + advice eval on the bench (does it cite the right cases; does it say "no precedent") | turns P3 into the product |
+| P4 ✓ | Advisor answer mode + advice eval on the bench (does it cite the right cases; does it say "no precedent") | turns P3 into the product |
 | P5 | TTS driver (Kokoro local, Gemini when keyed) + voice ask | "ask him and he replies" |
 | P6 | Cited profile + routine mining | habits and preferences, each line traceable |
 | P7 | Postgres + pgvector migration | when scale triggers hit |

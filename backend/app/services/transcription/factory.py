@@ -12,7 +12,18 @@ from app.services.transcription.local_whisper_driver import LocalWhisperDriver
 
 
 def build_transcription_driver(settings: Settings) -> TranscriptionDriver:
-    provider = settings.transcription_provider
+    """The configured provider, then its fallbacks, as one driver."""
+    chain = list(dict.fromkeys(
+        (settings.transcription_provider, *settings.transcription_fallbacks)
+    ))
+    if len(chain) == 1:
+        return _one(settings.transcription_provider, settings)
+    from app.services.fallback import FallbackTranscriptionDriver
+
+    return FallbackTranscriptionDriver([_one(p, settings) for p in chain])
+
+
+def _one(provider: str, settings: Settings) -> TranscriptionDriver:
     if provider == "groq":
         return GroqTranscriptionDriver(
             api_key=settings.groq_api_key,

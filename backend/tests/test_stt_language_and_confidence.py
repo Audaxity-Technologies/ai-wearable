@@ -509,7 +509,10 @@ def test_language_detection_is_left_on_for_this_model() -> None:
     match the Whisper driver.
     """
     driver = build_transcription_driver(
-        Settings(transcription_provider="gemini", gemini_api_key="k")
+        Settings(
+            transcription_provider="gemini", transcription_fallbacks=(),
+            gemini_api_key="k",
+        )
     )
     config = driver._transcription_config()
     assert "language_codes" not in config

@@ -11,7 +11,16 @@ from app.services.llm.groq_driver import GroqLLMDriver
 
 
 def build_llm_driver(settings: Settings) -> LLMDriver:
-    provider = settings.llm_provider
+    """The configured provider, then its fallbacks, as one driver."""
+    chain = list(dict.fromkeys((settings.llm_provider, *settings.llm_fallbacks)))
+    if len(chain) == 1:
+        return _one(settings.llm_provider, settings)
+    from app.services.fallback import FallbackLLMDriver
+
+    return FallbackLLMDriver([_one(p, settings) for p in chain])
+
+
+def _one(provider: str, settings: Settings) -> LLMDriver:
     if provider == "groq":
         return GroqLLMDriver(
             api_key=settings.groq_api_key,

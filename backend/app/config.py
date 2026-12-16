@@ -49,7 +49,11 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
 
     # Transcription
-    transcription_provider: TranscriptionProvider = "groq"
+    #: First choice for speech to text; `transcription_fallbacks` are tried in
+    #: order when it cannot answer (no key, rate limited, down). Gemini first:
+    #: it keeps Hindi and English as spoken; Groq translates to English.
+    transcription_provider: TranscriptionProvider = "gemini"
+    transcription_fallbacks: tuple[TranscriptionProvider, ...] = ("groq",)
     #: See `TranscriptionMode`. Translation is the default because it is the
     #: only mode that was legible on this product's actual audio.
     transcription_mode: TranscriptionMode = "translate"
@@ -96,10 +100,15 @@ class Settings(BaseSettings):
     consolidation_check_seconds: float = 600.0
 
     # Conversation analysis (phase 3)
-    llm_provider: LLMProvider = "groq"
+    #: Gemini first, Groq when Gemini cannot answer - the Minutes backend's
+    #: chain. A provider with no key is skipped, so with no GEMINI_API_KEY
+    #: this is Groq alone.
+    llm_provider: LLMProvider = "gemini"
+    llm_fallbacks: tuple[LLMProvider, ...] = ("groq",)
     groq_llm_model: str = "openai/gpt-oss-120b"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    #: The model the Minutes backend runs on.
+    gemini_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     llm_timeout_s: float = 90.0
 
