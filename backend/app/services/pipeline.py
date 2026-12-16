@@ -22,7 +22,7 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from app.core.errors import LLMError, TranscriptionError
 from app.core.logging import get_logger, log_event
@@ -44,6 +44,7 @@ from app.services.memory import MemoryService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
 from app.services.embeddings.index import VectorIndex, vector_key
+from app.services import redaction
 from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
 
@@ -346,6 +347,7 @@ class PipelineService:
         # Declared before the branch: the log line below reports it either
         # way, and a segment rejected whole never reaches the span judges.
         review = confidence.Review()
+        secrets: Counter[str] = Counter()
 
         if invented:
             segment.text = ""
@@ -385,6 +387,22 @@ class PipelineService:
                 segment.text = ""
             else:
                 segment.text = result.text
+
+            # Secrets said aloud go before the segment is first stored, so no
+            # copy of them is ever written: not the segment, not the session
+            # transcript joined from it, nothing derived. See redaction.py.
+            context = await self._previous_tail(segment)
+            if segment.spans:
+                segment.spans, secrets = redaction.redact_spans(
+                    segment.spans, context=context
+                )
+                if secrets:
+                    segment.text = " ".join(
+                        span.text.strip() for span in segment.spans
+                    ).strip()
+            elif segment.text:
+                redacted = redaction.redact(segment.text, context=context)
+                segment.text, secrets = redacted.text, redacted.found
         if result.duration_s:
             segment.duration_s = result.duration_s
         segment.status = SegmentStatus.TRANSCRIBED
@@ -406,6 +424,8 @@ class PipelineService:
             # Same reason, for the model's own verdict: counts and reasons
             # only, never the text that was dropped.
             spans_distrusted=review.dropped,
+            # Categories and counts only - never what was removed.
+            secrets_redacted=dict(secrets) or None,
             distrust_reasons=review.reasons or None,
             # We paid for this request and kept none of it. Alongside
             # `discarded_as_filler`, this is how a filter that starts eating
@@ -602,6 +622,23 @@ class PipelineService:
                 logger.exception(
                     "failed to notify about session %s", session_id
                 )
+
+    async def _previous_tail(self, segment: Segment) -> list[str]:
+        """The last lines of the segment before this one, as redaction context.
+
+        A cue ("read me the OTP") can end one upload and its answer start the
+        next. Those lines are already redacted, which costs nothing: the cue
+        is a word, and only the secret itself was removed.
+        """
+        earlier = [
+            other
+            for other in await self._segments.list(session_id=segment.session_id)
+            if other.seq < segment.seq and other.spans
+        ]
+        if not earlier:
+            return []
+        previous = max(earlier, key=lambda other: other.seq)
+        return [span.text for span in previous.spans[-redaction.CUE_REACH :]]
 
     async def _build_utterances(
         self, session_id: str, analysis: ConversationAnalysis

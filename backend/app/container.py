@@ -82,6 +82,7 @@ class Container:
     voice_profiles_repo: JsonRepository[VoiceProfile]
     people_repo: JsonRepository[Person]
     utterances_repo: JsonRepository[Utterance]
+    chat_threads_repo: JsonRepository[ChatThread]
     saved_repo: JsonRepository[SavedItem]
     blobs: LocalBlobStore
     driver: TranscriptionDriver
@@ -383,6 +384,7 @@ def build_container(
         voice_service=voice_service,
         person_service=person_service,
         utterance_service=utterance_service,
+        chat_threads_repo=chat_threads_repo,
         vectors=vectors,
         question_parser=question_parser,
         chat_service=chat_service,

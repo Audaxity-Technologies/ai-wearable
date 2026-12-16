@@ -40,6 +40,7 @@ from app.api.v1 import (
 from app.config import Settings, get_settings
 from app.container import Container, build_container
 from app.core.errors import AudaxityError
+from app.services import redaction_sweep
 from app.core.logging import configure_logging, get_logger, log_event
 from app.models.dto import ErrorResponse
 
@@ -111,6 +112,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     purged = await container.storage_service.apply_retention(
         retention_days=container.settings.audio_retention_days
     )
+
+    # Secrets said aloud are removed at ingest; this applies the same rules
+    # to what was stored before them, once per version of the rules. Awaited,
+    # so nothing is served from a store the current rules have not seen.
+    try:
+        await redaction_sweep.sweep_if_rules_changed(container)
+    except Exception as exc:  # noqa: BLE001 - must not stop the server
+        log_event(logger, "redaction.sweep_failed", error=str(exc))
 
     log_event(
         logger,

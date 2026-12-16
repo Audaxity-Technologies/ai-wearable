@@ -242,6 +242,27 @@ Notes:
 - The model loads in the background at startup: about 45 s on this laptop, against 42 s for a cold first query before that change.
 - The chat path (`QuestionParser`, filter-based) does not use embeddings yet. Its `contains` filter is still a substring match.
 
+**P2 shipped 2026-12-16.** Secrets said aloud are removed before a segment is first stored (`app/services/redaction.py`), so no copy is ever written: not the transcript, the utterance index, a vector, or anything derived.
+
+What it catches:
+- one-time codes and PINs, with a cue within two spans or 60 characters, read from spelled-out digits as well as figures;
+- stated passwords, and short answers to "what's the password?";
+- Luhn-valid card numbers and Verhoeff-valid Aadhaar numbers, with no cue needed;
+- cued bank account numbers;
+- typed API keys.
+
+What it measured:
+- On the bench corpus, it redacted exactly its two planted secrets.
+- It found nothing on the two eval corpora or the real store.
+- Its tests list the ordinary numbers it must leave alone: amounts, phone numbers, times, years, and talk *about* a password.
+
+`redaction_sweep.py` applies the same rules to what was stored earlier, once per rules version, at startup.
+
+Not covered:
+- Text the user types into chat.
+- Secrets spoken in Hindi that Whisper's translation turns into something other than digits or the cue words.
+
+
 
 Each step ends with the bench re-run, and with the real-data spot check once enough real conversations exist.
 
