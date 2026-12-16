@@ -46,6 +46,9 @@ import type {
   TranscriptResponse,
   UtteranceList,
   VoiceStatus,
+  ProfileLine,
+  ProfileReport,
+  ProfileView,
 } from './types';
 
 export class ApiError extends Error {
@@ -596,6 +599,22 @@ export class AudaxityApi {
 
   deletePerson = (personId: string) =>
     this.request<void>(`/people/${personId}`, { method: 'DELETE' });
+
+  // --- who you are: routines and the cited profile ---
+  profile = () => this.request<ProfileView>('/profile');
+
+  refreshProfile = () =>
+    this.request<ProfileReport>('/profile/refresh', { method: 'POST' });
+
+  confirmProfileLine = (lineId: string) =>
+    this.request<ProfileLine>(`/profile/lines/${lineId}/confirm`, {
+      method: 'POST',
+    });
+
+  removeProfileLine = (lineId: string) =>
+    this.request<ProfileLine>(`/profile/lines/${lineId}/remove`, {
+      method: 'POST',
+    });
 
   // --- open loops ---
   openLoops = () => this.request<OpenLoopLedger>('/tasks/open-loops');

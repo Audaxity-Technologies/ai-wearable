@@ -24,6 +24,8 @@ import type {
   MemoryKind,
   SessionStatus,
   TaskStatus,
+  ProfileLine,
+  ProfileReport,
 } from './types';
 
 /** Terminal states: nothing more will change on its own. */
@@ -149,6 +151,33 @@ export function useOpenLoops() {
     queryKey: ['open-loops'],
     queryFn: () => api!.openLoops(),
     enabled: !!api,
+  });
+}
+
+export function useProfile() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['profile'],
+    queryFn: () => api!.profile(),
+    enabled: !!api,
+  });
+}
+
+/** Confirm, remove or refresh: each changes what the profile shows. */
+export function useProfileAction() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: {
+      kind: 'confirm' | 'remove' | 'refresh';
+      lineId?: string;
+    }): Promise<ProfileReport | ProfileLine> =>
+      args.kind === 'refresh'
+        ? api!.refreshProfile()
+        : args.kind === 'confirm'
+          ? api!.confirmProfileLine(args.lineId!)
+          : api!.removeProfileLine(args.lineId!),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profile'] }),
   });
 }
 

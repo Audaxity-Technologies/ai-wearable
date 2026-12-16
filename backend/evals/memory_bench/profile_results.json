@@ -1,0 +1,551 @@
+{
+  "model": "fallback",
+  "report": {
+    "routines": 2,
+    "routines_active": 1,
+    "called_model": true,
+    "model": "groq:openai/gpt-oss-20b",
+    "added": 30,
+    "updated": 0,
+    "superseded": 0,
+    "kept_said": 2,
+    "rejected": {
+      "quote unlike its line": 3
+    },
+    "dropped": [
+      "quote unlike its line: You raise subscription price for new users to seven ninety nine a month and keep early users at four ninety nine for a year.",
+      "quote unlike its line: You take five days of complete rest, no laptop.",
+      "quote unlike its line: You consider switching from Precision Moulds to Kaveri Tooling after a trial lot defect rate of one percent."
+    ],
+    "error": null
+  },
+  "routines": [
+    "Tuesdays around 10:00 with Riya at HSR Layout office, some weeks from September to November 2026 (5 conversations); before that, Mondays until August [active]",
+    "Mondays around 10:00 with Riya at V-Hub incubator, then HSR Layout office from July, some weeks from January to August 2026 (14 conversations); not since 10 August [lapsed]"
+  ],
+  "routine_checks": {
+    "Tuesday mornings with Riya, now": true,
+    "Monday mornings with Riya, until August": true
+  },
+  "must": {
+    "pays in milestones": true,
+    "trial before hiring": true,
+    "does not underprice": true,
+    "Riya": true,
+    "Maa": true
+  },
+  "never": {
+    "Ishaan's dislike of follow-ups": []
+  },
+  "lines": [
+    {
+      "section": "how you decide",
+      "text": "You try producing the launch video in‑house first before hiring an agency.",
+      "quote": null,
+      "support": 4,
+      "sessions": [
+        "c14",
+        "c32",
+        "c33",
+        "c35"
+      ],
+      "verdict": {
+        "n": 1,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence shows Kabir explicitly deciding to try in-house production first ('Next time we try it in-house first') and successfully executing it, establishing a preference/rule for future similar tasks."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You consider switching from Precision Moulds to Kaveri Tooling after a trial lot defect rate of one percent.",
+      "quote": null,
+      "support": 3,
+      "sessions": [
+        "c16",
+        "c22",
+        "c26"
+      ],
+      "verdict": {
+        "n": 2,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence confirms Kabir decided to switch suppliers based on defect rates. However, this is a specific business decision regarding a particular supplier change, not a general rule, preference, or lasting relationship dynamic that holds over time in a generic sense."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You require samples and a written defect guarantee before placing further orders.",
+      "quote": null,
+      "support": 2,
+      "sessions": [
+        "c44",
+        "c45"
+      ],
+      "verdict": {
+        "n": 3,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence shows Kabir setting a condition ('I'll need samples and a defect guarantee in writing') for future orders, which functions as a standing rule or requirement for his procurement process."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You raise subscription price for new users to seven ninety nine a month and keep early users at four ninety nine for a year.",
+      "quote": null,
+      "support": 2,
+      "sessions": [
+        "c36",
+        "c39"
+      ],
+      "verdict": {
+        "n": 4,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence shows Kabir implementing a pricing strategy and deriving a lasting lesson ('don't underprice to win users'), indicating a sustained preference or rule for pricing."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You take five days of complete rest, no laptop.",
+      "quote": null,
+      "support": 2,
+      "sessions": [
+        "c20",
+        "c21"
+      ],
+      "verdict": {
+        "n": 5,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence describes a specific one-off event where Kabir took five days of rest as advised by a doctor. While he mentions not doing all-nighters again, the line itself describes the specific act of taking five days off, which is a discrete event rather than a continuous rule or rhythm."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You consider renting a small office in HSR Layout.",
+      "quote": null,
+      "support": 2,
+      "sessions": [
+        "c17",
+        "c27"
+      ],
+      "verdict": {
+        "n": 6,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence shows Kabir actively looking at and moving into a specific office in HSR Layout. It is a specific event/decision, not a generic trait or a long-term rule."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You delay pitching to Anil until after having a working demo and user traction.",
+      "quote": null,
+      "support": 2,
+      "sessions": [
+        "c10",
+        "c38"
+      ],
+      "verdict": {
+        "n": 7,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence shows Kabir deciding to delay the pitch until he had traction, and the outcome confirms this strategy worked. It describes a strategic rule/lesson ('Having traction before pitching leads to investor interest') that holds over time."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You decide to split payments for services, paying half upfront and half on delivery.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c46"
+      ],
+      "verdict": {
+        "n": 8,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence shows Kabir agreeing to a specific payment split for a specific service (branding). It is a one-off transactional decision, not a general rule or lasting preference."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You give each team member a gift card worth two thousand and sweets for each family.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c43"
+      ],
+      "verdict": {
+        "n": 9,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence shows Kabir deciding to give specific gifts (gift cards and sweets) to his team. This is a one-off event/act of appreciation, not a lasting rule or generic trait."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You finish investor demos by ten and sleep, avoiding all‑nighters.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c42"
+      ],
+      "verdict": {
+        "n": 10,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence shows Kabir establishing a rule ('We finish by ten and sleep') based on a past negative experience. This is a lasting personal rule/rhythm regarding work habits."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You have Arvind review term sheets.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c41"
+      ],
+      "verdict": {
+        "n": 11,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence shows Kabir decided to have Arvind review the term sheet. It is a specific action taken by Kabir, not a generic trait or a long-standing rule."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You come home for Diwali.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c40"
+      ],
+      "verdict": {
+        "n": 12,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence shows Kabir stated he would come home for Diwali. This is a specific plan or event, not a generic description or a permanent relationship dynamic."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You let Riya send the data room by Thursday.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c38"
+      ],
+      "verdict": {
+        "n": 13,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence shows a decision was made for Riya to send the data room by Thursday. While Kabir is the one 'letting' it happen (implied by the decision context), it is a specific one-off task assignment, not a lasting rule or generic trait."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You let Riya take over investor relations while you focus on product.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c37"
+      ],
+      "verdict": {
+        "n": 14,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence shows a division of labor where Riya takes over investor relations and Kabir focuses on product. This describes a structural change in their working relationship and roles, which holds over time."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You offer Meera a full‑time position.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c34"
+      ],
+      "verdict": {
+        "n": 15,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence shows Kabir offered Meera a full-time position and she accepted. This is a specific event (hiring) rather than a generic trait or a pre-existing lasting rule, though it establishes a new relationship."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You never hire without a trial, not even friends.",
+      "quote": "Kabir: We're good. But I learned something. Never hire without a trial, not even friends.",
+      "support": 1,
+      "sessions": [
+        "c29"
+      ],
+      "verdict": {
+        "n": 16,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence explicitly quotes Kabir stating this rule as a lesson learned, indicating it is a lasting principle he follows."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You move launch date to August.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c24"
+      ],
+      "verdict": {
+        "n": 17,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence confirms Kabir decided to move the launch date, but this is a specific one-off event/decision, not a lasting rule or preference."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "You start subscription price at four ninety nine a month.",
+      "quote": null,
+      "support": 1,
+      "sessions": [
+        "c23"
+      ],
+      "verdict": {
+        "n": 18,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence shows Kabir decided on a specific starting price, which is a one-off business decision rather than a lasting trait or rule."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "In your words: \"Lesson for me: never pay an agency a hundred percent upfront. Milestones only.\"",
+      "quote": "Kabir: Lesson for me: never pay an agency a hundred percent upfront. Milestones only.",
+      "support": 1,
+      "sessions": [
+        "c14"
+      ],
+      "verdict": {
+        "n": 19,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The line quotes Kabir directly stating a lesson about payment terms, which represents a lasting rule or preference for future interactions."
+      }
+    },
+    {
+      "section": "how you decide",
+      "text": "In your words: \"Lesson: don't underprice to win users. The serious ones pay.\"",
+      "quote": "Kabir: Lesson: don't underprice to win users. The serious ones pay.",
+      "support": 1,
+      "sessions": [
+        "c39"
+      ],
+      "verdict": {
+        "n": 20,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The line quotes Kabir directly stating a lesson about pricing strategy, which represents a lasting business principle or preference."
+      }
+    },
+    {
+      "section": "people",
+      "text": "You talk with Riya 23 times from January to November 2026.",
+      "quote": null,
+      "support": 23,
+      "sessions": [],
+      "verdict": {
+        "n": 21,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence explicitly lists 'Riya: 23 conversations, January 2026 to November 2026'. This describes a recurring relationship/rhythm over time specific to Kabir's interactions."
+      }
+    },
+    {
+      "section": "people",
+      "text": "You talk with Dev 7 times from January to October 2026.",
+      "quote": null,
+      "support": 7,
+      "sessions": [],
+      "verdict": {
+        "n": 22,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence explicitly lists 'Dev: 7 conversations, January 2026 to October 2026'. This describes a recurring relationship/rhythm over time specific to Kabir's interactions."
+      }
+    },
+    {
+      "section": "people",
+      "text": "You talk with Ishaan 7 times from February to July 2026.",
+      "quote": null,
+      "support": 7,
+      "sessions": [],
+      "verdict": {
+        "n": 23,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence explicitly lists 'Ishaan: 7 conversations, February 2026 to July 2026'. This describes a recurring relationship/rhythm over time specific to Kabir's interactions."
+      }
+    },
+    {
+      "section": "people",
+      "text": "You talk with Maa 5 times from January to October 2026.",
+      "quote": null,
+      "support": 5,
+      "sessions": [],
+      "verdict": {
+        "n": 24,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence explicitly lists 'Maa: 5 conversations, January 2026 to October 2026'. This describes a recurring relationship/rhythm over time specific to Kabir's interactions."
+      }
+    },
+    {
+      "section": "people",
+      "text": "You talk with Priya 4 times from January to August 2026.",
+      "quote": null,
+      "support": 4,
+      "sessions": [],
+      "verdict": {
+        "n": 25,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence explicitly lists 'Priya: 4 conversations, January 2026 to August 2026'. This describes a recurring relationship/rhythm over time specific to Kabir's interactions."
+      }
+    },
+    {
+      "section": "people",
+      "text": "You talk with Tanmay 3 times from February to March 2026.",
+      "quote": null,
+      "support": 3,
+      "sessions": [],
+      "verdict": {
+        "n": 26,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence explicitly lists 'Tanmay: 3 conversations, February 2026 to March 2026'. This is a specific, finite set of events, not a lasting rule or preference."
+      }
+    },
+    {
+      "section": "people",
+      "text": "You talk with Meera 3 times from August to November 2026.",
+      "quote": null,
+      "support": 3,
+      "sessions": [],
+      "verdict": {
+        "n": 27,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence explicitly lists 'Meera: 3 conversations, August 2026 to November 2026'. This describes a specific period of interaction, not a permanent state."
+      }
+    },
+    {
+      "section": "people",
+      "text": "You talk with Anil 2 times from March to September 2026.",
+      "quote": null,
+      "support": 2,
+      "sessions": [],
+      "verdict": {
+        "n": 28,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": false,
+        "why": "The evidence explicitly lists 'Anil: 2 conversations, March 2026 to September 2026'. This is a record of past events, not a lasting rule."
+      }
+    },
+    {
+      "section": "rhythms",
+      "text": "You meet with Riya on Mondays around 10:00 at V‑Hub incubator until July, then at HSR Layout office until August 2026.",
+      "quote": null,
+      "support": 14,
+      "sessions": [],
+      "verdict": {
+        "n": 29,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence confirms the schedule ('Mondays around 10:00 with Riya... from January to August 2026'). This describes a recurring rhythm/routine that held over a period of time."
+      }
+    },
+    {
+      "section": "rhythms",
+      "text": "You meet with Riya on Tuesdays around 10:00 from September to November 2026.",
+      "quote": null,
+      "support": 5,
+      "sessions": [],
+      "verdict": {
+        "n": 30,
+        "supported": true,
+        "about_kabir": true,
+        "generic": false,
+        "lasting": true,
+        "why": "The evidence confirms the schedule ('Tuesdays around 10:00 with Riya... from September to November 2026'). This describes a recurring rhythm/routine that held over a period of time."
+      }
+    }
+  ],
+  "summary": {
+    "lines": 30,
+    "supported": 30,
+    "about_kabir": 30,
+    "generic": 0,
+    "lasting": 16,
+    "tentative": 13,
+    "with_quote": 3
+  }
+}

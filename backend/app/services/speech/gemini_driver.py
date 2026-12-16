@@ -52,11 +52,10 @@ class GeminiSpeechDriver:
     async def synthesize(self, text: str) -> SpeechResult:
         if not self._api_key:
             raise SpeechError("GEMINI_API_KEY is not set", retryable=False)
-        instruction = (
-            f"Read this aloud warmly and clearly, as a trusted friend with a natural "
-            f"{self._accent} accent, at an easy conversational pace. Hindi words "
-            "are Hindi; pronounce them as such:"
-        )
+        # One short "Say ...:" line. Gemini reads a longer instruction
+        # aloud (measured: it spoke the rules), and a chattier one made it
+        # add a "hmm" the answer never had.
+        instruction = f"Say warmly, in a natural {self._accent} voice:"
         payload = {
             "contents": [{"parts": [{"text": f"{instruction}\n{text}"}]}],
             "generationConfig": {

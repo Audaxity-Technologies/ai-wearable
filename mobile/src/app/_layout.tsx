@@ -209,6 +209,7 @@ export default function RootLayout() {
               options={{ title: 'Open loops' }}
             />
             <Stack.Screen name="people" options={{ title: 'People' }} />
+            <Stack.Screen name="profile" options={{ title: 'About you' }} />
             <Stack.Screen name="recall" options={{ title: 'Recall' }} />
             <Stack.Screen
               name="changes"

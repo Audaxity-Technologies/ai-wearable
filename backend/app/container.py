@@ -24,6 +24,8 @@ from app.models.people import Person
 from app.models.saved import SavedItem
 from app.models.experiences import ConsolidationState, Experience
 from app.services.experiences import ExperienceService
+from app.models.profile import ProfileLine, ProfileState, Routine
+from app.services.profile import ProfileService
 from app.models.utterances import Utterance
 from app.models.voice import VoiceProfile
 from app.repositories.blob import LocalBlobStore
@@ -90,6 +92,7 @@ class Container:
     saved_repo: JsonRepository[SavedItem]
     experiences_repo: JsonRepository[Experience]
     experience_service: ExperienceService
+    profile_service: ProfileService
     blobs: LocalBlobStore
     driver: TranscriptionDriver
     llm: LLMDriver
@@ -195,6 +198,15 @@ def build_container(
     )
     experiences_repo: JsonRepository[Experience] = JsonRepository(
         settings.store_dir / "experiences.json", Experience, cipher=cipher
+    )
+    profile_repo: JsonRepository[ProfileLine] = JsonRepository(
+        settings.store_dir / "profile.json", ProfileLine, cipher=cipher
+    )
+    routines_repo: JsonRepository[Routine] = JsonRepository(
+        settings.store_dir / "routines.json", Routine, cipher=cipher
+    )
+    profile_state_repo: JsonRepository[ProfileState] = JsonRepository(
+        settings.store_dir / "profile_state.json", ProfileState, cipher=cipher
     )
     consolidation_repo: JsonRepository[ConsolidationState] = JsonRepository(
         settings.store_dir / "consolidation.json", ConsolidationState, cipher=cipher
@@ -310,6 +322,8 @@ def build_container(
         utterances=utterances_repo,
         vectors=vectors,
         experiences=experiences_repo,
+        routines=routines_repo,
+        profile=profile_repo,
     )
     ask_service = AskService(retrieval=retrieval_service, driver=llm_driver)
     experience_service = ExperienceService(
@@ -320,6 +334,16 @@ def build_container(
         utterances=utterances_repo,
         llm=llm_driver,
         retrieval=retrieval_service,
+    )
+    profile_service = ProfileService(
+        lines=profile_repo,
+        routines=routines_repo,
+        state=profile_state_repo,
+        sessions=sessions_repo,
+        utterances=utterances_repo,
+        experiences=experiences_repo,
+        people=people_repo,
+        llm=llm_driver,
     )
     auth_service = AuthService(
         users=users_repo, devices=devices_repo, settings=settings
@@ -364,6 +388,7 @@ def build_container(
         utterances=utterance_service,
         vectors=vectors,
         experiences=experience_service,
+        profile=profile_service,
         people=person_service,
         reviews=review_service,
         blobs=blobs,
@@ -391,6 +416,7 @@ def build_container(
         saved_repo=saved_repo,
         experiences_repo=experiences_repo,
         experience_service=experience_service,
+        profile_service=profile_service,
         blobs=blobs,
         cipher=cipher,
         driver=transcription_driver,

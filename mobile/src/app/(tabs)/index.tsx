@@ -314,6 +314,11 @@ export default function RecordScreen() {
               onPress={() => router.push('/people')}
             />
             <NavRow
+              title="About you"
+              detail="Your rhythms, and who you are - each line shows why"
+              onPress={() => router.push('/profile')}
+            />
+            <NavRow
               title="Memory"
               detail="Facts the app has gathered about your life"
               onPress={() => router.push('/memory')}

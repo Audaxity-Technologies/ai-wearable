@@ -32,6 +32,7 @@ def _one(provider: str, settings: Settings) -> LLMDriver:
         return GroqLLMDriver(
             api_key=settings.groq_api_key,
             model=settings.groq_small_llm_model,
+            reasoning_effort=settings.groq_small_reasoning_effort,
             base_url=settings.groq_base_url,
             timeout_s=settings.llm_timeout_s,
         )

@@ -45,6 +45,7 @@ from app.services.tasks import TaskService
 
 if TYPE_CHECKING:  # avoids a cycle: ReviewService holds TaskService
     from app.services.experiences import ExperienceService
+    from app.services.profile import ProfileService
     from app.services.review import ReviewService
 
 logger = get_logger(__name__)
@@ -75,6 +76,7 @@ class SessionService:
         utterances: UtteranceService | None = None,
         vectors: VectorIndex | None = None,
         experiences: "ExperienceService | None" = None,
+        profile: "ProfileService | None" = None,
         people: PersonService | None = None,
         reviews: "ReviewService | None" = None,
         blobs: BlobStore,
@@ -87,6 +89,7 @@ class SessionService:
         self._utterances = utterances
         self._vectors = vectors
         self._experiences = experiences
+        self._profile = profile
         self._people = people
         self._reviews = reviews
         self._sessions = sessions
@@ -435,6 +438,12 @@ class SessionService:
             if self._experiences is not None
             else 0
         )
+        # Profile lines lose the lines they quoted; routines are re-mined.
+        profile_lines_deleted = (
+            await self._profile.forget_session(session.id)
+            if self._profile is not None
+            else 0
+        )
         # Vectors are copies of the meaning of what was erased. The
         # conversation's own go by prefix; memory and task vectors go
         # wholesale, because which memories died with it is not reported
@@ -448,6 +457,8 @@ class SessionService:
                     "m:",
                     "t:",
                     "x:",
+                    "r:",
+                    "p:",
                 ],
             )
             if self._vectors is not None
@@ -459,6 +470,7 @@ class SessionService:
             "session.deleted",
             vectors_deleted=vectors_deleted,
             experiences_deleted=experiences_deleted,
+            profile_lines_deleted=profile_lines_deleted,
             session_id=session_id,
             segments_deleted=len(segments),
             memories_deleted=memories_deleted,

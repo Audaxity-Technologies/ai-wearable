@@ -34,6 +34,7 @@ from app.api.v1 import (
     questions,
     saved,
     experiences,
+    profile,
     speech,
     sessions,
     storage,
@@ -107,6 +108,8 @@ async def _consolidation_loop(container) -> None:
                     continue
                 ran_on[user.id] = today
                 await container.experience_service.consolidate(user.id)
+                # After consolidation, so tonight's experiences are in it.
+                await container.profile_service.refresh(user.id)
         except asyncio.CancelledError:
             raise
         except Exception:  # pragma: no cover - the loop must outlive failures
@@ -226,6 +229,7 @@ def create_app(
     app.include_router(insights.router, prefix="/v1")
     app.include_router(saved.router, prefix="/v1")
     app.include_router(experiences.router, prefix="/v1")
+    app.include_router(profile.router, prefix="/v1")
     app.include_router(speech.router, prefix="/v1")
     app.include_router(storage.router, prefix="/v1")
     app.include_router(auth.router, prefix="/v1")

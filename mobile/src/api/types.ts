@@ -246,7 +246,7 @@ export interface ActionResponse {
 
 export interface AskSource {
   label: number;
-  kind: 'conversation' | 'memory' | 'task' | 'experience';
+  kind: 'conversation' | 'memory' | 'task' | 'experience' | 'routine' | 'profile';
   id: string;
   session_id: string | null;
   title: string;
@@ -912,4 +912,63 @@ export interface Participation {
   /** "user" when the user said so — the only certain evidence. */
   source: string;
   added_at: string;
+}
+
+// --- P6: routines and the cited profile ---
+
+export interface ProfileEvidence {
+  session_id: string;
+  utterance_id: string;
+  text: string;
+  said_at: string;
+}
+
+export interface ProfileLine {
+  id: string;
+  section:
+    | 'how you decide'
+    | 'what matters to you'
+    | 'preferences'
+    | 'people'
+    | 'work'
+    | 'rhythms';
+  text: string;
+  /** Their own words, from the transcript, when the line is something they said. */
+  quote: string | null;
+  evidence: ProfileEvidence[];
+  experience_ids: string[];
+  routine_ids: string[];
+  /** Distinct conversations behind it; one is tentative. */
+  support: number;
+  basis: 'decided' | 'proposed' | string;
+  retired_reason: string | null;
+}
+
+export interface Routine {
+  id: string;
+  people: string[];
+  place: string | null;
+  weekday: number | null;
+  hour: number | null;
+  occurrences: number;
+  first_seen: string;
+  last_seen: string;
+  next_expected: string | null;
+  status: 'active' | 'lapsed';
+  description: string;
+  session_ids: string[];
+}
+
+export interface ProfileView {
+  lines: ProfileLine[];
+  routines: Routine[];
+}
+
+export interface ProfileReport {
+  routines: number;
+  routines_active: number;
+  called_model: boolean;
+  added: number;
+  updated: number;
+  error: string | null;
 }

@@ -343,6 +343,40 @@ Not yet done:
 - Asking aloud while the always-on recording runs may find the microphone busy; the app then says so. This has not been tried on a phone.
 - Kokoro, a voice that runs on the device, needs a package install that has not been approved.
 
+**P6 shipped 2026-12-16.** The assistant knows your rhythms, and who you are, and every line says why.
+
+- **Routines** (`services/routines.py`) are counted from each conversation's time, place and people. No model is involved.
+  - The rule: at least three meetings, in three different weeks, on the same weekday, within an hour of the same time.
+  - A person and the place you meet them merge into one routine.
+  - A routine with no fixed weekday must recur at least every two weeks. On the bench, "around four, varying days, every five weeks" was just afternoons at the office.
+  - A routine unseen for twice its usual gap is *lapsed*, and kept. One that moved says so: "Tuesdays around 10:00 with Riya ... before that, Mondays until August".
+- **Profile lines** (`services/profile.py`) are written by the model from labelled sources only: experiences, routines, the people talked with most, and lines where someone states a rule or preference. The code then checks every line:
+  - it must cite a source it was shown;
+  - a figure must be in its sources (small spoken numbers count: "a hundred percent" covers "100%");
+  - a quote must say something like the line it is attached to (measured: the model pinned the agency lesson to "you took five days of rest");
+  - it must not be like a line the person removed (Omi's rule);
+  - the same thing again adds evidence instead of a new line.
+- **Rules you said yourself are never lost.** When the model leaves out a rule the person stated in their own words, the code adds it, quoted from the transcript. Only lines known to be theirs count: with no self in People, nobody's words are assumed to be theirs.
+- **Refresh.** It runs nightly after consolidation, or via `POST /v1/profile/refresh`. A night with nothing new makes no model call. Deleting a conversation takes its quotes out of the profile, and its routines are re-counted.
+- **Where it shows.** Ask can find and cite routines and profile lines. The app has an "About you" screen: tap a line to see its quotes and open the conversation, then "That's right" or "Remove".
+
+Bench (`python -m evals.memory_bench.profile_eval`, fictional corpus, answered by gpt-oss-20b because Gemini was overloaded):
+
+| check | result |
+|---|---|
+| routines (Tuesdays with Riya now, Mondays until August) | 2/2 |
+| must say: milestones, trial before hiring, not underpricing, Riya, Maa | 5/5 |
+| Ishaan's "I hate the follow-ups" put on Kabir | 0 |
+| lines supported by their evidence (judge) | 30/30 |
+| about Kabir / generic | 30/30 / 0 |
+| lasting traits rather than one-off events | 16/30 |
+
+Not yet good enough: about half the lines are one-off events ("you offered Meera a full-time position"). People lines only give how often you talk, because nothing yet tells the model who someone is to you.
+
+Also fixed on the way:
+- gpt-oss on Groq spent its 2,048-token default on reasoning and never closed the JSON (`json_validate_failed`), every time. The last fallback now runs with `reasoning_effort: low`, and a malformed-JSON answer counts as retryable.
+- Gemini's voice added a "hmm" to the text it was given, and read a longer instruction aloud. It now gets a one-line "Say warmly, in a natural Indian English voice:" directive. Three test sentences, one of them Hinglish, came back from Gemini transcription word for word.
+
 ## Providers: Gemini first, Groq as the fallback
 
 For the LLM and for speech to text alike, `app/services/fallback.py` tries Gemini, then Groq. This is the Minutes backend's chain, with its lessons kept:
@@ -365,7 +399,7 @@ Each step ends with the bench re-run, and with the real-data spot check once eno
 | P3 ✓ | Experience records + nightly consolidation: verbatim quotes, citation repair, `led_to/applies` edges, proposed basis, undo | the advisor's material; measured +0.11 on advice through the shipped retriever |
 | P4 ✓ | Advisor answer mode + advice eval on the bench (does it cite the right cases; does it say "no precedent") | turns P3 into the product |
 | P5 ✓ | TTS driver (Gemini, Orpheus on Groq as fallback) + voice ask | "ask him and he replies" |
-| P6 | Cited profile + routine mining | habits and preferences, each line traceable |
+| P6 ✓ | Cited profile + routine mining | habits and preferences, each line traceable |
 | P7 | Postgres + pgvector migration | when scale triggers hit |
 
 ## Sources

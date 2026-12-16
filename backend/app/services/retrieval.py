@@ -69,6 +69,7 @@ from app.models.analysis import ConversationAnalysis
 from app.models.ask import RetrievalResult, RetrievedItem, SourceKind
 from app.models.domain import Session
 from app.models.experiences import Experience
+from app.models.profile import ProfileLine, Routine, RoutineStatus
 from app.models.memory import Memory
 from app.models.tasks import Task, TaskStatus
 from app.models.utterances import Utterance
@@ -193,7 +194,11 @@ class RetrievalService:
         utterances: Repository[Utterance] | None = None,
         vectors: VectorIndex | None = None,
         experiences: Repository[Experience] | None = None,
+        routines: Repository[Routine] | None = None,
+        profile: Repository[ProfileLine] | None = None,
     ) -> None:
+        self._routines = routines
+        self._profile = profile
         self._sessions = sessions
         self._analyses = analyses
         self._memories = memories
@@ -232,6 +237,13 @@ class RetrievalService:
             for experience in await self._experiences.list(**filters):
                 if not experience.is_retired:
                     candidates.append(self._experience(experience))
+        if self._routines is not None:
+            for routine in await self._routines.list(**filters):
+                candidates.append(self._routine(routine))
+        if self._profile is not None:
+            for line in await self._profile.list(**filters):
+                if not line.is_retired:
+                    candidates.append(self._profile_line(line))
 
         # Document frequency spans every retrievable row, including the ones
         # that will score zero: a term they all contain is uninformative
@@ -344,6 +356,9 @@ class RetrievalService:
                     texts[key] = (
                         f"{candidate.fields[TITLE]}. {candidate.fields[CONTENT]}"
                     )
+                elif item.kind in (SourceKind.ROUTINE, SourceKind.PROFILE):
+                    key = vector_key("r" if item.kind is SourceKind.ROUTINE else "p", item.id)
+                    texts[key] = item.content
                 else:
                     key = vector_key("t", item.id)
                     texts[key] = item.title
@@ -487,6 +502,59 @@ class RetrievalService:
             },
             # Confirmed by the person outranks proposed, on a tie.
             prior=1.0 if experience.basis.value == "decided" else 0.0,
+            prior_alone=False,
+            needs_meaning=True,
+        )
+
+    def _routine(self, routine: Routine) -> _Candidate:
+        """A rhythm: "Tuesdays around ten with Riya". Answers "when do I
+        usually..." - and an advisor told "you meet Riya on Tuesdays" can
+        say when to raise something."""
+        state = "" if routine.status is RoutineStatus.ACTIVE else " (no longer happening)"
+        return _Candidate(
+            item=RetrievedItem(
+                label=0,
+                kind=SourceKind.ROUTINE,
+                id=routine.id,
+                session_id=routine.session_ids[-1] if routine.session_ids else None,
+                title="Routine" + state,
+                content=routine.description + state,
+                occurred_at=routine.last_seen,
+            ),
+            fields={
+                TITLE: " ".join([*routine.people, routine.place or "", "routine usually weekly"]),
+                CONTENT: routine.description,
+                QUOTE: "",
+                TRANSCRIPT: "",
+            },
+            prior=0.0,
+            prior_alone=False,
+            needs_meaning=True,
+        )
+
+    def _profile_line(self, line: ProfileLine) -> _Candidate:
+        """Who the person is. Its quotes are their own lines, so an answer
+        citing it cites what they said."""
+        quotes = [line.quote] if line.quote else []
+        quotes += [e.text for e in line.evidence if e.text not in quotes]
+        return _Candidate(
+            item=RetrievedItem(
+                label=0,
+                kind=SourceKind.PROFILE,
+                id=line.id,
+                session_id=line.source_session_ids[0] if line.source_session_ids else None,
+                title=f"Profile - {line.section.value}",
+                content=line.text,
+                quotes=quotes[:4],
+                occurred_at=line.updated_at,
+            ),
+            fields={
+                TITLE: line.section.value,
+                CONTENT: line.text,
+                QUOTE: " ".join(quotes),
+                TRANSCRIPT: "",
+            },
+            prior=1.0 if line.basis.value == "decided" else 0.0,
             prior_alone=False,
             needs_meaning=True,
         )

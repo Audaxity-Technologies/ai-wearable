@@ -27,8 +27,15 @@ class GroqLLMDriver:
         model: str = "openai/gpt-oss-120b",
         base_url: str = "https://api.groq.com/openai/v1",
         timeout_s: float = 90.0,
+        reasoning_effort: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        #: gpt-oss reasons before it answers, and on Groq the reasoning and
+        #: the answer share a 2,048-token default. On the profile prompt
+        #: gpt-oss-20b spent all of it reasoning, so the JSON never closed
+        #: (`json_validate_failed`) - every time, even with 5,000 tokens.
+        #: "low" answered in 427. None leaves the model's default.
+        self._reasoning_effort = reasoning_effort
         self._api_key = api_key
         self._model = model
         self._base_url = base_url.rstrip("/")
@@ -60,6 +67,8 @@ class GroqLLMDriver:
         }
         if seed is not None:
             payload["seed"] = seed
+        if self._reasoning_effort:
+            payload["reasoning_effort"] = self._reasoning_effort
 
         try:
             async with httpx.AsyncClient(
@@ -76,7 +85,13 @@ class GroqLLMDriver:
             raise LLMError(f"Groq request failed: {exc}") from exc
 
         if response.status_code != httpx.codes.OK:
-            retryable = response.status_code in RETRYABLE_STATUS
+            # json_validate_failed: the model wrote malformed JSON this
+            # time. Sampling again usually succeeds - measured with
+            # gpt-oss-20b on the profile prompt.
+            retryable = (
+                response.status_code in RETRYABLE_STATUS
+                or "json_validate_failed" in response.text
+            )
             log_event(
                 logger,
                 "llm.groq.error",

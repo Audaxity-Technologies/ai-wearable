@@ -125,6 +125,9 @@ class Settings(BaseSettings):
     #: advice bench, cited the right precedent 8/8 and agreed with the
     #: person's history 8/8.
     groq_small_llm_model: str = "openai/gpt-oss-20b"
+    #: The last fallback answers briefly rather than not at all: at its
+    #: default effort gpt-oss-20b ran out of tokens mid-JSON on long prompts.
+    groq_small_reasoning_effort: str | None = "low"
     groq_llm_model: str = "openai/gpt-oss-120b"
     gemini_api_key: str = ""
     #: The model the Minutes backend runs on.

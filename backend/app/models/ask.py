@@ -26,6 +26,10 @@ class SourceKind(StrEnum):
     TASK = "task"
     #: A decision, its outcome and lesson, citing the lines it rests on.
     EXPERIENCE = "experience"
+    #: When, where and with whom conversations recur: a count, not a reading.
+    ROUTINE = "routine"
+    #: A line of who the person is, citing what it rests on.
+    PROFILE = "profile"
 
 
 class RetrievedItem(BaseModel):
