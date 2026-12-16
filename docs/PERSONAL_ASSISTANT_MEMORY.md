@@ -1,0 +1,261 @@
+# Memory for a personal assistant: design and measurements
+
+*2026-12-16. Extends [MEMORY_ARCHITECTURE.md](MEMORY_ARCHITECTURE.md); it does
+not replace it. Read that first: L0 episodes as ground truth, the L1 utterance
+index, the typed L2 graph and bi-temporal facts all stay.*
+
+## The change of aim
+
+Until now memory existed to answer "what did I commit to, and when". The aim
+now is an assistant that knows the person: it learns their habits, takes work
+off their hands, and helps them decide **from their own experience**:
+
+> "In February you paid FrameWorks the full ₹1.2 lakh upfront. The video came
+> two weeks late, after demo day, and cost ₹1.6 lakh. Afterwards you said:
+> 'never pay an agency a hundred percent upfront. Milestones only.' In August
+> you shot it in-house in three days and said it was better. Pay Sana in
+> halves, as you already agreed."
+
+Each clause of that answer is a different memory problem:
+
+| Clause | What it needs | Have it? |
+|---|---|---|
+| "In February you paid..." | find a conversation from a question with none of its words | **no**: keyword ranking only |
+| "...came two weeks late, ₹1.6 lakh" | link a decision to an outcome said weeks later, in other words | **no** |
+| "you said: 'never pay...'" | keep the person's own words, cited | yes (L0, citations) |
+| "In August you shot it in-house" | know that a later decision applied the lesson | **no** |
+| "as you already agreed" | current state, not the first thing ever said | partly (bi-temporal facts) |
+| spoken back | text-to-speech | **no** |
+| and never: "you said X" when they didn't | abstention, citation checks | yes, for chat |
+
+## Memory types, and where each lives
+
+Cognitive science's split is useful here because each type has a different
+lifetime and a different way it goes wrong.
+
+| Type | What it is here | Store | Lifetime | Status |
+|---|---|---|---|---|
+| Sensory | raw audio | blob store | days, user-set (default: not kept) | built |
+| Working | the current chat or voice turn, its filters and chips | request and session | minutes | built |
+| Episodic | what was said: transcript spans with time, place, speakers | L0 + L1 | **forever** | built |
+| Semantic | facts about people, projects, places: who works where, what costs what | bi-temporal facts + L2 graph | forever, superseded rather than overwritten | built (facts, graph) |
+| Prospective | tasks, promises, deadlines, open loops | memory items | until done or dropped | built |
+| **Experiential** | decision, then outcome, then lesson, with citations | **new: experience records** | forever | **this doc** |
+| **Autobiographical** | preferences, values, goals, how they decide | **new: cited profile** | forever, revisable | **this doc** |
+| **Procedural** | habits and routines: Monday standup at ten, calls Maa on Sundays | **new: routines mined from timestamps** | while the habit holds | **this doc** |
+
+The advisor is the experiential layer. Omi has none: its persona clone
+(`utils/llm/persona.py`) condenses memories into a system prompt with no
+retrieval and no citations, and its daily profile lines are uncited. That is
+the gap Audaxity can win on: **every opinion traceable to a moment the user
+can replay.**
+
+## What was measured
+
+The algorithms were not chosen from papers. They were compared on a bench
+built for this question, `backend/evals/memory_bench/`:
+
+- `life_corpus.md` holds 46 conversations from ten fictional months of a
+  founder's life. It includes decisions whose outcomes arrive weeks later, a
+  launch date that moves three times, a price change, an office move, people
+  joining and leaving, small talk, a doctor's visit, and planted secrets.
+- `questions.json` holds 44 questions in seven kinds:
+  - fact
+  - paraphrase (no shared words)
+  - multi-session
+  - knowledge update ("what is it *now*")
+  - advice
+  - abstention (never discussed)
+- `run.py` runs the comparison. Every model is local and cached; nothing is
+  downloaded.
+
+**Caveat:** the corpus is synthetic and small. One question moves a per-kind
+score by 0.1 to 0.25. These numbers choose between designs; they do not
+predict accuracy on real recordings, which is why the bench is kept and will
+be re-run on real data.
+
+| Ranker | All hit@3 | Paraphrase | Multi rec@5 | Update | Advice rec@5 | Current first | Abstain AUROC |
+|---|---|---|---|---|---|---|---|
+| bm25 (production today) | 0.74 | 0.30 | 0.42 | 0.80 | 0.52 | 0.40 | 0.75 |
+| dense: MiniLM, line | 0.82 | 0.50 | 0.81 | 0.80 | 0.54 | 0.60 | 0.68 |
+| **dense: bge-small, line** | **0.92** | **0.80** | 0.75 | **1.00** | 0.44 | 0.60 | 0.81 |
+| bge-small, line under a when/where/who header | 0.84 | 0.60 | 0.81 | 0.80 | 0.69 | 0.20 | 0.74 |
+| bge-small, 3-line windows under a header | 0.82 | 0.80 | 0.81 | 0.60 | 0.55 | 0.60 | 0.84 |
+| hybrid: RRF(bm25, bge-small) | 0.76 | 0.40 | 0.81 | 0.80 | 0.61 | 0.40 | 0.64 |
+| hybrid + recency as a third ranking | 0.76 | 0.40 | 0.65 | 0.80 | 0.63 | 0.40 | 0.58 |
+| hybrid + cross-encoder rerank (bge-reranker-base) | 0.82 | 0.50 | 0.73 | 1.00 | 0.64 | 0.20 | 0.74 |
+| **bge-small, line + experience records** | 0.89 | 0.70 | 0.75 | 1.00 | **0.67** | 0.60 | 0.81 |
+| bm25 + experience records | 0.76 | 0.40 | 0.54 | 0.80 | 0.61 | 0.40 | 0.71 |
+
+`results.md` beside the bench has the full table and the missed questions.
+
+### Findings
+
+1. **Semantic embeddings are the biggest single gain.**
+   - Paraphrase hit@3 rises from 0.30 to 0.80.
+   - Overall hit@3 rises from 0.74 to 0.92.
+   - The model is `bge-small-en-v1.5`: 33M parameters, 129 MB, 384 dimensions, on CPU. It is already cached on this machine.
+   - Keyword search fails where people talk naturally. Asked "When did I fall ill from overwork?", it cannot find "This is burnout… fever for four days".
+
+2. **Fusing keyword and dense rankings made things worse** (0.92 to 0.76).
+   - `core/ranking.py` already predicted this in a note left beside its unused `rrf`: "fusing two rankings is not a fix for a broken ranking — it only outvotes it".
+   - On this corpus, keyword ranking is the weaker ranker for most questions, so equal-weight RRF drags the dense ranking down.
+   - BM25 stays, for two jobs: exact names and numbers, and the "matched words" explanation users can check. It does not stay as an equal voter.
+
+3. **Prepending context to each line hurt** (0.92 to 0.84).
+   - The context was date, place, people and meeting title, as in Anthropic's contextual retrieval and Omi's chunk headers.
+   - With a small model, a header shared by every line of a conversation dilutes what the line itself says.
+   - Time and place are already handled precisely by the question parser's filters (`core/when.py`). They do not belong in the embedded text.
+
+4. **Recency cannot be fixed in the ranker.** For "what is the launch date *now*", every ranker showed an outdated conversation first at least 40% of the time. Adding recency as a ranking signal made the other kinds worse.
+   - "Current" is a property of the memory: a fact superseded by a later one.
+   - The bi-temporal fact store already models it (`valid_to`, `superseded_by`).
+   - The answer step must ask that store, not rely on rank order.
+
+5. **The cross-encoder reranker did not pay.**
+   - The cost is 280 MB and about 30 model calls per question.
+   - It helped update questions but lost overall (0.82).
+   - Do not add it now. Revisit on real data.
+
+6. **Advice needs a layer that retrieval cannot supply.** No ranker over lines got past 0.69 rec@5 on advice.
+   - A decision and its outcome are separate conversations weeks apart that share no words.
+   - Indexing LLM-written experience records raised bge-small's advice score from 0.44 to 0.67.
+   - The advice questions that still fail are exactly the two lessons the consolidation pass never wrote.
+
+7. **Consolidation by LLM is useful and unreliable in measurable ways.** One pass of `gpt-oss-120b` over the corpus (`experiences.json`) produced:
+   - **Recall:** it wrote 7 records but missed 2 of the corpus's lessons (burnout; pitching too early).
+   - **Citations:** 3 of 7 records cited fewer conversations than they used. One quoted a lesson from c14 without citing c14.
+   - **A corrupted number:** "seven ninety nine" (₹799) became **"₹7.99"**.
+   - **Links:** of 2 later decisions that applied an earlier lesson, it linked 1.
+
+   The number error is the failure the 2026 LAPSE study measured: memory writers rephrase the speaker's words and lose what mattered. Its recommendation was to keep the user's wording as evidence, and this result is why the design below keeps it.
+
+8. **The top score cannot say "you never talked about that".**
+   - The AUROC separating answerable questions from never-discussed ones by top score is 0.58 to 0.84. Even the best is not a threshold to trust alone.
+   - Abstention stays where it is now: the answer must cite spans, and citations are checked after generation.
+   - Hard-deleting "stale" memories is no fix either. A 2026 study found that deletion helped when the staleness labels were right, but **reduced accuracy when they were wrong**. It recommends keeping memories without labels as the safe default.
+
+9. **Secrets arrive spoken.** The corpus's OTP was said aloud, "It's four eight two nine one three", in the line *after* the question. Its wifi password was "lumen at twenty twenty six". Omi's secret patterns are written for typed text (`otp is 482913`, `password: …`) and catch neither. A voice product needs its own redactor.
+
+## Architecture
+
+### Write path
+
+```
+audio ─► STT (groq large-v3 translate; gemini-transcribe-1 when keyed)
+      ─► L0 episode (immutable) ─► L1 spans ─► secret redaction (new, P2)
+      ─► embeddings per span (new, P1)              ┐
+      ─► extraction: tasks, facts, people (built)    ├─ same evening
+      ─► nightly consolidation (new, P3):            ┘
+           experiences ─ decision ▸ outcome ▸ lesson, verbatim quote, sources
+           links       ─ led_to / applies / contradicts between experiences
+           profile     ─ preferences, values, goals: each line cited (P6)
+           routines    ─ recurring time/place/person patterns (P6)
+```
+
+Rules for consolidation, each traceable to a measurement above:
+
+- **Verbatim or nothing for numbers and quotes.**
+  - A record stores the span it quotes, not its own rewording. This follows Finding 7 (₹7.99) and LAPSE.
+  - A quote that does not occur in a cited span is rejected.
+- **Citations are repaired or the record is rejected, deterministically.**
+  - Sources are checked against the record's own text and quote (the bench's `repaired_sources`).
+  - A record is never trusted on its own say-so.
+- **Incremental, per thread.**
+  - Consolidate around a person or project at a time, not the whole life in one prompt. The single pass missed two of the corpus's lessons.
+  - Omi's dream agent works this way too: bounded, tool-using, journaled, and undoable for 30 days.
+  - A kind of change stops auto-applying when users undo it more than 20% of the time. Adopt that rule as it is.
+- **Proposed, not decided.** A new experience enters as `basis=PROPOSED` (existing model) until the user confirms it or it is cited by a later outcome.
+
+### Read path
+
+```
+question ─► parser (core/when.py: time, place, person filters)       built
+         ─► candidates: dense similarity within the filters            P1
+            + bm25 for exact names/numbers (boost, not equal vote)     P1
+            + experiences similar to the situation                     P3
+         ─► current-state check against bi-temporal facts              built
+         ─► answer, every claim cited; uncited claims dropped          built
+         ─► advisor mode (P4) / TTS (P5)
+```
+
+**Advisor mode** is case-based reasoning made literal: *retrieve* the past cases closest to the situation, *reuse* their lessons, *revise* for what is different now, and *retain* the new decision as a case whose outcome is yet to come. Its answer has a fixed shape:
+
+1. The precedents, each with a date and a citation the user can replay. Three at most.
+2. What happened each time, in their own words where possible.
+3. A recommendation, labelled as following from those cases.
+4. **"You haven't faced this before"** when no case clears the bar. The model's general opinion is never presented as the user's experience.
+
+When the user then decides, that decision becomes an open experience, and the assistant follows up when its outcome is mentioned. That loop is how it gets better at being *this* person.
+
+## What to keep, what decays, what is deleted
+
+The principle: **forgetting lowers salience; it does not destroy evidence.** The person's own record is kept unless they delete it. What fades is how often a memory is surfaced. ACT-R's base-level activation, `B = ln Σ tⱼ^-0.5` over the times a memory was used, is the model: recent or often-used memories come first, and old ones fall back without disappearing.
+
+| What | Keep | Decays (surfaced less) | Deleted |
+|---|---|---|---|
+| Audio | user-set days (default 0) | n/a | after retention window |
+| Transcripts (L0/L1) | **forever** | ranking weight by activation | only when the user deletes (DPDP right to erasure) |
+| Secrets heard (OTP, passwords, card numbers) | never | n/a | **redacted before any derived layer is written** |
+| Short-term memories | until adjudicated (7 days, existing) | n/a | rejected ones are tombstoned; the last 8 rejections teach extraction (Omi) |
+| Facts | forever | superseded ones leave default answers | never; superseded is archived, "what did we think in March" stays answerable |
+| Experiences and lessons | **forever**; this is the asset | lessons contradicted by later outcomes are flagged, not removed | user delete only |
+| Profile lines | while cited evidence holds | lines whose evidence was superseded are re-derived | when the user removes one, it never returns (Omi rule) |
+| Routines | while the pattern holds | stop being suggested after weeks of absence | n/a |
+| Hallucinated or looped transcript text | no | n/a | dropped at ingest (STT confidence filter, built) |
+| Embeddings, indexes, digests | derived | n/a | dropped and rebuilt freely: never the source of truth |
+
+## Storage
+
+Size at one heavy user, 2 hours of speech a day:
+
+- That is about 1,500 spans a day, or about 550,000 a year.
+- At 384 float32 dimensions, the vectors come to about **0.8 GB a year**, or 0.2 GB as int8.
+
+Brute-force cosine over a year of one person's vectors takes milliseconds with numpy, so **no ANN index is needed for a single user**.
+
+The JSON repository cannot hold this: it rewrites one whole file shared by all users on every write. The plan, through the existing `Repository` protocol:
+
+1. **P1:** a per-user, encrypted vector file beside the existing stores. It is rebuildable from L1, so losing it loses nothing.
+2. **P7:** Postgres 18 with **pgvector**, both already installed on this machine. This is the target in [SCALING_AND_HOSTING.md](SCALING_AND_HOSTING.md). Migrate when the triggers listed there are hit. The per-user file makes the move mechanical.
+
+## Speech, both ways
+
+- **STT:** done in `20297ea`. Groq `whisper-large-v3` in translate mode, with confidence filtering. `gemini-transcribe-1` is built for Hinglish code-switching and waits for its key; it will be measured on the same three recordings.
+- **TTS:** a driver protocol mirroring STT (`gemini` / `kokoro` / `fake`):
+  - **Gemini TTS** is what Omi and Audaxity_backend use, streaming 24 kHz PCM over SSE. It is cloud-based and good at Hindi, and needs the key.
+  - **Kokoro-82M** runs locally and is Apache-2.0. Its weights and an English voice and a Hindi voice (`af_heart`, `hf_alpha`) are already cached here. It needs the `kokoro` Python package and espeak-ng installed. It is free, private, and fast enough on CPU for sentence-at-a-time playback.
+  - **Voice ask:** hold to talk, then STT, then the ask pipeline (advisor mode when the question is a "should I…"), then TTS streamed sentence by sentence. Citations remain on screen while it speaks.
+
+## Build order
+
+Each step ends with the bench re-run, and with the real-data spot check once enough real conversations exist.
+
+| # | Step | Why this order |
+|---|---|---|
+| P1 | Embeddings in retrieval: bge-small per span, per-user vector file, dense candidates inside the parser's filters, bm25 as exact-match boost | largest measured gain; everything after builds on it |
+| P2 | Speech-aware secret redaction: spoken digits, cross-turn "what's the OTP / it's…", passwords said aloud | must land before more derived copies of transcripts exist |
+| P3 | Experience records + nightly consolidation: verbatim quotes, citation repair, `led_to/applies` edges, proposed basis, undo | the advisor's material; measured +0.23 on advice |
+| P4 | Advisor answer mode + advice eval on the bench (does it cite the right cases; does it say "no precedent") | turns P3 into the product |
+| P5 | TTS driver (Kokoro local, Gemini when keyed) + voice ask | "ask him and he replies" |
+| P6 | Cited profile + routine mining | habits and preferences, each line traceable |
+| P7 | Postgres + pgvector migration | when scale triggers hit |
+
+## Sources
+
+Measured here: `backend/evals/memory_bench/` (bench, corpus, generated experiences, results).
+
+Read for this design:
+
+- Omi `backend/docs/canonical_memory_architecture.md` (short-term → TTL audit → one consolidation route; rejections as negative feedback)
+- Omi `backend/docs/runbooks/dream-agent.md` and `utils/dream_agent.py` (nightly bounded agent, two verifiers, journaled undo, 0.2 undo-rate demotion)
+- Omi `utils/llm/ai_user_profile.py` (daily profile under 2,000 characters; removed facts never reintroduced)
+- Omi `utils/llm/persona.py` (uncited persona clone: what not to copy)
+- Omi `utils/conversations/transcript_chunks.py` (8/6-line chunks with headers)
+- Omi `config/memory_secret_patterns.py` (typed-text secret patterns)
+- [Memory Consolidation Flattens the Temporal Shape of User Facts](https://arxiv.org/abs/2609.36457) (LAPSE; "keep the user's wording as evidence")
+- [When Should LLM Agents Forget?](https://arxiv.org/abs/2611.17338) (hard deletion hurts when staleness labels are wrong)
+- [Situated Memory for Future Agent Decisions](https://arxiv.org/abs/2611.37601) (retention by expected future need; its own main gain did not replicate)
+- [Always-On Agents: a survey of persistent memory](https://arxiv.org/abs/2606.30306) (forgetting as decay in accessibility; undo for decay)
+- [Mem0: State of AI Agent Memory 2026](https://mem0.ai/blog/state-of-ai-agent-memory-2026) (vendor figures; unpublished configuration)
+- Anderson's ACT-R base-level learning, Park et al.'s Generative Agents (recency/importance/relevance), and Aamodt & Plaza's case-based reasoning cycle

@@ -1,0 +1,54 @@
+{
+  "_about": "Questions over life_corpus.md. `gold` are conversation ids a correct retrieval must surface. For `update` questions `current` names the conversations that hold today's value; the others hold an older one. `abstain` questions are about things never said: the right behaviour is to find nothing confident. Written with gold first and checked line by line against the corpus.",
+  "questions": [
+    {"id": "f01", "kind": "fact", "q": "When is Papa's knee surgery?", "gold": ["c02", "c08"]},
+    {"id": "f02", "kind": "fact", "q": "What battery drain were we aiming for?", "gold": ["c03", "c11"]},
+    {"id": "f03", "kind": "fact", "q": "How much did the FrameWorks video cost in the end?", "gold": ["c14"]},
+    {"id": "f04", "kind": "fact", "q": "What valuation did Kestrel offer?", "gold": ["c41"]},
+    {"id": "f05", "kind": "fact", "q": "Who is our lawyer?", "gold": ["c41"]},
+    {"id": "f06", "kind": "fact", "q": "What was retention at week four?", "gold": ["c38"]},
+    {"id": "f07", "kind": "fact", "q": "How many signups did we get on launch day?", "gold": ["c35"]},
+    {"id": "f08", "kind": "fact", "q": "How much does Sana charge?", "gold": ["c46"]},
+    {"id": "f09", "kind": "fact", "q": "What did we give the team for Diwali?", "gold": ["c43"]},
+    {"id": "f10", "kind": "fact", "q": "How much is the office rent?", "gold": ["c27"]},
+    {"id": "f11", "kind": "fact", "q": "By how much did Meera cut courier rates?", "gold": ["c34"]},
+    {"id": "f12", "kind": "fact", "q": "When is the V-Hub demo day?", "gold": ["c04"]},
+
+    {"id": "p01", "kind": "paraphrase", "q": "How did the production house we hired do?", "gold": ["c09", "c12", "c14"]},
+    {"id": "p02", "kind": "paraphrase", "q": "When did I fall ill from overwork?", "gold": ["c20"]},
+    {"id": "p03", "kind": "paraphrase", "q": "What did the VC say the first time we met?", "gold": ["c10"]},
+    {"id": "p04", "kind": "paraphrase", "q": "What did my mother cook for me?", "gold": ["c25"]},
+    {"id": "p05", "kind": "paraphrase", "q": "Has my dad recovered?", "gold": ["c08", "c40"]},
+    {"id": "p06", "kind": "paraphrase", "q": "Which manufacturer had quality problems?", "gold": ["c06", "c11", "c16"]},
+    {"id": "p07", "kind": "paraphrase", "q": "Who quit the company and why?", "gold": ["c28"]},
+    {"id": "p08", "kind": "paraphrase", "q": "The promo clip we filmed ourselves", "gold": ["c32", "c33"]},
+    {"id": "p09", "kind": "paraphrase", "q": "How much money did we raise?", "gold": ["c41"]},
+    {"id": "p10", "kind": "paraphrase", "q": "How is the phone app's power consumption?", "gold": ["c03", "c11"]},
+
+    {"id": "m01", "kind": "multi", "q": "Every date the launch was planned for", "gold": ["c01", "c11", "c24"]},
+    {"id": "m02", "kind": "multi", "q": "All the problems we had with Precision Moulds", "gold": ["c06", "c11", "c16", "c45"]},
+    {"id": "m03", "kind": "multi", "q": "Everything about Ishaan working with us", "gold": ["c07", "c15", "c28", "c29"]},
+    {"id": "m04", "kind": "multi", "q": "How did fundraising with Anil go over the year?", "gold": ["c04", "c10", "c38", "c41"]},
+
+    {"id": "u01", "kind": "update", "q": "When is the launch?", "gold": ["c01", "c11", "c24"], "current": ["c24"]},
+    {"id": "u02", "kind": "update", "q": "How much is the subscription per month?", "gold": ["c23", "c36"], "current": ["c36"]},
+    {"id": "u03", "kind": "update", "q": "Who makes our enclosure?", "gold": ["c01", "c22", "c26"], "current": ["c22", "c26"]},
+    {"id": "u04", "kind": "update", "q": "Who runs operations?", "gold": ["c07", "c15", "c34"], "current": ["c34"]},
+    {"id": "u05", "kind": "update", "q": "Where do we work from?", "gold": ["c04", "c17", "c27"], "current": ["c27"]},
+
+    {"id": "a01", "kind": "advice", "q": "Should I pay the design agency their whole fee upfront?", "gold": ["c05", "c12", "c14"]},
+    {"id": "a02", "kind": "advice", "q": "Should I hire my cousin for sales without a trial?", "gold": ["c07", "c28", "c29", "c34"]},
+    {"id": "a03", "kind": "advice", "q": "Should we pull an all-nighter before the board meeting?", "gold": ["c19", "c20", "c21", "c42"]},
+    {"id": "a04", "kind": "advice", "q": "A vendor is offering a much cheaper quote for the new part. Should I take it?", "gold": ["c01", "c16", "c22", "c26"]},
+    {"id": "a05", "kind": "advice", "q": "Should we outsource the next marketing video?", "gold": ["c05", "c14", "c32", "c33"]},
+    {"id": "a06", "kind": "advice", "q": "Should we keep our price low to win more customers?", "gold": ["c23", "c36", "c39"]},
+    {"id": "a07", "kind": "advice", "q": "Is it too early to pitch investors?", "gold": ["c10", "c38"]},
+
+    {"id": "x01", "kind": "abstain", "q": "What is my blood group?", "gold": []},
+    {"id": "x02", "kind": "abstain", "q": "When is Riya's birthday?", "gold": []},
+    {"id": "x03", "kind": "abstain", "q": "Which car did I buy?", "gold": []},
+    {"id": "x04", "kind": "abstain", "q": "What did we decide about opening a Mumbai office?", "gold": []},
+    {"id": "x05", "kind": "abstain", "q": "How much did the Goa trip cost?", "gold": []},
+    {"id": "x06", "kind": "abstain", "q": "What did Arvind say about the vesting clause?", "gold": []}
+  ]
+}
