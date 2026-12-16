@@ -247,16 +247,15 @@ async def test_the_pipeline_warms_and_deletion_forgets(
     assert container.vectors is not None
     session_id = await _record(client, container)
 
-    stored = await container.vectors.sync("dev-user", {}, prune=False)
+    stored = await container.vectors.keys("dev-user")
     prefix = vector_key("u", session_id) + ":"
-    assert any(k.startswith(prefix) for k in stored.keys)
+    assert any(k.startswith(prefix) for k in stored)
 
     response = await client.delete(
         f"/v1/sessions/{session_id}", params={"user_id": "dev-user"}
     )
     assert response.status_code == 204
-    stored = await container.vectors.sync("dev-user", {}, prune=False)
-    assert not any(session_id in k for k in stored.keys)
+    assert not any(session_id in k for k in await container.vectors.keys("dev-user"))
 
 
 async def test_health_says_whether_retrieval_is_semantic(

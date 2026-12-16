@@ -15,6 +15,10 @@ async def health(container: ContainerDep) -> HealthResponse:
     stt_ready, stt_detail = await container.driver.readiness()
     llm_ready, llm_detail = await container.llm.readiness()
     speech_ready, speech_detail = await container.speech_service.readiness()
+    settings = container.settings
+    storage_ready, storage_detail = True, "json files"
+    if container.postgres is not None:
+        storage_ready, storage_detail = await container.postgres.readiness()
     embedding_ready, embedding_detail = (
         await container.vectors.embedder.readiness()
         if container.vectors is not None
@@ -38,5 +42,8 @@ async def health(container: ContainerDep) -> HealthResponse:
         speech_provider=container.settings.speech_provider,
         speech_ready=speech_ready,
         speech_detail=speech_detail,
+        storage=f"{settings.storage_backend}+{settings.vector_backend}",
+        storage_ready=storage_ready,
+        storage_detail=storage_detail,
         encryption=container.cipher.describe(),
     )

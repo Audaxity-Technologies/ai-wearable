@@ -179,6 +179,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             except asyncio.CancelledError:
                 pass
         await container.pipeline.stop()
+        if container.postgres is not None:
+            await container.postgres.close()
 
 
 def create_app(

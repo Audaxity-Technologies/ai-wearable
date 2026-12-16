@@ -32,7 +32,10 @@ from app.repositories.blob import LocalBlobStore
 from app.services.embeddings.factory import build_embedder
 from app.services.embeddings.index import VectorIndex
 from app.core.crypto import Cipher, build_cipher
+from app.repositories.base import Repository
 from app.repositories.json_repo import JsonRepository
+from app.repositories.postgres import PostgresRepository, PostgresStore
+from app.services.embeddings.pg_index import PgVectorIndex
 from app.services.actions import ActionEngine
 from app.services.analysis import AnalysisService
 from app.services.approval import ApprovalService
@@ -72,25 +75,25 @@ from app.services.speech.service import SpeechService
 class Container:
     settings: Settings
     cipher: Cipher
-    sessions_repo: JsonRepository[Session]
-    segments_repo: JsonRepository[Segment]
-    jobs_repo: JsonRepository[Job]
-    analyses_repo: JsonRepository[ConversationAnalysis]
-    memories_repo: JsonRepository[Memory]
-    rejections_repo: JsonRepository[Rejection]
-    tasks_repo: JsonRepository[Task]
-    graph_edges_repo: JsonRepository[GraphEdge]
-    loop_reviews_repo: JsonRepository[LoopReview]
-    actions_repo: JsonRepository[Action]
-    users_repo: JsonRepository[User]
-    devices_repo: JsonRepository[Device]
-    google_accounts_repo: JsonRepository[GoogleAccount]
-    voice_profiles_repo: JsonRepository[VoiceProfile]
-    people_repo: JsonRepository[Person]
-    utterances_repo: JsonRepository[Utterance]
-    chat_threads_repo: JsonRepository[ChatThread]
-    saved_repo: JsonRepository[SavedItem]
-    experiences_repo: JsonRepository[Experience]
+    sessions_repo: Repository[Session]
+    segments_repo: Repository[Segment]
+    jobs_repo: Repository[Job]
+    analyses_repo: Repository[ConversationAnalysis]
+    memories_repo: Repository[Memory]
+    rejections_repo: Repository[Rejection]
+    tasks_repo: Repository[Task]
+    graph_edges_repo: Repository[GraphEdge]
+    loop_reviews_repo: Repository[LoopReview]
+    actions_repo: Repository[Action]
+    users_repo: Repository[User]
+    devices_repo: Repository[Device]
+    google_accounts_repo: Repository[GoogleAccount]
+    voice_profiles_repo: Repository[VoiceProfile]
+    people_repo: Repository[Person]
+    utterances_repo: Repository[Utterance]
+    chat_threads_repo: Repository[ChatThread]
+    saved_repo: Repository[SavedItem]
+    experiences_repo: Repository[Experience]
     experience_service: ExperienceService
     profile_service: ProfileService
     blobs: LocalBlobStore
@@ -113,7 +116,11 @@ class Container:
     person_service: PersonService
     utterance_service: UtteranceService
     #: `None` when `embedding_provider` is "none": keyword retrieval only.
-    vectors: VectorIndex | None
+    vectors: VectorIndex | PgVectorIndex | None
+    #: Set when records or vectors are in Postgres; health reports it.
+    postgres: PostgresStore | None
+    #: Every repository by collection name: what a migration walks.
+    collections: dict[str, Repository]
     question_parser: QuestionParser
     chat_service: ChatService
     day_service: DayService
@@ -141,92 +148,69 @@ def build_container(
         settings.encryption_key, required=settings.require_encryption
     )
 
-    sessions_repo: JsonRepository[Session] = JsonRepository(
-        settings.store_dir / "sessions.json", Session,
-        cipher=cipher
+    # Where records live. JSON files by default; Postgres once configured,
+    # for everything at once - a half-migrated store would split one
+    # person's history across two places.
+    if (
+        settings.storage_backend == "postgres" or settings.vector_backend == "pgvector"
+    ) and not settings.database_url:
+        raise ValueError(
+            "STORAGE_BACKEND=postgres or VECTOR_BACKEND=pgvector needs DATABASE_URL"
+        )
+    postgres = (
+        PostgresStore(settings.database_url)
+        if settings.storage_backend == "postgres" or settings.vector_backend == "pgvector"
+        else None
     )
-    segments_repo: JsonRepository[Segment] = JsonRepository(
-        settings.store_dir / "segments.json", Segment,
-        cipher=cipher
-    )
-    jobs_repo: JsonRepository[Job] = JsonRepository(
-        settings.store_dir / "jobs.json", Job,
-        cipher=cipher
-    )
-    analyses_repo: JsonRepository[ConversationAnalysis] = JsonRepository(
-        settings.store_dir / "analyses.json", ConversationAnalysis,
-        cipher=cipher
-    )
-    memories_repo: JsonRepository[Memory] = JsonRepository(
-        settings.store_dir / "memories.json", Memory,
-        cipher=cipher
-    )
-    rejections_repo: JsonRepository[Rejection] = JsonRepository(
-        settings.store_dir / "rejections.json", Rejection,
-        cipher=cipher
-    )
-    tasks_repo: JsonRepository[Task] = JsonRepository(
-        settings.store_dir / "tasks.json", Task,
-        cipher=cipher
-    )
-    actions_repo: JsonRepository[Action] = JsonRepository(
-        settings.store_dir / "actions.json", Action,
-        cipher=cipher
-    )
-    users_repo: JsonRepository[User] = JsonRepository(
-        settings.store_dir / "users.json", User,
-        cipher=cipher
-    )
-    devices_repo: JsonRepository[Device] = JsonRepository(
-        settings.store_dir / "devices.json", Device,
-        cipher=cipher
-    )
-    google_accounts_repo: JsonRepository[GoogleAccount] = JsonRepository(
-        settings.store_dir / "google_accounts.json", GoogleAccount,
-        cipher=cipher
-    )
-    voice_profiles_repo: JsonRepository[VoiceProfile] = JsonRepository(
-        settings.store_dir / "voice_profiles.json", VoiceProfile,
-        cipher=cipher
-    )
-    people_repo: JsonRepository[Person] = JsonRepository(
-        settings.store_dir / "people.json", Person,
-        cipher=cipher
-    )
-    saved_repo: JsonRepository[SavedItem] = JsonRepository(
-        settings.data_dir / "store" / "saved.json", SavedItem
-    )
-    experiences_repo: JsonRepository[Experience] = JsonRepository(
-        settings.store_dir / "experiences.json", Experience, cipher=cipher
-    )
-    profile_repo: JsonRepository[ProfileLine] = JsonRepository(
-        settings.store_dir / "profile.json", ProfileLine, cipher=cipher
-    )
-    routines_repo: JsonRepository[Routine] = JsonRepository(
-        settings.store_dir / "routines.json", Routine, cipher=cipher
-    )
-    profile_state_repo: JsonRepository[ProfileState] = JsonRepository(
-        settings.store_dir / "profile_state.json", ProfileState, cipher=cipher
-    )
-    consolidation_repo: JsonRepository[ConsolidationState] = JsonRepository(
-        settings.store_dir / "consolidation.json", ConsolidationState, cipher=cipher
-    )
-    utterances_repo: JsonRepository[Utterance] = JsonRepository(
-        settings.store_dir / "utterances.json", Utterance,
-        cipher=cipher
-    )
+
+    collections: dict[str, Repository] = {}
+
+    def repo(name: str, model: type, cipher: Cipher | None | object = ...) -> Repository:
+        sealed = repo_cipher if cipher is ... else cipher  # type: ignore[assignment]
+        built: Repository
+        if settings.storage_backend == "postgres":
+            assert postgres is not None
+            built = PostgresRepository(postgres, name, model, cipher=sealed)
+        else:
+            built = JsonRepository(settings.store_dir / f"{name}.json", model, cipher=sealed)
+        collections[name] = built
+        return built
+
+    repo_cipher = cipher
+
+    sessions_repo: Repository[Session] = repo("sessions", Session)
+    segments_repo: Repository[Segment] = repo("segments", Segment)
+    jobs_repo: Repository[Job] = repo("jobs", Job)
+    analyses_repo: Repository[ConversationAnalysis] = repo("analyses", ConversationAnalysis)
+    memories_repo: Repository[Memory] = repo("memories", Memory)
+    rejections_repo: Repository[Rejection] = repo("rejections", Rejection)
+    tasks_repo: Repository[Task] = repo("tasks", Task)
+    actions_repo: Repository[Action] = repo("actions", Action)
+    users_repo: Repository[User] = repo("users", User)
+    devices_repo: Repository[Device] = repo("devices", Device)
+    google_accounts_repo: Repository[GoogleAccount] = repo("google_accounts", GoogleAccount)
+    voice_profiles_repo: Repository[VoiceProfile] = repo("voice_profiles", VoiceProfile)
+    people_repo: Repository[Person] = repo("people", Person)
+    saved_repo: Repository[SavedItem] = repo("saved", SavedItem, cipher=None)
+    experiences_repo: Repository[Experience] = repo("experiences", Experience)
+    profile_repo: Repository[ProfileLine] = repo("profile", ProfileLine)
+    routines_repo: Repository[Routine] = repo("routines", Routine)
+    profile_state_repo: Repository[ProfileState] = repo("profile_state", ProfileState)
+    consolidation_repo: Repository[ConsolidationState] = repo("consolidation", ConsolidationState)
+    utterances_repo: Repository[Utterance] = repo("utterances", Utterance)
     blobs = LocalBlobStore(settings.audio_dir, cipher=cipher)
     # Its own root, not the audio store's: retention and storage reports walk
     # the audio directory, and a vector file is not a recording.
     embedder = build_embedder(settings)
-    vectors = (
-        VectorIndex(
+    vectors: VectorIndex | PgVectorIndex | None = None
+    if embedder is not None and settings.vector_backend == "pgvector":
+        assert postgres is not None
+        vectors = PgVectorIndex(embedder=embedder, store=postgres)
+    elif embedder is not None:
+        vectors = VectorIndex(
             embedder=embedder,
             store=LocalBlobStore(settings.data_dir / "vectors", cipher=cipher),
         )
-        if embedder is not None
-        else None
-    )
 
     transcription_driver = driver or build_transcription_driver(settings)
     llm_driver = llm or build_llm_driver(settings)
@@ -234,9 +218,7 @@ def build_container(
     analysis_service = AnalysisService(
         driver=llm_driver, rejections=rejection_service
     )
-    graph_edges_repo: JsonRepository[GraphEdge] = JsonRepository(
-        settings.store_dir / "graph_edges.json", GraphEdge, cipher=cipher
-    )
+    graph_edges_repo: Repository[GraphEdge] = repo("graph_edges", GraphEdge)
     graph_service = GraphService(
         edges=graph_edges_repo, memories=memories_repo
     )
@@ -252,10 +234,7 @@ def build_container(
         utterances=utterance_service,
         sessions=sessions_repo,
     )
-    chat_threads_repo: JsonRepository[ChatThread] = JsonRepository(
-        settings.store_dir / "chat_threads.json", ChatThread,
-        cipher=cipher
-    )
+    chat_threads_repo: Repository[ChatThread] = repo("chat_threads", ChatThread)
     chat_service = ChatService(
         questions=question_parser,
         threads=chat_threads_repo,
@@ -269,10 +248,7 @@ def build_container(
         analyses=analyses_repo,
     )
     task_service = TaskService(tasks=tasks_repo, people=person_service)
-    loop_reviews_repo: JsonRepository[LoopReview] = JsonRepository(
-        settings.store_dir / "loop_reviews.json", LoopReview,
-        cipher=cipher
-    )
+    loop_reviews_repo: Repository[LoopReview] = repo("loop_reviews", LoopReview)
     review_service = ReviewService(reviews=loop_reviews_repo, tasks=task_service)
     saved_service = SavedService(items=saved_repo)
     storage_service = StorageService(
@@ -438,6 +414,8 @@ def build_container(
         person_service=person_service,
         utterance_service=utterance_service,
         chat_threads_repo=chat_threads_repo,
+        postgres=postgres,
+        collections=collections,
         vectors=vectors,
         question_parser=question_parser,
         chat_service=chat_service,

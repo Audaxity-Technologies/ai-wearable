@@ -7,6 +7,7 @@ driver, so the suite never touches the network or the developer's real store.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+import os
 from pathlib import Path
 
 import pytest
@@ -49,7 +50,23 @@ def settings(tmp_path: Path) -> Settings:
         google_client_id="",
         google_client_secret="",
         google_enable_gmail=False,
+        # Same reason: a DATABASE_URL in .env must not move the suite.
+        # TEST_STORE=postgres runs every test on Postgres + pgvector instead.
+        **_store_settings(),
     )
+
+
+def _store_settings() -> dict:
+    if os.environ.get("TEST_STORE") != "postgres":
+        return {"storage_backend": "json", "vector_backend": "file", "database_url": ""}
+    from tests.test_repository_contract import DSN
+
+    import psycopg
+
+    with psycopg.connect(DSN, autocommit=True) as conn:  # each test starts empty
+        conn.execute("DROP TABLE IF EXISTS records")
+        conn.execute("DROP TABLE IF EXISTS vectors")
+    return {"storage_backend": "postgres", "vector_backend": "pgvector", "database_url": DSN}
 
 
 @pytest.fixture
@@ -73,6 +90,8 @@ async def container(
         yield built
     finally:
         await built.pipeline.stop()
+        if built.postgres is not None:
+            await built.postgres.close()
 
 
 @pytest.fixture

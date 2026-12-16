@@ -377,8 +377,9 @@ class RetrievalService:
                         owner[key] = utterance.session_id
                         spans[key] = utterance.text
 
-            vectors = await self._vectors.sync(user_id, texts)
+            await self._vectors.sync(user_id, texts)
             query_vector = await self._vectors.embedder.embed_query(query)
+            similarities = await self._vectors.scores(user_id, query_vector, texts.keys())
         except Exception as error:  # noqa: BLE001 - degrade, and say so
             log_event(
                 logger,
@@ -389,7 +390,7 @@ class RetrievalService:
 
         best: dict[str, float] = {}
         evidence: dict[str, list[tuple[float, str]]] = {}
-        for key, similarity in vectors.similarities(query_vector).items():
+        for key, similarity in similarities.items():
             item_id = owner.get(key)
             if item_id is None:
                 continue

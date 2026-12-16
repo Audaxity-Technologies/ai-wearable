@@ -390,6 +390,8 @@ Also fixed on the way:
 - gpt-oss on Groq spent its 2,048-token default on reasoning and never closed the JSON (`json_validate_failed`), every time. The last fallback now runs with `reasoning_effort: low`, and a malformed-JSON answer counts as retryable.
 - Gemini's voice added a "hmm" to the text it was given, and read a longer instruction aloud. It now gets a one-line "Say warmly, in a natural Indian English voice:" directive. Three test sentences, one of them Hinglish, came back from Gemini transcription word for word.
 
+**P7 built 2026-12-16.** Records and vectors can live in Postgres 18 + pgvector. The JSON files stay the default until `.env` says otherwise. Details are in [SCALING_AND_HOSTING.md](SCALING_AND_HOSTING.md), "P7: what was built".
+
 ## Providers: Gemini first, Groq as the fallback
 
 For the LLM and for speech to text alike, `app/services/fallback.py` tries Gemini, then Groq. This is the Minutes backend's chain, with its lessons kept:
@@ -413,7 +415,7 @@ Each step ends with the bench re-run, and with the real-data spot check once eno
 | P4 ✓ | Advisor answer mode + advice eval on the bench (does it cite the right cases; does it say "no precedent") | turns P3 into the product |
 | P5 ✓ | TTS driver (Gemini, Orpheus on Groq as fallback) + voice ask | "ask him and he replies" |
 | P6 ✓ | Cited profile + routine mining | habits and preferences, each line traceable |
-| P7 | Postgres + pgvector migration | when scale triggers hit |
+| P7 ✓ | Postgres + pgvector migration | built; switch with STORAGE_BACKEND |
 
 ## Sources
 

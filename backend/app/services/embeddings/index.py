@@ -199,6 +199,24 @@ class VectorIndex:
             )
             return updated
 
+    async def keys(self, user_id: str) -> list[str]:
+        """Every key with a stored vector, for this user."""
+        async with self._lock(user_id):
+            return list((await self._load(user_id)).keys)
+
+    async def scores(
+        self, user_id: str, query: np.ndarray, keys: Collection[str]
+    ) -> dict[str, float]:
+        """Cosine similarity of each of `keys` that has a vector to `query`.
+
+        The call retrieval makes, so the file index and pgvector (where the
+        database ranks) answer it the same way.
+        """
+        async with self._lock(user_id):
+            vectors = await self._load(user_id)
+        wanted = set(keys)
+        return {k: s for k, s in vectors.similarities(query).items() if k in wanted}
+
     async def forget(
         self, user_id: str, *, prefixes: Collection[str]
     ) -> int:

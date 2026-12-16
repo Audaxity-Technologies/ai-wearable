@@ -500,6 +500,10 @@ class HealthResponse(BaseModel):
     speech_provider: str = "none"
     speech_ready: bool = False
     speech_detail: str = "speech is turned off"
+    #: "json" or "postgres", with vectors' home: "file" or "pgvector".
+    storage: str = "json"
+    storage_ready: bool = True
+    storage_detail: str = "json files"
 
     #: Whether data at rest is encrypted, and with what. Reported because
     #: "is my data protected" should be answerable without reading the

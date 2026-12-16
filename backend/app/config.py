@@ -64,6 +64,15 @@ class Settings(BaseSettings):
     #: translating. Never empty: see `TranscriptionMode` on why auto-detection
     #: is not offered.
     transcription_language: str = "en"
+    #: Where records live. "postgres" needs `database_url`; move existing
+    #: JSON data first with `python -m scripts.migrate_to_postgres`.
+    storage_backend: Literal["json", "postgres"] = "json"
+    #: "pgvector" keeps vectors in Postgres, ranked in SQL. They are stored
+    #: in the clear there (pgvector cannot search sealed vectors), unlike
+    #: the file index - see services/embeddings/pg_index.py.
+    vector_backend: Literal["file", "pgvector"] = "file"
+    #: postgresql://user:password@host:5432/dbname
+    database_url: str = ""
     groq_api_key: str = ""
     #: `whisper-large-v3`, not `-turbo`. Turbo is the distilled variant and
     #: was pruned hardest on multilingual decoding; on this project's

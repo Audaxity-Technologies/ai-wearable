@@ -48,6 +48,8 @@ async def auth_container(auth_settings):
         yield built
     finally:
         await built.pipeline.stop()
+        if built.postgres is not None:
+            await built.postgres.close()
 
 
 @pytest.fixture
