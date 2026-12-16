@@ -1,5 +1,22 @@
 """Retrieval over conversations, memories and tasks.
 
+## Meaning first, words second (P1, 2026-12-16)
+
+The text below argued for keywords until "what did we decide about the pitch"
+started missing "investor deck". The memory bench measured exactly that
+(`evals/memory_bench/`, `docs/PERSONAL_ASSISTANT_MEMORY.md`): keyword ranking
+found 0.30 of paraphrased questions in its top three, sentence embeddings
+0.80. So when an embedder is configured, rows are ranked by **semantic
+similarity**, and BM25 below becomes a bounded boost for exact words - names,
+numbers - rather than an equal vote: fusing the two as equals measured worse
+than embeddings alone (0.76 against 0.92 hit@3).
+
+A conversation is as similar as its most similar sentence (MaxP), because an
+answer usually lives in one line of a long conversation. That sentence is put
+first among the item's quotes, so the answer is grounded in what was said,
+and `similarity` reports the number. Everything in the sections below still
+holds for the keyword half, and is all of retrieval when no embedder is set.
+
 Keyword and metadata scoring, as the architecture doc commits to. With one
 person's conversations this beats a vector database on every axis that matters
 early: it is debuggable (you can see exactly which term matched), it has no
@@ -53,7 +70,9 @@ from app.models.ask import RetrievalResult, RetrievedItem, SourceKind
 from app.models.domain import Session
 from app.models.memory import Memory
 from app.models.tasks import Task, TaskStatus
+from app.models.utterances import Utterance
 from app.repositories.base import Repository
+from app.services.embeddings.index import VectorIndex, vector_key
 from app.services.memory import STOPWORDS
 from app.services.paraphrase import expand, expansions_for
 
@@ -117,6 +136,25 @@ FIELD_WEIGHTS = {
 }
 
 
+#: Below this cosine a row is not admitted on meaning alone. Swept on the
+#: memory bench through this service (`evals/memory_bench/production.py
+#: --sweep`): 0.3-0.5 rank identically (hit@3 0.92), but at 0.5 a question
+#: about something never discussed pulls 6 conversations into the answer's
+#: context instead of 10; at 0.55 paraphrased questions start to miss. It is
+#: not an "I don't know" threshold - no score separates those reliably - only
+#: a cut against padding the context with near-misses.
+SEMANTIC_FLOOR = 0.5
+#: How much the best keyword match this query adds. Swept: 0.05 ranks best
+#: (hit@3 0.92; 0.87 at 0.1, 0.84 at 0.2). Bigger boosts buy a little advice
+#: recall and pay for it in paraphrase and knowledge-update questions.
+KEYWORD_BOOST = 0.05
+#: Priors were sized against BM25 values; this puts them on the cosine scale
+#: as tie-breakers (an open task under "what is pending" gets +0.1).
+PRIOR_SCALE = 0.05
+#: Matching sentences added to a conversation's quotes.
+EVIDENCE_SPANS = 2
+
+
 class _Candidate(NamedTuple):
     """A row projected into fields, awaiting a score.
 
@@ -145,11 +183,15 @@ class RetrievalService:
         analyses: Repository[ConversationAnalysis],
         memories: Repository[Memory],
         tasks: Repository[Task],
+        utterances: Repository[Utterance] | None = None,
+        vectors: VectorIndex | None = None,
     ) -> None:
         self._sessions = sessions
         self._analyses = analyses
         self._memories = memories
         self._tasks = tasks
+        self._utterances = utterances
+        self._vectors = vectors
 
     async def retrieve(
         self,
@@ -186,20 +228,52 @@ class RetrievalService:
             query_concepts(terms),
         )
 
-        items: list[RetrievedItem] = []
-        for index, candidate in enumerate(candidates):
+        keyword: list[tuple[float, list[str]]] = []
+        for index in range(len(candidates)):
             total = 0.0
             matched: list[str] = []
             for field, weight in FIELD_WEIGHTS.items():
                 score, forms = scorer.score(index, field, weight)
                 total += score
                 matched += forms
+            keyword.append((total, matched))
 
-            if total <= 0 and not (candidate.prior_alone and candidate.prior):
-                continue
+        semantic = (
+            await self._semantic(query, user_id, candidates)
+            if user_id
+            else None
+        )
 
+        items: list[RetrievedItem] = []
+        best_keyword = max((total for total, _ in keyword), default=0.0)
+        for candidate, (total, matched) in zip(candidates, keyword, strict=True):
             item = candidate.item
-            item.score = round(total + candidate.prior, 3)
+            if semantic is None:
+                if total <= 0 and not (candidate.prior_alone and candidate.prior):
+                    continue
+                item.score = round(total + candidate.prior, 3)
+            else:
+                similarity, evidence = semantic.get(item.id, (None, []))
+                admitted = (
+                    (similarity is not None and similarity >= SEMANTIC_FLOOR)
+                    or total > 0
+                    or (candidate.prior_alone and candidate.prior)
+                )
+                if not admitted:
+                    continue
+                item.similarity = (
+                    round(similarity, 3) if similarity is not None else None
+                )
+                item.score = round(
+                    (similarity or 0.0)
+                    + (KEYWORD_BOOST * total / best_keyword if best_keyword else 0.0)
+                    + PRIOR_SCALE * candidate.prior,
+                    3,
+                )
+                if evidence:
+                    item.quotes = list(
+                        dict.fromkeys([*evidence, *item.quotes])
+                    )[:6]
             item.matched_terms = sorted(set(matched))
             items.append(item)
 
@@ -215,6 +289,7 @@ class RetrievalService:
             candidates=len(items),
             returned=len(top),
             kinds=sorted({item.kind.value for item in top}),
+            semantic=semantic is not None,
         )
         return RetrievalResult(
             query=query,
@@ -222,6 +297,82 @@ class RetrievalService:
             items=top,
             expansions=expansions_for(terms),
         )
+
+    # --- semantic similarity -----------------------------------------------
+
+    async def _semantic(
+        self, query: str, user_id: str, candidates: list[_Candidate]
+    ) -> dict[str, tuple[float, list[str]]] | None:
+        """item id -> (similarity, best-matching sentences), or `None`.
+
+        `None` means "rank on keywords", never an error the user sees: a
+        missing model, a failed load or a broken vector file degrades the
+        answer's recall, and is logged, but does not stop it being given.
+        """
+        if self._vectors is None:
+            return None
+        try:
+            texts: dict[str, str] = {}
+            owner: dict[str, str] = {}
+            spans: dict[str, str] = {}
+            for candidate in candidates:
+                item = candidate.item
+                if item.kind is SourceKind.CONVERSATION:
+                    key = vector_key("s", item.id)
+                    texts[key] = f"{item.title}. {candidate.fields[CONTENT]}"
+                elif item.kind is SourceKind.MEMORY:
+                    key = vector_key("m", item.id)
+                    texts[key] = f"{item.title}. {candidate.fields[CONTENT]}"
+                else:
+                    key = vector_key("t", item.id)
+                    texts[key] = item.title
+                owner[key] = item.id
+
+            if self._utterances is not None:
+                conversations = {
+                    c.item.id
+                    for c in candidates
+                    if c.item.kind is SourceKind.CONVERSATION
+                }
+                for utterance in await self._utterances.list(user_id=user_id):
+                    if utterance.session_id in conversations:
+                        key = vector_key("u", utterance.session_id, utterance.id)
+                        texts[key] = utterance.text
+                        owner[key] = utterance.session_id
+                        spans[key] = utterance.text
+
+            vectors = await self._vectors.sync(user_id, texts)
+            query_vector = await self._vectors.embedder.embed_query(query)
+        except Exception as error:  # noqa: BLE001 - degrade, and say so
+            log_event(
+                logger,
+                "retrieval.semantic_unavailable",
+                error=f"{type(error).__name__}: {error}",
+            )
+            return None
+
+        best: dict[str, float] = {}
+        evidence: dict[str, list[tuple[float, str]]] = {}
+        for key, similarity in vectors.similarities(query_vector).items():
+            item_id = owner.get(key)
+            if item_id is None:
+                continue
+            best[item_id] = max(best.get(item_id, -1.0), similarity)
+            if key in spans and similarity >= SEMANTIC_FLOOR:
+                evidence.setdefault(item_id, []).append((similarity, spans[key]))
+
+        return {
+            item_id: (
+                similarity,
+                [
+                    text
+                    for _, text in sorted(
+                        evidence.get(item_id, []), reverse=True
+                    )[:EVIDENCE_SPANS]
+                ],
+            )
+            for item_id, similarity in best.items()
+        }
 
     # --- projecting each kind into the same four fields --------------------
 

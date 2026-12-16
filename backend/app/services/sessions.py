@@ -35,6 +35,7 @@ from app.repositories.base import BlobStore, Repository
 from app.services.integrity import CaptureReceipt, build_receipt
 from app.services.people import PersonService
 from app.services.utterances import UtteranceService
+from app.services.embeddings.index import VectorIndex, vector_key
 from app.repositories.blob import blob_key, extension_for
 from app.services.approval import ApprovalService
 from app.services.memory import MemoryService
@@ -71,6 +72,7 @@ class SessionService:
         tasks: TaskService,
         approval: ApprovalService,
         utterances: UtteranceService | None = None,
+        vectors: VectorIndex | None = None,
         people: PersonService | None = None,
         reviews: "ReviewService | None" = None,
         blobs: BlobStore,
@@ -81,6 +83,7 @@ class SessionService:
         self._task_service = tasks
         self._approval = approval
         self._utterances = utterances
+        self._vectors = vectors
         self._people = people
         self._reviews = reviews
         self._sessions = sessions
@@ -422,10 +425,28 @@ class SessionService:
         # happened, and erasing that would misrepresent history.
         actions_deleted = await self._approval.delete_for_session(session_id)
         await self._sessions.delete(session.id)
+        # Vectors are copies of the meaning of what was erased. The
+        # conversation's own go by prefix; memory and task vectors go
+        # wholesale, because which memories died with it is not reported
+        # back here, and they are few and cheap to re-embed on next query.
+        vectors_deleted = (
+            await self._vectors.forget(
+                session.user_id,
+                prefixes=[
+                    vector_key("u", session.id) + ":",
+                    vector_key("s", session.id),
+                    "m:",
+                    "t:",
+                ],
+            )
+            if self._vectors is not None
+            else 0
+        )
 
         log_event(
             logger,
             "session.deleted",
+            vectors_deleted=vectors_deleted,
             session_id=session_id,
             segments_deleted=len(segments),
             memories_deleted=memories_deleted,

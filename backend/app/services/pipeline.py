@@ -29,6 +29,7 @@ from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now
 from app.models.analysis import ConversationAnalysis
 from app.models.domain import Job, Segment, Session
+from app.models.utterances import Utterance
 from app.models.status import (
     JobStatus,
     JobType,
@@ -42,6 +43,7 @@ from app.services.analysis import AnalysisService
 from app.services.memory import MemoryService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
+from app.services.embeddings.index import VectorIndex, vector_key
 from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
 
@@ -65,6 +67,7 @@ class PipelineService:
         memory: MemoryService,
         tasks: TaskService,
         utterances: UtteranceService | None = None,
+        vectors: VectorIndex | None = None,
         actions: ActionEngine,
         briefing=None,
         worker_count: int = 1,
@@ -85,6 +88,7 @@ class PipelineService:
         # the index is simply not built, and `scripts/rebuild_utterances.py`
         # can fill it in later from stored segments.
         self._utterances = utterances
+        self._vectors = vectors
         self._actions = actions
         #: Optional: used to tell the user their conversation is ready.
         self._briefing = briefing
@@ -615,7 +619,7 @@ class PipelineService:
             if session is None:
                 return
             segments = await self._segments.list(session_id=session_id)
-            await self._utterances.rebuild_for_session(
+            built = await self._utterances.rebuild_for_session(
                 session, segments, analysis
             )
         except Exception as exc:  # pragma: no cover - defensive
@@ -624,6 +628,38 @@ class PipelineService:
                 "pipeline.utterances_failed",
                 session_id=session_id,
                 error=str(exc),
+            )
+            return
+        await self._warm_vectors(session, built)
+
+    async def _warm_vectors(self, session: Session, built: list[Utterance]) -> None:
+        """Embed a conversation's sentences now, so its first question is fast.
+
+        Only latency rides on this: retrieval syncs the index itself, so a
+        failure here (model missing, still loading) costs nothing but speed.
+        The session's old sentence vectors are dropped first - a re-analysis
+        rebuilds utterances under new ids.
+        """
+        if self._vectors is None:
+            return
+        try:
+            await self._vectors.forget(
+                session.user_id, prefixes=[vector_key("u", session.id) + ":"]
+            )
+            await self._vectors.sync(
+                session.user_id,
+                {
+                    vector_key("u", session.id, u.id): u.text
+                    for u in built
+                },
+                prune=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - latency only, see above
+            log_event(
+                logger,
+                "pipeline.vectors_deferred",
+                session_id=session.id,
+                error=f"{type(exc).__name__}: {exc}",
             )
 
     async def _write_memory(

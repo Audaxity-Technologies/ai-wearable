@@ -25,6 +25,8 @@ from app.models.saved import SavedItem
 from app.models.utterances import Utterance
 from app.models.voice import VoiceProfile
 from app.repositories.blob import LocalBlobStore
+from app.services.embeddings.factory import build_embedder
+from app.services.embeddings.index import VectorIndex
 from app.core.crypto import Cipher, build_cipher
 from app.repositories.json_repo import JsonRepository
 from app.services.actions import ActionEngine
@@ -99,6 +101,8 @@ class Container:
     voice_service: VoiceService
     person_service: PersonService
     utterance_service: UtteranceService
+    #: `None` when `embedding_provider` is "none": keyword retrieval only.
+    vectors: VectorIndex | None
     question_parser: QuestionParser
     chat_service: ChatService
     day_service: DayService
@@ -186,6 +190,17 @@ def build_container(
         cipher=cipher
     )
     blobs = LocalBlobStore(settings.audio_dir, cipher=cipher)
+    # Its own root, not the audio store's: retention and storage reports walk
+    # the audio directory, and a vector file is not a recording.
+    embedder = build_embedder(settings)
+    vectors = (
+        VectorIndex(
+            embedder=embedder,
+            store=LocalBlobStore(settings.data_dir / "vectors", cipher=cipher),
+        )
+        if embedder is not None
+        else None
+    )
 
     transcription_driver = driver or build_transcription_driver(settings)
     llm_driver = llm or build_llm_driver(settings)
@@ -278,6 +293,8 @@ def build_container(
         analyses=analyses_repo,
         memories=memories_repo,
         tasks=tasks_repo,
+        utterances=utterances_repo,
+        vectors=vectors,
     )
     ask_service = AskService(retrieval=retrieval_service, driver=llm_driver)
     auth_service = AuthService(
@@ -305,6 +322,7 @@ def build_container(
         memory=memory_service,
         tasks=task_service,
         utterances=utterance_service,
+        vectors=vectors,
         actions=action_engine,
         briefing=briefing_service,
         worker_count=settings.pipeline_workers,
@@ -320,6 +338,7 @@ def build_container(
         tasks=task_service,
         approval=approval_service,
         utterances=utterance_service,
+        vectors=vectors,
         people=person_service,
         reviews=review_service,
         blobs=blobs,
@@ -364,6 +383,7 @@ def build_container(
         voice_service=voice_service,
         person_service=person_service,
         utterance_service=utterance_service,
+        vectors=vectors,
         question_parser=question_parser,
         chat_service=chat_service,
         day_service=day_service,

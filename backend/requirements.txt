@@ -12,3 +12,5 @@ PyJWT>=2.9
 email-validator>=2.2
 # Encryption at rest (AES-256-GCM). See app/core/crypto.py.
 cryptography>=46,<51
+# Vector index arithmetic (app/services/embeddings/index.py).
+numpy>=2.0

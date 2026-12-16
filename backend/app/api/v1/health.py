@@ -14,6 +14,11 @@ router = APIRouter(tags=["health"])
 async def health(container: ContainerDep) -> HealthResponse:
     stt_ready, stt_detail = await container.driver.readiness()
     llm_ready, llm_detail = await container.llm.readiness()
+    embedding_ready, embedding_detail = (
+        await container.vectors.embedder.readiness()
+        if container.vectors is not None
+        else (False, "keyword retrieval only")
+    )
     return HealthResponse(
         # The process is up either way; the readiness flags are what tell you
         # whether the pipeline can actually do work.
@@ -26,5 +31,8 @@ async def health(container: ContainerDep) -> HealthResponse:
         llm_ready=llm_ready,
         llm_detail=llm_detail,
         pipeline_pending_jobs=container.pipeline.pending_jobs,
+        embedding_provider=container.settings.embedding_provider,
+        embedding_ready=embedding_ready,
+        embedding_detail=embedding_detail,
         encryption=container.cipher.describe(),
     )

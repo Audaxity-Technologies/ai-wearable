@@ -488,6 +488,11 @@ class HealthResponse(BaseModel):
     llm_ready: bool
     llm_detail: str
     pipeline_pending_jobs: int
+    #: Semantic retrieval. Not part of `status`: without it questions are
+    #: still answered, on keywords, with worse recall for paraphrase.
+    embedding_provider: str = "none"
+    embedding_ready: bool = False
+    embedding_detail: str = "keyword retrieval only"
 
     #: Whether data at rest is encrypted, and with what. Reported because
     #: "is my data protected" should be answerable without reading the

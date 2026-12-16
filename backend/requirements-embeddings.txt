@@ -1,0 +1,9 @@
+# Semantic retrieval on this machine (EMBEDDING_PROVIDER=local, the default).
+# Pulls torch (~200 MB+ CPU build). Without it the API still runs and answers
+# on keywords; /v1/health reports embedding_ready=false and why.
+#
+# The model itself is not downloaded at runtime (embedding_allow_download is
+# off). Fetch it once, deliberately:
+#   python -c "from sentence_transformers import SentenceTransformer as S; S('BAAI/bge-small-en-v1.5')"
+-r requirements.txt
+sentence-transformers>=5.0

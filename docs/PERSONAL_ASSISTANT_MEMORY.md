@@ -229,6 +229,20 @@ The JSON repository cannot hold this: it rewrites one whole file shared by all u
 
 ## Build order
 
+**P1 shipped 2026-12-16.** `RetrievalService` ranks by bge-small similarity (MaxP over each conversation's sentences), with BM25 as a 0.05 boost. Measured through the shipped retriever (`evals/memory_bench/production.py`), keyword-only against P1:
+
+| | hit@3 | paraphrase | multi | update | advice | abstain AUROC |
+|---|---|---|---|---|---|---|
+| keywords (before) | 0.74 | 0.30 | 0.52 | 0.80 | 0.63 | 0.68 |
+| P1 | **0.92** | **0.80** | **0.79** | **1.00** | 0.60 | **0.86** |
+
+Notes:
+- Advice is unchanged within noise, as predicted: that is P3's job.
+- The floor (0.5) and boost (0.05) were chosen by `--sweep`.
+- The model loads in the background at startup: about 45 s on this laptop, against 42 s for a cold first query before that change.
+- The chat path (`QuestionParser`, filter-based) does not use embeddings yet. Its `contains` filter is still a substring match.
+
+
 Each step ends with the bench re-run, and with the real-data spot check once enough real conversations exist.
 
 | # | Step | Why this order |

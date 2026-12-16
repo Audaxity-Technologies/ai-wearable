@@ -32,10 +32,15 @@ class RetrievedItem(BaseModel):
     content: str
     quotes: list[str] = Field(default_factory=list)
     occurred_at: dt.datetime | None = None
-    #: Field-weighted BM25 plus this row's priors (corroboration, a
-    #: contradiction, recency, task intent). Comparable within one answer;
-    #: not across queries, since document frequency is per candidate set.
+    #: With an embedder: similarity, plus a bounded keyword boost, plus
+    #: priors as tie-breakers. Without: field-weighted BM25 plus priors
+    #: (corroboration, a contradiction, recency, task intent). Comparable
+    #: within one answer; not across queries.
     score: float = 0.0
+    #: Cosine similarity of the question to this row's best-matching text
+    #: (for a conversation, its most similar sentence). `None` when ranked on
+    #: keywords alone.
+    similarity: float | None = None
 
     matched_terms: list[str] = Field(default_factory=list)
 

@@ -77,11 +77,30 @@ async def _briefing_loop(container) -> None:
             logger.exception("briefing scheduler tick failed")
 
 
+async def _warm_embeddings(container) -> None:
+    """Load the embedding model in the background as the server comes up.
+
+    Measured on this machine: the first semantic query after a restart took
+    42 s (torch import, model load), every later one under 0.1 s. Paying that
+    here, off the request path, means nobody's first question waits for it.
+    A failure is reported by `/v1/health` and costs nothing else: retrieval
+    falls back to keywords.
+    """
+    if container.vectors is None:
+        return
+    try:
+        await container.vectors.embedder.embed_query("warm up")
+        log_event(logger, "embeddings.warm")
+    except Exception as exc:  # noqa: BLE001 - surfaced through readiness
+        log_event(logger, "embeddings.warm_failed", error=str(exc))
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     container = app.state.container
     await container.pipeline.start()
     scheduler = asyncio.create_task(_briefing_loop(container))
+    warmer = asyncio.create_task(_warm_embeddings(container))
     requeued = await container.pipeline.requeue_unfinished()
 
     # The standing retention instruction, applied here rather than by a
@@ -105,11 +124,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        scheduler.cancel()
-        try:
-            await scheduler
-        except asyncio.CancelledError:
-            pass
+        for task in (scheduler, warmer):
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
         await container.pipeline.stop()
 
 

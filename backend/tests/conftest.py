@@ -27,6 +27,8 @@ def settings(tmp_path: Path) -> Settings:
         data_dir=tmp_path / "data",
         transcription_provider="fake",
         llm_provider="fake",
+        # Deterministic and torch-free; the real model is the bench's job.
+        embedding_provider="fake",
         pipeline_workers=1,
         job_max_attempts=3,
         # No sleeping in tests; backoff itself is covered separately.

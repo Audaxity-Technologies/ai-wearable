@@ -30,6 +30,8 @@ TranscriptionProvider = Literal["groq", "gemini", "local", "fake"]
 #: that is the bug this setting exists to close, not an option to offer.
 TranscriptionMode = Literal["translate", "transcribe"]
 LLMProvider = Literal["groq", "gemini", "fake"]
+#: "none" is a supported mode, not a failure: retrieval runs on keywords alone.
+EmbeddingProvider = Literal["local", "fake", "none"]
 PushProvider = Literal["expo", "none"]
 
 
@@ -72,6 +74,19 @@ class Settings(BaseSettings):
     #: code-switch, which is the whole reason to use it; set this only to
     #: constrain a known-monolingual deployment.
     gemini_language_codes: tuple[str, ...] = ()
+
+    # Semantic retrieval (docs/PERSONAL_ASSISTANT_MEMORY.md, P1)
+    embedding_provider: EmbeddingProvider = "local"
+    #: The memory bench's winner. Changing it re-embeds everything on the
+    #: next query per user, because vectors from two models do not compare.
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    #: What bge was trained to see in front of a question (and nothing in
+    #: front of a passage). Blank it for models trained without one.
+    embedding_query_prefix: str = (
+        "Represent this sentence for searching relevant passages: "
+    )
+    #: Off: the model is fetched once, deliberately, never on a first query.
+    embedding_allow_download: bool = False
 
     # Conversation analysis (phase 3)
     llm_provider: LLMProvider = "groq"
