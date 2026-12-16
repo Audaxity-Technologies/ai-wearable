@@ -409,8 +409,8 @@ Each step ends with the bench re-run, and with the real-data spot check once eno
 
 | # | Step | Why this order |
 |---|---|---|
-| P1 | Embeddings in retrieval: bge-small per span, per-user vector file, dense candidates inside the parser's filters, bm25 as exact-match boost | largest measured gain; everything after builds on it |
-| P2 | Speech-aware secret redaction: spoken digits, cross-turn "what's the OTP / it's…", passwords said aloud | must land before more derived copies of transcripts exist |
+| P1 ✓ | Embeddings in retrieval: bge-small per span, per-user vector file, dense candidates inside the parser's filters, bm25 as exact-match boost | largest measured gain; everything after builds on it |
+| P2 ✓ | Speech-aware secret redaction: spoken digits, cross-turn "what's the OTP / it's…", passwords said aloud | must land before more derived copies of transcripts exist |
 | P3 ✓ | Experience records + nightly consolidation: verbatim quotes, citation repair, `led_to/applies` edges, proposed basis, undo | the advisor's material; measured +0.11 on advice through the shipped retriever |
 | P4 ✓ | Advisor answer mode + advice eval on the bench (does it cite the right cases; does it say "no precedent") | turns P3 into the product |
 | P5 ✓ | TTS driver (Gemini, Orpheus on Groq as fallback) + voice ask | "ask him and he replies" |
