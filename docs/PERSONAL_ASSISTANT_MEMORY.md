@@ -262,6 +262,49 @@ Not covered:
 - Text the user types into chat.
 - Secrets spoken in Hindi that Whisper's translation turns into something other than digits or the cue words.
 
+**P3 shipped 2026-12-16.** Conversations become *experiences*: a decision, what came of it, and what the person concluded (`app/services/experiences.py`). Each is written as *proposed*; the person confirms or rejects it (`/v1/experiences`).
+
+How a pass works:
+- One pass per conversation, oldest first. Each night at 2 am local time, it reads everything not read before, so a missed night is caught up.
+- Each pass shows the model the new conversation, the four most similar earlier ones (found by P1 retrieval), the existing experiences citing those, and the person's eight most recent rejections.
+- Every line is labelled. The model cites labels only; evidence text is copied from the stored line.
+
+What the code enforces after the model answers:
+- A record with no real decision line is rejected.
+- An outcome said before its decision is dropped.
+- A lesson marked "said" becomes the person's own line, verbatim.
+- An inferred lesson needs an outcome to rest on.
+- A figure in the model's prose that is not in the cited lines is replaced by the lines themselves.
+- A repeated decision updates the existing record.
+- A rate limit waits and retries, then stops the night rather than skipping ahead, because order matters.
+
+Retrieval offers experiences as a fourth source kind, with the lesson quoted first. An experience must clear the meaning floor; one shared word is not enough. On the bench, "where do we work from?" had admitted "two days off work for the surgery".
+
+Measured on the bench's 13 decision threads (`experiences_gold.json`, written before any output was seen), with gpt-oss-120b on Groq:
+
+| | |
+|---|---|
+| threads found | 13/13 |
+| outcome linked to the right decision | 6/11 |
+| lesson kept in the person's words | 4/9 on the right record, 7/9 on some record |
+| "applies an earlier lesson" linked | 4/7 |
+| figures corrected | 6 |
+| records matching no thread | 19 (errands, family plans) |
+
+| | hit@3 | rec@5 | paraphrase | multi | update | advice | abstain AUROC |
+|---|---|---|---|---|---|---|---|
+| P1 | 0.92 | 0.73 | 0.80 | 0.79 | 1.00 | 0.60 | 0.86 |
+| P3 | **0.95** | **0.79** | **0.90** | 0.79 | 1.00 | **0.71** | 0.85 |
+
+Notes:
+- The first full run hit Groq's 8,000 tokens-a-minute free tier: 38 of 46 passes failed with 429s. Hence the retries.
+- A run takes about 12 minutes for 46 conversations.
+- One LLM run is one sample. Advice moved between 0.64 and 0.71 across two runs.
+
+Weak spots, for P4 to work on:
+- Outcomes and lessons sometimes attach to a follow-up step instead of the original decision: "give Precision one more batch" took the supplier's outcome.
+- The 19 records matching no thread are noise that the person has to reject.
+
 
 
 Each step ends with the bench re-run, and with the real-data spot check once enough real conversations exist.
@@ -270,7 +313,7 @@ Each step ends with the bench re-run, and with the real-data spot check once eno
 |---|---|---|
 | P1 | Embeddings in retrieval: bge-small per span, per-user vector file, dense candidates inside the parser's filters, bm25 as exact-match boost | largest measured gain; everything after builds on it |
 | P2 | Speech-aware secret redaction: spoken digits, cross-turn "what's the OTP / it's…", passwords said aloud | must land before more derived copies of transcripts exist |
-| P3 | Experience records + nightly consolidation: verbatim quotes, citation repair, `led_to/applies` edges, proposed basis, undo | the advisor's material; measured +0.23 on advice |
+| P3 ✓ | Experience records + nightly consolidation: verbatim quotes, citation repair, `led_to/applies` edges, proposed basis, undo | the advisor's material; measured +0.11 on advice through the shipped retriever |
 | P4 | Advisor answer mode + advice eval on the bench (does it cite the right cases; does it say "no precedent") | turns P3 into the product |
 | P5 | TTS driver (Kokoro local, Gemini when keyed) + voice ask | "ask him and he replies" |
 | P6 | Cited profile + routine mining | habits and preferences, each line traceable |

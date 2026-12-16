@@ -1,0 +1,18 @@
+{
+  "_about": "The decision threads life_corpus.md contains, by conversation id. A produced experience matches a thread when its decision lines include the thread's `decision` conversation. `outcome` and `lesson_said` list where those were said; `applies` names an earlier thread whose lesson this decision follows. Written from the corpus, before any consolidation output was seen.",
+  "threads": [
+    {"id": "supplier", "decision": "c01", "outcome": ["c06", "c11", "c16"], "lesson_said": ["c22"]},
+    {"id": "agency", "decision": "c05", "outcome": ["c09", "c12", "c14"], "lesson_said": ["c14"]},
+    {"id": "hire-friend", "decision": "c07", "outcome": ["c28"], "lesson_said": ["c28", "c29"]},
+    {"id": "battery", "decision": "c03", "outcome": ["c11"], "lesson_said": []},
+    {"id": "all-nighters", "decision": "c19", "outcome": ["c20", "c21"], "lesson_said": ["c21"]},
+    {"id": "low-price", "decision": "c23", "outcome": ["c36", "c39"], "lesson_said": ["c39"]},
+    {"id": "switch-supplier", "decision": "c22", "outcome": ["c26"], "lesson_said": ["c26"], "applies": "supplier"},
+    {"id": "trial-hire", "decision": "c30", "outcome": ["c34"], "lesson_said": ["c34"], "applies": "hire-friend"},
+    {"id": "in-house-video", "decision": "c32", "outcome": ["c33"], "lesson_said": ["c33"], "applies": "agency"},
+    {"id": "raise-price", "decision": "c36", "outcome": ["c39"], "lesson_said": ["c39"], "applies": "low-price"},
+    {"id": "no-all-nighter", "decision": "c42", "outcome": [], "lesson_said": [], "applies": "all-nighters"},
+    {"id": "precision-again", "decision": "c44", "outcome": ["c45"], "lesson_said": [], "applies": "supplier"},
+    {"id": "sana-milestones", "decision": "c46", "outcome": [], "lesson_said": [], "applies": "agency"}
+  ]
+}

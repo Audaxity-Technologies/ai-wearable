@@ -33,7 +33,7 @@ from app.services import redaction
 logger = get_logger(__name__)
 
 #: Bump whenever a rule in `redaction.py` changes what it would remove.
-REDACTION_VERSION = 1
+REDACTION_VERSION = 2  # 2: experiences
 MARKER = "redaction_version"
 
 #: Field names that hold speech or text derived from it.
@@ -41,6 +41,7 @@ TEXT_FIELDS = frozenset(
     {
         "text", "summary", "title", "content", "name",
         "source_quote", "source_quotes", "quotes", "answer", "question",
+        "situation", "decision", "outcome", "lesson",
     }
 )
 
@@ -165,6 +166,7 @@ async def sweep_if_rules_changed(container: Any) -> dict[str, Counter[str]] | No
             "memories": container.memories_repo,
             "tasks": container.tasks_repo,
             "chat_threads": container.chat_threads_repo,
+            "experiences": container.experiences_repo,
         },
     )
     marker.parent.mkdir(parents=True, exist_ok=True)

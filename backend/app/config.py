@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 TranscriptionProvider = Literal["groq", "gemini", "local", "fake"]
@@ -87,6 +88,12 @@ class Settings(BaseSettings):
     )
     #: Off: the model is fetched once, deliberately, never on a first query.
     embedding_allow_download: bool = False
+
+    # Consolidation into experiences (P3). One LLM call per conversation not
+    # read before, at this local hour, once a night per user.
+    consolidation_enabled: bool = True
+    consolidation_hour: int = Field(default=2, ge=0, le=23)
+    consolidation_check_seconds: float = 600.0
 
     # Conversation analysis (phase 3)
     llm_provider: LLMProvider = "groq"

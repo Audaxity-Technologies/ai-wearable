@@ -9,6 +9,8 @@ Run with exactly one worker: the JSON repository is single-process safe only
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
+from zoneinfo import ZoneInfo
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -31,6 +33,7 @@ from app.api.v1 import (
     people,
     questions,
     saved,
+    experiences,
     sessions,
     storage,
     tasks,
@@ -78,6 +81,37 @@ async def _briefing_loop(container) -> None:
             logger.exception("briefing scheduler tick failed")
 
 
+async def _consolidation_loop(container) -> None:
+    """Read the day's conversations for experiences, at night, per user.
+
+    Night in the user's own zone: the pass costs an LLM call per new
+    conversation, and doing it while they sleep keeps it off every path
+    they wait on. Once per local date; a missed night is caught up by the
+    next, because it reads everything not read before, not "yesterday".
+    """
+    settings = container.settings
+    ran_on: dict[str, str] = {}
+    while True:
+        try:
+            await asyncio.sleep(settings.consolidation_check_seconds)
+            if not settings.consolidation_enabled:
+                continue
+            for user in await container.users_repo.list():
+                try:
+                    local = dt.datetime.now(ZoneInfo(user.tz or "UTC"))
+                except Exception:  # noqa: BLE001 - a bad zone falls back
+                    local = dt.datetime.now(dt.UTC)
+                today = local.date().isoformat()
+                if local.hour != settings.consolidation_hour or ran_on.get(user.id) == today:
+                    continue
+                ran_on[user.id] = today
+                await container.experience_service.consolidate(user.id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # pragma: no cover - the loop must outlive failures
+            logger.exception("consolidation tick failed")
+
+
 async def _warm_embeddings(container) -> None:
     """Load the embedding model in the background as the server comes up.
 
@@ -102,6 +136,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await container.pipeline.start()
     scheduler = asyncio.create_task(_briefing_loop(container))
     warmer = asyncio.create_task(_warm_embeddings(container))
+    consolidator = asyncio.create_task(_consolidation_loop(container))
     requeued = await container.pipeline.requeue_unfinished()
 
     # The standing retention instruction, applied here rather than by a
@@ -133,7 +168,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        for task in (scheduler, warmer):
+        for task in (scheduler, warmer, consolidator):
             task.cancel()
             try:
                 await task
@@ -189,6 +224,7 @@ def create_app(
     app.include_router(day.router, prefix="/v1")
     app.include_router(insights.router, prefix="/v1")
     app.include_router(saved.router, prefix="/v1")
+    app.include_router(experiences.router, prefix="/v1")
     app.include_router(storage.router, prefix="/v1")
     app.include_router(auth.router, prefix="/v1")
     app.include_router(integrations.router, prefix="/v1")

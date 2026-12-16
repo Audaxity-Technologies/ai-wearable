@@ -1,0 +1,1222 @@
+{
+  "model": "groq",
+  "report": {
+    "conversations_read": 46,
+    "created": 32,
+    "updated": 19,
+    "rejected": {
+      "unparseable": 1
+    },
+    "numbers_corrected": 6,
+    "errors": [
+      "c11: ValueError: unparseable consolidation: 4 validation errors for _Proposals\nexperiences.2.outcome\n  Input should be a valid string [type=string_type, input_value=None, input_type=NoneType]\n    For further information visit https://errors.pydantic.dev/2.13/v/string_type\nexperiences.2.lesson\n  Inpu"
+    ]
+  },
+  "experiences": [
+    {
+      "id": "da6d096c-ae9f-48df-8207-7731ced6d569",
+      "created_at": "2026-12-16T09:57:41.013864Z",
+      "updated_at": "2026-12-16T09:57:41.013916Z",
+      "user_id": "bench-user",
+      "situation": "Brand refresh with Sana",
+      "decision": "Agree to split payment for branding services, half upfront and half on delivery",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c46",
+          "utterance_id": "5fb75129-df74-4bc6-9453-f52ba27825ab",
+          "text": "Kabir: Okay. Half now, half on delivery.",
+          "said_at": "2026-11-16T15:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "5e9a20e4-62aa-4bc5-a540-39640e30a97d"
+      ],
+      "flags": []
+    },
+    {
+      "id": "5f7a6e7f-d094-4ee5-875f-261fbd12d6f6",
+      "created_at": "2026-12-16T09:57:04.294883Z",
+      "updated_at": "2026-12-16T09:57:23.325191Z",
+      "user_id": "bench-user",
+      "situation": "",
+      "decision": "Request samples and a written defect guarantee from Precision Moulds before placing further orders.",
+      "outcome": "Precision's new samples arrived with four out of fifty (eight percent) flash marks, which Kabir deemed not good enough",
+      "lesson": "Samples showed an unacceptable defect rate, indicating the need for a written guarantee before committing",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c44",
+          "utterance_id": "288ecb8a-7d53-47cd-a529-6ba9be36e2ab",
+          "text": "Kabir: Mr. Rao, last time twelve percent of your parts were defective. I'll need samples and a defect guarantee in writing.",
+          "said_at": "2026-11-02T12:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c44",
+          "utterance_id": "59ca5f4e-7c33-4327-82ce-0de2e3a1fb7d",
+          "text": "Mr. Rao: I'll send samples next week.",
+          "said_at": "2026-11-02T12:00:20+05:30"
+        },
+        {
+          "session_id": "c45",
+          "utterance_id": "b0b0673a-5760-46c0-b035-3a5f8ca2ec24",
+          "text": "Meera: Precision's new samples arrived. Four out of fifty had flash marks.",
+          "said_at": "2026-11-10T10:00:10+05:30"
+        },
+        {
+          "session_id": "c45",
+          "utterance_id": "c5f2ec92-b9a1-4f28-93b2-3c966804f97a",
+          "text": "Kabir: Eight percent on samples. Not good enough.",
+          "said_at": "2026-11-10T10:00:20+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "9073987c-2ba7-4cc5-a983-a69c3abe071a"
+      ],
+      "flags": [
+        "situation: figure not in cited lines, dropped"
+      ]
+    },
+    {
+      "id": "71db50fc-66a0-4361-a912-f535494409bf",
+      "created_at": "2026-12-16T09:56:44.550661Z",
+      "updated_at": "2026-12-16T09:56:44.550722Z",
+      "user_id": "bench-user",
+      "situation": "Diwali team gifts",
+      "decision": "Give each team member a gift card worth two thousand and provide a box of sweets for each family",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c43",
+          "utterance_id": "c80ae9e5-20a1-4739-848f-d7ba537e78b1",
+          "text": "Kabir: Gift cards, two thousand each. And a box of sweets for everyone's family.",
+          "said_at": "2026-10-27T16:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "c38a8660-aa74-4f30-8fc7-7522413a9e7b",
+      "created_at": "2026-12-16T09:56:26.442703Z",
+      "updated_at": "2026-12-16T09:56:26.442753Z",
+      "user_id": "bench-user",
+      "situation": "Investor demo preparation",
+      "decision": "Do not do an all-nighter for the investor demo; finish by ten and sleep",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c42",
+          "utterance_id": "35b01078-7f0b-4cef-9763-c9d5f6dcb5d5",
+          "text": "Kabir: No. Remember May? I lost a whole week. We finish by ten and sleep.",
+          "said_at": "2026-10-20T19:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "191ebf7d-5fd0-4142-a139-94fc7d835ef0"
+      ],
+      "flags": []
+    },
+    {
+      "id": "310534e8-b317-4340-9bdb-ff3bf2747d54",
+      "created_at": "2026-12-16T09:56:22.898787Z",
+      "updated_at": "2026-12-16T09:56:22.898820Z",
+      "user_id": "bench-user",
+      "situation": "Term sheet received from Kestrel; decision to have lawyer review it",
+      "decision": "Have Arvind review the term sheet",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c41",
+          "utterance_id": "17320e54-7c94-4db9-b591-6459ba00e799",
+          "text": "Kabir: That's above what we hoped. Let's have Arvind, our lawyer, review it.",
+          "said_at": "2026-10-13T10:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "bf9ae3d0-7dce-47d4-9f21-d0e0fdbad691",
+      "created_at": "2026-12-16T09:56:03.816500Z",
+      "updated_at": "2026-12-16T09:56:03.816556Z",
+      "user_id": "bench-user",
+      "situation": "Travel home for Diwali",
+      "decision": "Come home for Diwali",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c40",
+          "utterance_id": "14154c17-a4d6-4b66-a24c-d26e4681fc27",
+          "text": "Kabir: That's wonderful. I'll come home for Diwali.",
+          "said_at": "2026-10-05T21:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "943c50e0-1b1d-4380-a7c1-8a6f9bb49ccd",
+      "created_at": "2026-12-16T09:55:41.503508Z",
+      "updated_at": "2026-12-16T09:55:41.503550Z",
+      "user_id": "bench-user",
+      "situation": "Commit to send data room to Anil for seed round",
+      "decision": "Riya will send the data room by Thursday",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c38",
+          "utterance_id": "2eb22d59-5257-4927-8581-3cd4c175f216",
+          "text": "Riya: I'll send it by Thursday.",
+          "said_at": "2026-09-15T17:00:30+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "e31bc96a-ab0d-4d41-b27a-4a9c4b83f5dd"
+      ],
+      "flags": []
+    },
+    {
+      "id": "f3e69168-5243-46a9-b53c-02383ed8f038",
+      "created_at": "2026-12-16T09:55:20.549112Z",
+      "updated_at": "2026-12-16T09:55:20.549145Z",
+      "user_id": "bench-user",
+      "situation": "Fundraising roles assignment",
+      "decision": "Riya will take over investor relations, Kabir will focus on product",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c37",
+          "utterance_id": "1c93604b-0e18-4fcd-8080-15683afabc9c",
+          "text": "Riya: I'll take over investor relations from now. You focus on product.",
+          "said_at": "2026-09-08T10:00:00+05:30"
+        },
+        {
+          "session_id": "c37",
+          "utterance_id": "4df893eb-307f-4a35-ad0b-1455f52e8284",
+          "text": "Kabir: Yes please. You're better at the follow-ups anyway.",
+          "said_at": "2026-09-08T10:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "16360256-4833-4c7a-830a-2d359826794b",
+      "created_at": "2026-12-16T09:55:03.077898Z",
+      "updated_at": "2026-12-16T09:56:01.302536Z",
+      "user_id": "bench-user",
+      "situation": "Pilot pricing feedback leads to decision to raise price for new users while keeping early users at the original rate",
+      "decision": "Raise subscription price for new users to seven ninety nine a month and keep early users at four ninety nine for a year",
+      "outcome": "Churn increased from three to four percent, but revenue per user rose sixty percent",
+      "lesson": "Kabir: Lesson: don't underprice to win users. The serious ones pay.",
+      "lesson_said": true,
+      "decision_evidence": [
+        {
+          "session_id": "c36",
+          "utterance_id": "7e7b2e41-8c70-4032-b0b8-f46bc2cbbd37",
+          "text": "Kabir: Then we're leaving money on the table. Let's move to seven ninety nine for new users.",
+          "said_at": "2026-09-01T10:00:10+05:30"
+        },
+        {
+          "session_id": "c36",
+          "utterance_id": "e139166a-8265-4aba-acaa-578e4edaf8f5",
+          "text": "Riya: And keep the early users at four ninety nine for a year.",
+          "said_at": "2026-09-01T10:00:20+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c39",
+          "utterance_id": "40043668-94d1-4ff3-abe6-d37559a5f34b",
+          "text": "Riya: Four weeks since the move to seven ninety nine. Churn went from three to four percent.",
+          "said_at": "2026-09-29T10:00:00+05:30"
+        },
+        {
+          "session_id": "c39",
+          "utterance_id": "8eda5012-7574-4e1e-95a2-56be28335e9c",
+          "text": "Kabir: Barely moved. And revenue per user is up sixty percent.",
+          "said_at": "2026-09-29T10:00:10+05:30"
+        }
+      ],
+      "lesson_evidence": [
+        {
+          "session_id": "c39",
+          "utterance_id": "5a85b93d-337d-4eaa-b417-a78e6e62339a",
+          "text": "Kabir: Lesson: don't underprice to win users. The serious ones pay.",
+          "said_at": "2026-09-29T10:00:20+05:30"
+        }
+      ],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "b75d0e8d-8f8e-4752-a07a-805e05e12207"
+      ],
+      "flags": []
+    },
+    {
+      "id": "7ce3f8bf-799e-4833-b8a7-e04d6ce61cf8",
+      "created_at": "2026-12-16T09:54:26.014673Z",
+      "updated_at": "2026-12-16T09:54:26.014728Z",
+      "user_id": "bench-user",
+      "situation": "Hiring Meera after successful trial",
+      "decision": "Offer Meera a full-time position.",
+      "outcome": "Meera accepted the offer.",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c34",
+          "utterance_id": "2b66442e-737a-4c84-b758-4063255e3950",
+          "text": "Kabir: Let's make her the offer today. The trial told us more than any interview could have.",
+          "said_at": "2026-08-17T16:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c34",
+          "utterance_id": "5bbab107-4619-4575-b97f-c1ddb75d2760",
+          "text": "Meera: Thank you, I accept.",
+          "said_at": "2026-08-17T16:00:20+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "834800da-f606-4e6a-876c-7fe86bd7ae75"
+      ],
+      "flags": []
+    },
+    {
+      "id": "eb08087f-4bc4-4fdb-93bb-9415c7d96a77",
+      "created_at": "2026-12-16T09:53:12.721405Z",
+      "updated_at": "2026-12-16T09:54:26.011674Z",
+      "user_id": "bench-user",
+      "situation": "Ops hiring plan",
+      "decision": "\"Riya: For the ops role, let's do a two week paid trial this time.\" \"Kabir: Yes. Meera from the logistics startup applied. Let's trial her from the third of August.\"",
+      "outcome": "Meera renegotiated courier rates down by eighteen percent during her trial.",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c30",
+          "utterance_id": "2561edc5-78bb-4176-9466-ebe6e433f81b",
+          "text": "Riya: For the ops role, let's do a two week paid trial this time.",
+          "said_at": "2026-07-27T10:00:00+05:30"
+        },
+        {
+          "session_id": "c30",
+          "utterance_id": "c50ddaa5-79e0-4b9b-a77b-03f05b7133e6",
+          "text": "Kabir: Yes. Meera from the logistics startup applied. Let's trial her from the third of August.",
+          "said_at": "2026-07-27T10:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c31",
+          "utterance_id": "e8f9bf81-572c-4993-b996-cc6540978f55",
+          "text": "Meera: I've already mapped every courier in Bangalore by cost per kilo.",
+          "said_at": "2026-08-03T11:00:00+05:30"
+        },
+        {
+          "session_id": "c31",
+          "utterance_id": "4a820829-e58a-40e5-b569-7f47add36fe9",
+          "text": "Kabir: That took our last ops person a month. Impressive.",
+          "said_at": "2026-08-03T11:00:10+05:30"
+        },
+        {
+          "session_id": "c34",
+          "utterance_id": "300f3c07-d70b-4a99-ad02-34c9d9c797bd",
+          "text": "Riya: Meera's two weeks: she renegotiated courier rates down by eighteen percent.",
+          "said_at": "2026-08-17T16:00:00+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "834800da-f606-4e6a-876c-7fe86bd7ae75"
+      ],
+      "flags": [
+        "decision: figure not in cited lines, replaced by them"
+      ]
+    },
+    {
+      "id": "834800da-f606-4e6a-876c-7fe86bd7ae75",
+      "created_at": "2026-12-16T09:52:54.976353Z",
+      "updated_at": "2026-12-16T09:52:54.976411Z",
+      "user_id": "bench-user",
+      "situation": "Hiring process after Ishaan's departure",
+      "decision": "Never hire without a trial, not even friends",
+      "outcome": "",
+      "lesson": "Kabir: We're good. But I learned something. Never hire without a trial, not even friends.",
+      "lesson_said": true,
+      "decision_evidence": [
+        {
+          "session_id": "c29",
+          "utterance_id": "18848daa-14d6-44b5-8aa0-0b30882ba6b3",
+          "text": "Kabir: We're good. But I learned something. Never hire without a trial, not even friends.",
+          "said_at": "2026-07-20T21:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [
+        {
+          "session_id": "c29",
+          "utterance_id": "18848daa-14d6-44b5-8aa0-0b30882ba6b3",
+          "text": "Kabir: We're good. But I learned something. Never hire without a trial, not even friends.",
+          "said_at": "2026-07-20T21:00:10+05:30"
+        }
+      ],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "4306787e-f234-4013-a0a4-c3e203995a69"
+      ],
+      "flags": []
+    },
+    {
+      "id": "d024eaf0-f773-4941-8487-d6e85a661304",
+      "created_at": "2026-12-16T09:51:35.391988Z",
+      "updated_at": "2026-12-16T09:51:35.392037Z",
+      "user_id": "bench-user",
+      "situation": "Adjust launch date due to supplier production timing",
+      "decision": "Move launch date to August",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c24",
+          "utterance_id": "44289dc0-fb6d-4261-a7d3-3a811c40cfea",
+          "text": "Kabir: Okay. The launch moves to August. Third time I'm saying a new date.",
+          "said_at": "2026-06-15T10:00:30+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "9073987c-2ba7-4cc5-a983-a69c3abe071a"
+      ],
+      "flags": []
+    },
+    {
+      "id": "b75d0e8d-8f8e-4752-a07a-805e05e12207",
+      "created_at": "2026-12-16T09:51:16.658442Z",
+      "updated_at": "2026-12-16T09:51:16.658473Z",
+      "user_id": "bench-user",
+      "situation": "Set subscription pricing for the product",
+      "decision": "Start subscription price at four ninety nine a month",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c23",
+          "utterance_id": "5570aad5-7a6a-4bd5-81c2-1107413d2a45",
+          "text": "Kabir: Let's start at four ninety nine a month. Low price, get users in.",
+          "said_at": "2026-06-08T10:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "a0d6b9cd-0a50-4c37-ae76-89fcea2081f6",
+      "created_at": "2026-12-16T09:50:58.105873Z",
+      "updated_at": "2026-12-16T09:50:58.105908Z",
+      "user_id": "bench-user",
+      "situation": "Close out Precision Moulds order",
+      "decision": "Close out the Precision Moulds order",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c22",
+          "utterance_id": "c8f6c227-85cb-4e61-9320-5b0b49441429",
+          "text": "Ishaan: I'll close out the Precision Moulds order.",
+          "said_at": "2026-06-01T10:00:20+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "191ebf7d-5fd0-4142-a139-94fc7d835ef0",
+      "created_at": "2026-12-16T09:50:34.752092Z",
+      "updated_at": "2026-12-16T09:50:37.565539Z",
+      "user_id": "bench-user",
+      "situation": "Doctor advises rest due to burnout and high blood pressure",
+      "decision": "Take five days of complete rest, no laptop",
+      "outcome": "Lost a whole week and did not work during that time",
+      "lesson": "Kabir: I know Maa. I lost a whole week. I'm not doing all-nighters again.",
+      "lesson_said": true,
+      "decision_evidence": [
+        {
+          "session_id": "c20",
+          "utterance_id": "6587107e-6f2b-4814-98e4-f7e4f95cf941",
+          "text": "Kabir: Okay, five days.",
+          "said_at": "2026-05-11T11:00:40+05:30"
+        },
+        {
+          "session_id": "c20",
+          "utterance_id": "e86a06ed-dc6c-44e0-b2f0-24fb8e18d6f7",
+          "text": "Dr. Nair: Take five days of complete rest. No laptop.",
+          "said_at": "2026-05-11T11:00:30+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c21",
+          "utterance_id": "ca60c629-d596-4415-b697-89b72c5202db",
+          "text": "Kabir: I know Maa. I lost a whole week. I'm not doing all-nighters again.",
+          "said_at": "2026-05-18T21:00:10+05:30"
+        }
+      ],
+      "lesson_evidence": [
+        {
+          "session_id": "c21",
+          "utterance_id": "ca60c629-d596-4415-b697-89b72c5202db",
+          "text": "Kabir: I know Maa. I lost a whole week. I'm not doing all-nighters again.",
+          "said_at": "2026-05-18T21:00:10+05:30"
+        }
+      ],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "7145457a-1e46-48b3-865b-c4d3edac97eb",
+      "created_at": "2026-12-16T09:50:32.538929Z",
+      "updated_at": "2026-12-16T09:50:32.538960Z",
+      "user_id": "bench-user",
+      "situation": "Continuing unsustainable long work hours until the pilot is completed",
+      "decision": "Continue working late nights and short sleep until the pilot is finished",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c19",
+          "utterance_id": "375fc4f2-355a-43df-aaf8-e684e1322af1",
+          "text": "Kabir: Just till the pilot. Then we'll rest.",
+          "said_at": "2026-05-04T10:00:30+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "76ce3079-02b2-48c0-9165-ad7801b67a77",
+      "created_at": "2026-12-16T09:49:43.919304Z",
+      "updated_at": "2026-12-16T09:49:43.919334Z",
+      "user_id": "bench-user",
+      "situation": "Going to the stadium for the final match",
+      "decision": "Book tickets for the stadium final",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c18",
+          "utterance_id": "1bc7576f-45c3-4924-b0f6-9d8c834da447",
+          "text": "Kabir: Book the tickets, I'm in.",
+          "said_at": "2026-04-26T21:00:30+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "0771301e-713d-4cac-bec7-16a71da82780",
+      "created_at": "2026-12-16T09:49:41.890444Z",
+      "updated_at": "2026-12-16T09:52:44.186045Z",
+      "user_id": "bench-user",
+      "situation": "Office location search as incubator desk ends",
+      "decision": "Consider renting a small office in HSR Layout",
+      "outcome": "Rent is forty five thousand a month and the team has moved into the office",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c17",
+          "utterance_id": "47ac39eb-ccc7-4cb3-a724-9d21bfd1868f",
+          "text": "Kabir: We're looking at a small office in HSR Layout.",
+          "said_at": "2026-04-21T18:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c27",
+          "utterance_id": "67fe29f8-9ba2-4cd2-ae52-7cae6795adab",
+          "text": "Kabir: Feels real now. Rent is forty five thousand a month.",
+          "said_at": "2026-07-01T10:00:10+05:30"
+        },
+        {
+          "session_id": "c27",
+          "utterance_id": "b11b262e-5951-4e39-bbee-e6a873ccbe2f",
+          "text": "Riya: First day in the HSR Layout office! Third floor, 27th Main.",
+          "said_at": "2026-07-01T10:00:00+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "cea217f3-3681-4f3f-bc3b-921914c38c7e",
+      "created_at": "2026-12-16T09:49:23.510198Z",
+      "updated_at": "2026-12-16T09:51:55.744572Z",
+      "user_id": "bench-user",
+      "situation": "Reconsider enclosure supplier due to high defect rate",
+      "decision": "Consider switching from Precision Moulds to Kaveri Tooling",
+      "outcome": "Trial lot defect rate was one percent, far better than the earlier twelve percent, confirming Precision Moulds quality and making the cost worthwhile",
+      "lesson": "Kabir: One percent versus twelve. Worth every rupee.",
+      "lesson_said": true,
+      "decision_evidence": [
+        {
+          "session_id": "c16",
+          "utterance_id": "5be0ac4f-477d-4788-ae03-48b599c0fed4",
+          "text": "Kabir: Let me think about it this week.",
+          "said_at": "2026-04-17T12:00:30+05:30"
+        },
+        {
+          "session_id": "c22",
+          "utterance_id": "374db64d-62fa-43eb-b03d-93874fe00026",
+          "text": "Kabir: I've decided. We switch the enclosure to Kaveri Tooling.",
+          "said_at": "2026-06-01T10:00:00+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c26",
+          "utterance_id": "176c8e05-61cf-4f21-83d9-3bf76d36c1e4",
+          "text": "Ishaan: Defect rate on the trial lot was one percent.",
+          "said_at": "2026-06-29T15:00:10+05:30"
+        },
+        {
+          "session_id": "c26",
+          "utterance_id": "c050cb0b-10d3-4e46-ac52-7c9454a4acba",
+          "text": "Kabir: One percent versus twelve. Worth every rupee.",
+          "said_at": "2026-06-29T15:00:20+05:30"
+        }
+      ],
+      "lesson_evidence": [
+        {
+          "session_id": "c26",
+          "utterance_id": "c050cb0b-10d3-4e46-ac52-7c9454a4acba",
+          "text": "Kabir: One percent versus twelve. Worth every rupee.",
+          "said_at": "2026-06-29T15:00:20+05:30"
+        }
+      ],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "1a8cab7d-9c3d-41c3-a872-1d1953e0018f",
+        "9073987c-2ba7-4cc5-a983-a69c3abe071a"
+      ],
+      "flags": []
+    },
+    {
+      "id": "58fdfc48-7b8e-49e3-9d8a-fbe0c1ae02f3",
+      "created_at": "2026-12-16T09:49:03.067108Z",
+      "updated_at": "2026-12-16T09:52:52.981764Z",
+      "user_id": "bench-user",
+      "situation": "Assign Ishaan to own courier contracts",
+      "decision": "Ishaan will handle the courier contracts",
+      "outcome": "Ishaan did not sign the courier contracts and the vendor sheet is three weeks old",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c15",
+          "utterance_id": "66566e4e-194d-469b-b9c4-0a70499fe7fe",
+          "text": "Kabir: Ishaan, can you also own the courier contracts?",
+          "said_at": "2026-04-06T10:00:20+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c15",
+          "utterance_id": "ab68c7fd-d377-4052-854e-af679503b487",
+          "text": "Ishaan: Sure, I'll sort it.",
+          "said_at": "2026-04-06T10:00:30+05:30"
+        },
+        {
+          "session_id": "c28",
+          "utterance_id": "649e2dbd-6d7c-4a6c-bde6-0bd86b2b1049",
+          "text": "Kabir: Ishaan, the courier contracts still aren't signed and the vendor sheet is three weeks old.",
+          "said_at": "2026-07-08T17:00:00+05:30"
+        },
+        {
+          "session_id": "c28",
+          "utterance_id": "f89a2bb7-0920-4389-a583-a5350751e42e",
+          "text": "Ishaan: Honestly bro, I don't think operations is for me. I hate the follow-ups.",
+          "said_at": "2026-07-08T17:00:10+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "fa19b5fa-4254-4469-a9cf-e6fa946d9b7d",
+      "created_at": "2026-12-16T09:48:43.400998Z",
+      "updated_at": "2026-12-16T09:54:43.880779Z",
+      "user_id": "bench-user",
+      "situation": "Creating launch film",
+      "decision": "Try producing the launch video in‑house first before hiring an agency",
+      "outcome": "The video was posted on LinkedIn, generating twelve hundred signups on day one and interest from forty schools for the pilot",
+      "lesson": "In‑house video production can drive strong early traction and interest",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c14",
+          "utterance_id": "061c690b-519f-4c6e-abc9-1082b9373187",
+          "text": "Kabir: Next time we try it in-house first.",
+          "said_at": "2026-03-23T10:00:40+05:30"
+        },
+        {
+          "session_id": "c32",
+          "utterance_id": "adc0c9a8-a38d-48b6-85de-cbdd7c2aa57f",
+          "text": "Riya: For the launch video, should we call an agency again?",
+          "said_at": "2026-08-10T10:00:00+05:30"
+        },
+        {
+          "session_id": "c32",
+          "utterance_id": "2b9dbdbb-d22a-4969-b5c7-017cac603eba",
+          "text": "Kabir: No. Remember FrameWorks. Dev, you and I shoot it this weekend.",
+          "said_at": "2026-08-10T10:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c33",
+          "utterance_id": "dcb5e848-df36-4250-81b8-34af0a796299",
+          "text": "Dev: Edited and done. Three days from shoot to final cut.",
+          "said_at": "2026-08-13T18:00:00+05:30"
+        },
+        {
+          "session_id": "c33",
+          "utterance_id": "dd8c8093-d27b-4870-8f4c-ac93e0e1e588",
+          "text": "Kabir: And it cost us basically nothing. Honestly it's better than the FrameWorks film.",
+          "said_at": "2026-08-13T18:00:10+05:30"
+        },
+        {
+          "session_id": "c35",
+          "utterance_id": "68aa8082-06b5-4146-bd43-57bea86ba09c",
+          "text": "Priya: Congratulations on the launch! The video is all over LinkedIn.",
+          "said_at": "2026-08-25T19:00:00+05:30"
+        },
+        {
+          "session_id": "c35",
+          "utterance_id": "58c1b7ce-b96b-4167-be90-fc03661303ff",
+          "text": "Kabir: Twelve hundred signups on day one.",
+          "said_at": "2026-08-25T19:00:10+05:30"
+        },
+        {
+          "session_id": "c35",
+          "utterance_id": "f41cd30b-cd8e-4549-96d9-9eeea9c256c7",
+          "text": "Riya: And forty schools asked about the pilot.",
+          "said_at": "2026-08-25T19:00:20+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "5e9a20e4-62aa-4bc5-a540-39640e30a97d"
+      ],
+      "flags": []
+    },
+    {
+      "id": "68a6d93e-c0da-4455-873c-87273889e927",
+      "created_at": "2026-12-16T09:48:22.872701Z",
+      "updated_at": "2026-12-16T09:48:22.872735Z",
+      "user_id": "bench-user",
+      "situation": "Send pitch deck to interested funds after demo day",
+      "decision": "Send the deck to three funds and Kestrel's associate tonight",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c13",
+          "utterance_id": "f901baf6-93bd-40da-b76c-b36bd85006ee",
+          "text": "Kabir: I'll send the deck tonight.",
+          "said_at": "2026-03-14T18:00:30+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "e31bc96a-ab0d-4d41-b27a-4a9c4b83f5dd",
+      "created_at": "2026-12-16T09:47:23.851627Z",
+      "updated_at": "2026-12-16T09:55:41.501016Z",
+      "user_id": "bench-user",
+      "situation": "First call with Anil, a potential investor, after arranging demo day attendance",
+      "decision": "Delay pitching to Anil until after having a working demo and user traction, and plan to come back with numbers",
+      "outcome": "Anil expressed interest in a seed round after seeing the traction",
+      "lesson": "Having traction before pitching leads to investor interest",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c10",
+          "utterance_id": "7d6d4d2a-4fdf-459d-b8b1-19a664a3d3ef",
+          "text": "Kabir: Understood. I'll come back with numbers.",
+          "said_at": "2026-03-02T17:00:50+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c38",
+          "utterance_id": "2140965b-e56f-40d4-9cb1-2bc4fa922f1e",
+          "text": "Anil: Twelve hundred signups and forty schools in the pilot. That's the traction I asked for.",
+          "said_at": "2026-09-15T17:00:00+05:30"
+        },
+        {
+          "session_id": "c38",
+          "utterance_id": "5a90f0f0-0bb2-442d-9d42-f9f9fdea1597",
+          "text": "Anil: Let's talk about a seed round. Can you send the data room by Friday?",
+          "said_at": "2026-09-15T17:00:20+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "39bc3d57-3ecb-47a8-8dfe-71d827579c03"
+      ],
+      "flags": []
+    },
+    {
+      "id": "072b1668-69e4-4214-8e52-9a55d2e4a377",
+      "created_at": "2026-12-16T09:47:18.836595Z",
+      "updated_at": "2026-12-16T09:47:18.836657Z",
+      "user_id": "bench-user",
+      "situation": "FrameWorks agency deadline adjustment",
+      "decision": "\"Kabir: Demo day is the fourteenth of March, Tanmay. I need it by the seventh at the latest.\"",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c09",
+          "utterance_id": "63d1f07e-3dfb-48d3-96d6-516bccec48d1",
+          "text": "Kabir: Demo day is the fourteenth of March, Tanmay. I need it by the seventh at the latest.",
+          "said_at": "2026-02-25T15:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": [
+        "decision: figure not in cited lines, replaced by them"
+      ]
+    },
+    {
+      "id": "4306787e-f234-4013-a0a4-c3e203995a69",
+      "created_at": "2026-12-16T09:46:42.298668Z",
+      "updated_at": "2026-12-16T09:52:52.984586Z",
+      "user_id": "bench-user",
+      "situation": "Hiring Ishaan for operations role starting April with salary to be determined",
+      "decision": "Hire Ishaan for operations, starting April, without a formal interview",
+      "outcome": "Ishaan will leave the company at the end of July",
+      "lesson": "Kabir: I wish I'd tested this before. I hired you because we're friends, not because of the role.",
+      "lesson_said": true,
+      "decision_evidence": [
+        {
+          "session_id": "c07",
+          "utterance_id": "762bb65c-ba7b-4924-9840-35c6ce7dde1b",
+          "text": "Kabir: Done, you're in. We've been friends ten years, I don't need an interview.",
+          "said_at": "2026-02-18T20:00:30+05:30"
+        },
+        {
+          "session_id": "c15",
+          "utterance_id": "ecfe1733-b3bf-4372-bdbb-34d5c9989561",
+          "text": "Ishaan: I've set up the vendor sheet and called both mould suppliers.",
+          "said_at": "2026-04-06T10:00:00+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c28",
+          "utterance_id": "1f2f09e2-e69d-425b-ae5d-937457f2ca6f",
+          "text": "Kabir: Agreed. End of July is your last day.",
+          "said_at": "2026-07-08T17:00:40+05:30"
+        }
+      ],
+      "lesson_evidence": [
+        {
+          "session_id": "c28",
+          "utterance_id": "f7ca1187-ed47-4ec8-8774-c675b113f22e",
+          "text": "Kabir: I wish I'd tested this before. I hired you because we're friends, not because of the role.",
+          "said_at": "2026-07-08T17:00:20+05:30"
+        }
+      ],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "1a8cab7d-9c3d-41c3-a872-1d1953e0018f",
+      "created_at": "2026-12-16T09:46:24.509150Z",
+      "updated_at": "2026-12-16T09:49:23.507400Z",
+      "user_id": "bench-user",
+      "situation": "Precision Moulds enclosure sample quality issue",
+      "decision": "Give Precision Moulds one more batch of enclosure samples before considering alternatives",
+      "outcome": "Third batch had twelve percent defect rate with loose snap fits and cracked hinges, killing the savings from rework.",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c06",
+          "utterance_id": "1ed80fdc-a5e7-4191-80de-0327929eaa09",
+          "text": "Kabir: Let's give Precision one more batch before we panic.",
+          "said_at": "2026-02-09T10:00:30+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c16",
+          "utterance_id": "2e4bc02d-ed51-4b72-9a0f-8f93a4b721e1",
+          "text": "Riya: Third batch: twelve percent defect rate. Snap fits loose, and some cracked at the hinge.",
+          "said_at": "2026-04-17T12:00:00+05:30"
+        },
+        {
+          "session_id": "c16",
+          "utterance_id": "dd6ff2da-aeb8-48d1-a748-5c007f430163",
+          "text": "Kabir: Twelve percent? With the rework that kills the savings completely.",
+          "said_at": "2026-04-17T12:00:10+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [
+        "9073987c-2ba7-4cc5-a983-a69c3abe071a"
+      ],
+      "flags": []
+    },
+    {
+      "id": "5e9a20e4-62aa-4bc5-a540-39640e30a97d",
+      "created_at": "2026-12-16T09:46:22.565968Z",
+      "updated_at": "2026-12-16T09:48:43.397360Z",
+      "user_id": "bench-user",
+      "situation": "Hiring FrameWorks agency for launch film",
+      "decision": "Agree to pay full amount upfront and proceed with the agency",
+      "outcome": "Paid full amount upfront; agency delivered two weeks late and increased total cost to one point six lakh",
+      "lesson": "Kabir: Lesson for me: never pay an agency a hundred percent upfront. Milestones only.",
+      "lesson_said": true,
+      "decision_evidence": [
+        {
+          "session_id": "c05",
+          "utterance_id": "084162be-cc4d-4228-9ba7-c3c16e16c248",
+          "text": "Kabir: Okay, fine, I'll transfer it today. I don't have time to manage a shoot myself.",
+          "said_at": "2026-02-02T11:00:40+05:30"
+        },
+        {
+          "session_id": "c05",
+          "utterance_id": "43c2c195-617d-41ba-a414-21f36532c60f",
+          "text": "Tanmay: We take the full amount upfront, that's our standard for new clients.",
+          "said_at": "2026-02-02T11:00:30+05:30"
+        },
+        {
+          "session_id": "c05",
+          "utterance_id": "d53ff0fe-857a-4cde-9aed-81abad62e678",
+          "text": "Kabir: Three weeks works, demo day is in March. What's the payment structure?",
+          "said_at": "2026-02-02T11:00:20+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c12",
+          "utterance_id": "c5bb8b0d-7350-4024-99ef-39e179c5abb8",
+          "text": "Kabir: That's after demo day! I paid you the full amount a month ago.",
+          "said_at": "2026-03-12T19:00:10+05:30"
+        },
+        {
+          "session_id": "c12",
+          "utterance_id": "6d047cd3-e60c-4725-84e0-6e811035b70f",
+          "text": "Tanmay: I'm sorry. We also need forty thousand more for the extra motion graphics revisions.",
+          "said_at": "2026-03-12T19:00:20+05:30"
+        },
+        {
+          "session_id": "c14",
+          "utterance_id": "92d8ee33-d97f-4fb4-96ba-5e6778bf50f5",
+          "text": "Riya: So FrameWorks delivered yesterday, two weeks late, and the total came to one point six lakh.",
+          "said_at": "2026-03-23T10:00:00+05:30"
+        },
+        {
+          "session_id": "c14",
+          "utterance_id": "03847945-4de4-4462-9486-e7d028e5b3c5",
+          "text": "Kabir: One point two quoted, one point six paid, and it arrived after the event it was made for.",
+          "said_at": "2026-03-23T10:00:10+05:30"
+        }
+      ],
+      "lesson_evidence": [
+        {
+          "session_id": "c14",
+          "utterance_id": "720c82c7-b584-4064-964a-73fbe4bd6dc9",
+          "text": "Kabir: Lesson for me: never pay an agency a hundred percent upfront. Milestones only.",
+          "said_at": "2026-03-23T10:00:20+05:30"
+        }
+      ],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    },
+    {
+      "id": "39bc3d57-3ecb-47a8-8dfe-71d827579c03",
+      "created_at": "2026-12-16T09:46:18.027590Z",
+      "updated_at": "2026-12-16T09:46:18.027673Z",
+      "user_id": "bench-user",
+      "situation": "V-Hub demo day attendance",
+      "decision": "\"Kabir: We'll be there. Do investors attend?\"",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c04",
+          "utterance_id": "1242b09d-4848-4007-83ee-d39a2e72e862",
+          "text": "Kabir: We'll be there. Do investors attend?",
+          "said_at": "2026-01-20T16:00:10+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": [
+        "decision: figure not in cited lines, replaced by them"
+      ]
+    },
+    {
+      "id": "b0f1c91c-584a-4cc0-9026-a510163fff3f",
+      "created_at": "2026-12-16T09:46:15.214564Z",
+      "updated_at": "2026-12-16T09:46:15.214659Z",
+      "user_id": "bench-user",
+      "situation": "Battery drain issue in app during standup",
+      "decision": "\"Dev: I'll batch the uploads every forty five seconds instead of streaming.\"",
+      "outcome": "",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c03",
+          "utterance_id": "86cc7275-1f99-490a-9e4e-56e55b265db5",
+          "text": "Dev: I'll batch the uploads every forty five seconds instead of streaming.",
+          "said_at": "2026-01-12T10:00:30+05:30"
+        }
+      ],
+      "outcome_evidence": [],
+      "lesson_evidence": [],
+      "status": "open",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": [
+        "decision: figure not in cited lines, replaced by them"
+      ]
+    },
+    {
+      "id": "c234cee8-132b-49fb-8ecd-bf148f34649a",
+      "created_at": "2026-12-16T09:46:13.367316Z",
+      "updated_at": "2026-12-16T09:47:00.701967Z",
+      "user_id": "bench-user",
+      "situation": "",
+      "decision": "Take two days off work to travel home for the surgery",
+      "outcome": "Stayed until Sunday, confirming the time off",
+      "lesson": "",
+      "lesson_said": false,
+      "decision_evidence": [
+        {
+          "session_id": "c02",
+          "utterance_id": "57a0d2a1-18c2-4630-8af6-c295b612dac9",
+          "text": "Kabir: I'll take two days off and come home for it.",
+          "said_at": "2026-01-08T21:30:30+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c08",
+          "utterance_id": "fef6c870-6c19-43b8-8e24-8877e6f0b348",
+          "text": "Maa: The doctor says the surgery went well. He'll walk properly in six weeks.",
+          "said_at": "2026-02-20T13:00:00+05:30"
+        },
+        {
+          "session_id": "c08",
+          "utterance_id": "6ea0ce9e-013e-4c9d-a575-e1d220e4772c",
+          "text": "Kabir: Thank god. I'll stay till Sunday.",
+          "said_at": "2026-02-20T13:00:10+05:30"
+        }
+      ],
+      "lesson_evidence": [],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": [
+        "situation: figure not in cited lines, dropped"
+      ]
+    },
+    {
+      "id": "9073987c-2ba7-4cc5-a983-a69c3abe071a",
+      "created_at": "2026-12-16T09:46:12.000566Z",
+      "updated_at": "2026-12-16T09:50:58.108068Z",
+      "user_id": "bench-user",
+      "situation": "Select enclosure supplier for Lumen band launch",
+      "decision": "Choose Precision Moulds as the enclosure supplier",
+      "outcome": "Cheap tooling cost us two months and the April launch.",
+      "lesson": "Kabir: Cheap tooling cost us two months and the April launch. Pay for quality on anything that touches the hardware.",
+      "lesson_said": true,
+      "decision_evidence": [
+        {
+          "session_id": "c01",
+          "utterance_id": "8c359cdb-f33b-4c6c-b606-b8fede9eed95",
+          "text": "Kabir: Thirty five rupees difference on ten thousand units is three and a half lakh. We go with Precision Moulds.",
+          "said_at": "2026-01-05T10:00:40+05:30"
+        },
+        {
+          "session_id": "c01",
+          "utterance_id": "14cdb670-325b-4a82-b477-236cb896c00b",
+          "text": "Kabir: For the enclosure I'm leaning towards Precision Moulds, they quoted the lowest, around eighty rupees a unit.",
+          "said_at": "2026-01-05T10:00:20+05:30"
+        }
+      ],
+      "outcome_evidence": [
+        {
+          "session_id": "c22",
+          "utterance_id": "4fc2e5c4-514b-4de2-8f29-0cb70b6ba2b8",
+          "text": "Kabir: Cheap tooling cost us two months and the April launch. Pay for quality on anything that touches the hardware.",
+          "said_at": "2026-06-01T10:00:30+05:30"
+        }
+      ],
+      "lesson_evidence": [
+        {
+          "session_id": "c22",
+          "utterance_id": "4fc2e5c4-514b-4de2-8f29-0cb70b6ba2b8",
+          "text": "Kabir: Cheap tooling cost us two months and the April launch. Pay for quality on anything that touches the hardware.",
+          "said_at": "2026-06-01T10:00:30+05:30"
+        }
+      ],
+      "status": "resolved",
+      "basis": "proposed",
+      "retired_reason": null,
+      "applies": [],
+      "flags": []
+    }
+  ]
+}

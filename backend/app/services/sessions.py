@@ -44,6 +44,7 @@ from app.models.people import LabelMeans
 from app.services.tasks import TaskService
 
 if TYPE_CHECKING:  # avoids a cycle: ReviewService holds TaskService
+    from app.services.experiences import ExperienceService
     from app.services.review import ReviewService
 
 logger = get_logger(__name__)
@@ -73,6 +74,7 @@ class SessionService:
         approval: ApprovalService,
         utterances: UtteranceService | None = None,
         vectors: VectorIndex | None = None,
+        experiences: "ExperienceService | None" = None,
         people: PersonService | None = None,
         reviews: "ReviewService | None" = None,
         blobs: BlobStore,
@@ -84,6 +86,7 @@ class SessionService:
         self._approval = approval
         self._utterances = utterances
         self._vectors = vectors
+        self._experiences = experiences
         self._people = people
         self._reviews = reviews
         self._sessions = sessions
@@ -425,6 +428,13 @@ class SessionService:
         # happened, and erasing that would misrepresent history.
         actions_deleted = await self._approval.delete_for_session(session_id)
         await self._sessions.delete(session.id)
+        # Experiences quote this conversation's lines verbatim; those quotes
+        # go, and an experience whose decision was said here goes with them.
+        experiences_deleted = (
+            await self._experiences.forget_session(session.id)
+            if self._experiences is not None
+            else 0
+        )
         # Vectors are copies of the meaning of what was erased. The
         # conversation's own go by prefix; memory and task vectors go
         # wholesale, because which memories died with it is not reported
@@ -437,6 +447,7 @@ class SessionService:
                     vector_key("s", session.id),
                     "m:",
                     "t:",
+                    "x:",
                 ],
             )
             if self._vectors is not None
@@ -447,6 +458,7 @@ class SessionService:
             logger,
             "session.deleted",
             vectors_deleted=vectors_deleted,
+            experiences_deleted=experiences_deleted,
             session_id=session_id,
             segments_deleted=len(segments),
             memories_deleted=memories_deleted,

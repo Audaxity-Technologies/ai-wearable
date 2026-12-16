@@ -22,6 +22,8 @@ from app.models.tasks import Task
 from app.models.users import Device, User
 from app.models.people import Person
 from app.models.saved import SavedItem
+from app.models.experiences import ConsolidationState, Experience
+from app.services.experiences import ExperienceService
 from app.models.utterances import Utterance
 from app.models.voice import VoiceProfile
 from app.repositories.blob import LocalBlobStore
@@ -84,6 +86,8 @@ class Container:
     utterances_repo: JsonRepository[Utterance]
     chat_threads_repo: JsonRepository[ChatThread]
     saved_repo: JsonRepository[SavedItem]
+    experiences_repo: JsonRepository[Experience]
+    experience_service: ExperienceService
     blobs: LocalBlobStore
     driver: TranscriptionDriver
     llm: LLMDriver
@@ -185,6 +189,12 @@ def build_container(
     )
     saved_repo: JsonRepository[SavedItem] = JsonRepository(
         settings.data_dir / "store" / "saved.json", SavedItem
+    )
+    experiences_repo: JsonRepository[Experience] = JsonRepository(
+        settings.store_dir / "experiences.json", Experience, cipher=cipher
+    )
+    consolidation_repo: JsonRepository[ConsolidationState] = JsonRepository(
+        settings.store_dir / "consolidation.json", ConsolidationState, cipher=cipher
     )
     utterances_repo: JsonRepository[Utterance] = JsonRepository(
         settings.store_dir / "utterances.json", Utterance,
@@ -296,8 +306,18 @@ def build_container(
         tasks=tasks_repo,
         utterances=utterances_repo,
         vectors=vectors,
+        experiences=experiences_repo,
     )
     ask_service = AskService(retrieval=retrieval_service, driver=llm_driver)
+    experience_service = ExperienceService(
+        experiences=experiences_repo,
+        state=consolidation_repo,
+        sessions=sessions_repo,
+        analyses=analyses_repo,
+        utterances=utterances_repo,
+        llm=llm_driver,
+        retrieval=retrieval_service,
+    )
     auth_service = AuthService(
         users=users_repo, devices=devices_repo, settings=settings
     )
@@ -340,6 +360,7 @@ def build_container(
         approval=approval_service,
         utterances=utterance_service,
         vectors=vectors,
+        experiences=experience_service,
         people=person_service,
         reviews=review_service,
         blobs=blobs,
@@ -365,6 +386,8 @@ def build_container(
         people_repo=people_repo,
         utterances_repo=utterances_repo,
         saved_repo=saved_repo,
+        experiences_repo=experiences_repo,
+        experience_service=experience_service,
         blobs=blobs,
         cipher=cipher,
         driver=transcription_driver,

@@ -18,6 +18,8 @@ class SourceKind(StrEnum):
     CONVERSATION = "conversation"
     MEMORY = "memory"
     TASK = "task"
+    #: A decision, its outcome and lesson, citing the lines it rests on.
+    EXPERIENCE = "experience"
 
 
 class RetrievedItem(BaseModel):

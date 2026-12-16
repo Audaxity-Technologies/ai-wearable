@@ -68,6 +68,7 @@ from app.core.time_utils import utc_now
 from app.models.analysis import ConversationAnalysis
 from app.models.ask import RetrievalResult, RetrievedItem, SourceKind
 from app.models.domain import Session
+from app.models.experiences import Experience
 from app.models.memory import Memory
 from app.models.tasks import Task, TaskStatus
 from app.models.utterances import Utterance
@@ -167,12 +168,18 @@ class _Candidate(NamedTuple):
     particular. It cannot for a conversation or a memory: being recent or
     corroborated is not a reason to answer a question it has nothing to do
     with.
+
+    `needs_meaning` says a shared word is not enough to admit the row when
+    embeddings are available: it must be about the question. Set for
+    experiences, which are offered as advice - measured, "where do we work
+    from?" admitted "took two days off work for the surgery" on "work".
     """
 
     item: RetrievedItem
     fields: dict[str, str]
     prior: float
     prior_alone: bool
+    needs_meaning: bool = False
 
 
 class RetrievalService:
@@ -185,6 +192,7 @@ class RetrievalService:
         tasks: Repository[Task],
         utterances: Repository[Utterance] | None = None,
         vectors: VectorIndex | None = None,
+        experiences: Repository[Experience] | None = None,
     ) -> None:
         self._sessions = sessions
         self._analyses = analyses
@@ -192,6 +200,7 @@ class RetrievalService:
         self._tasks = tasks
         self._utterances = utterances
         self._vectors = vectors
+        self._experiences = experiences
 
     async def retrieve(
         self,
@@ -219,6 +228,10 @@ class RetrievalService:
             candidates.append(self._memory(memory))
         for task in await self._tasks.list(**filters):
             candidates.append(self._task(task, wants_tasks))
+        if self._experiences is not None:
+            for experience in await self._experiences.list(**filters):
+                if not experience.is_retired:
+                    candidates.append(self._experience(experience))
 
         # Document frequency spans every retrievable row, including the ones
         # that will score zero: a term they all contain is uninformative
@@ -254,8 +267,11 @@ class RetrievalService:
                 item.score = round(total + candidate.prior, 3)
             else:
                 similarity, evidence = semantic.get(item.id, (None, []))
+                meant = similarity is not None and similarity >= SEMANTIC_FLOOR
                 admitted = (
-                    (similarity is not None and similarity >= SEMANTIC_FLOOR)
+                    meant
+                    if candidate.needs_meaning
+                    else meant
                     or total > 0
                     or (candidate.prior_alone and candidate.prior)
                 )
@@ -323,6 +339,11 @@ class RetrievalService:
                 elif item.kind is SourceKind.MEMORY:
                     key = vector_key("m", item.id)
                     texts[key] = f"{item.title}. {candidate.fields[CONTENT]}"
+                elif item.kind is SourceKind.EXPERIENCE:
+                    key = vector_key("x", item.id)
+                    texts[key] = (
+                        f"{candidate.fields[TITLE]}. {candidate.fields[CONTENT]}"
+                    )
                 else:
                     key = vector_key("t", item.id)
                     texts[key] = item.title
@@ -415,6 +436,59 @@ class RetrievalService:
             },
             prior=self._recency_bonus(session.started_at),
             prior_alone=False,
+        )
+
+    def _experience(self, experience: Experience) -> _Candidate:
+        """A decision with what came of it: the advisor's material.
+
+        Its quotes are the person's own lines, lesson first - an answer that
+        cites an experience cites what was said, not the summary of it.
+        """
+        lesson = ""
+        if experience.lesson:
+            lesson = (
+                f" Lesson (their words): {experience.lesson}"
+                if experience.lesson_said
+                else f" Lesson (inferred from the outcome): {experience.lesson}"
+            )
+        outcome = (
+            f" Outcome: {experience.outcome}."
+            if experience.outcome
+            else " Outcome: not yet known."
+        )
+        quotes = [
+            e.text
+            for e in (
+                *experience.lesson_evidence,
+                *experience.outcome_evidence,
+                *experience.decision_evidence,
+            )
+        ]
+        return _Candidate(
+            item=RetrievedItem(
+                label=0,
+                kind=SourceKind.EXPERIENCE,
+                id=experience.id,
+                session_id=(
+                    experience.decision_evidence[0].session_id
+                    if experience.decision_evidence
+                    else None
+                ),
+                title=experience.decision,
+                content=f"Decision: {experience.decision}.{outcome}{lesson}",
+                quotes=list(dict.fromkeys(quotes))[:6],
+                occurred_at=experience.decided_at,
+            ),
+            fields={
+                TITLE: f"{experience.situation} {experience.decision}",
+                CONTENT: f"{experience.outcome} {experience.lesson}",
+                QUOTE: " ".join(quotes),
+                TRANSCRIPT: "",
+            },
+            # Confirmed by the person outranks proposed, on a tie.
+            prior=1.0 if experience.basis.value == "decided" else 0.0,
+            prior_alone=False,
+            needs_meaning=True,
         )
 
     def _memory(self, memory: Memory) -> _Candidate:
