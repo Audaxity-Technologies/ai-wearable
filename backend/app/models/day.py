@@ -259,3 +259,69 @@ class DayRecap(BaseModel):
         return not (
             self.commitments or self.decisions or self.asks or self.still_open
         )
+
+
+# --- the Lifeline ------------------------------------------------------------
+#
+# One day as a growing line: a trunk of time, and a branch per conversation.
+# Built from the same arcs as the ring, so the two views cannot disagree.
+
+
+class LifelineItem(BaseModel):
+    """Something said in a branch that is worth a node on it."""
+
+    act: str
+    title: str
+    quote: str
+
+
+class LifelineBranch(BaseModel):
+    session_id: str
+    title: str | None = None
+    start: dt.datetime
+    end: dt.datetime
+    #: Still being recorded: the branch is drawn growing.
+    live: bool = False
+    status: str
+    people: list[str] = Field(default_factory=list)
+    place: str | None = None
+    talk_s: float = 0.0
+    items: list[LifelineItem] = Field(default_factory=list)
+
+
+class LifelineGap(BaseModel):
+    """A stretch between branches with nothing recorded. Drawn, never hidden."""
+
+    start: dt.datetime
+    end: dt.datetime
+
+
+class LifelineDay(BaseModel):
+    date: dt.date
+    tz: str
+    is_today: bool
+    now: dt.datetime | None = None
+    branches: list[LifelineBranch] = Field(default_factory=list)
+    gaps: list[LifelineGap] = Field(default_factory=list)
+    talks: int = 0
+    talk_s: float = 0.0
+    promises: int = 0
+    decisions: int = 0
+    asks: int = 0
+    people: list[str] = Field(default_factory=list)
+
+
+class LifeDay(BaseModel):
+    """One day in the Life view or the calendar: is anything there, and how much."""
+
+    date: dt.date
+    talks: int = 0
+    talk_s: float = 0.0
+    promises: int = 0
+
+
+class LifeSpan(BaseModel):
+    """Every day from the first recording to today, oldest first."""
+
+    first: dt.date | None = None
+    days: list[LifeDay] = Field(default_factory=list)

@@ -14,3 +14,7 @@ email-validator>=2.2
 cryptography>=46,<51
 # Vector index arithmetic (app/services/embeddings/index.py).
 numpy>=2.0
+# Postgres storage and the pgvector index (STORAGE_BACKEND=postgres,
+# VECTOR_BACKEND=pgvector). Unused, and harmless, on the JSON store.
+psycopg[binary]>=3.2
+pgvector>=0.3

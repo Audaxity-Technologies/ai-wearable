@@ -20,7 +20,8 @@
  * checking.
  */
 
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useWeeklyReview } from '@/api/hooks';
 import type { DayLine } from '@/api/types';
@@ -33,7 +34,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, radius, space, type } from '@/ui/theme';
+import { colors, radius, space, type, themed } from '@/ui/theme';
 
 function spanLabel(seconds: number): string {
   const total = Math.round(seconds);
@@ -232,7 +233,7 @@ function Bar({ line, peak }: { line: DayLine; peak: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl },
   figure: {
     fontSize: 24,
@@ -243,4 +244,4 @@ const styles = StyleSheet.create({
   bars: { marginTop: space.lg, alignItems: 'flex-end', gap: space.xs },
   barTrack: { height: 56, justifyContent: 'flex-end' },
   bar: { width: 18, borderRadius: radius.sm },
-});
+}));

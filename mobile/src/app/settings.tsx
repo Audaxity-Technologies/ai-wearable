@@ -1,14 +1,15 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   Switch,
   TextInput,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import {
   useApi,
@@ -31,9 +32,12 @@ import {
 import { GoogleCard } from '@/ui/GoogleCard';
 import { StorageCard } from '@/ui/StorageCard';
 import { VoiceCard } from '@/ui/VoiceCard';
-import { colors, radius, space, type } from '@/ui/theme';
+import { Icon } from '@/ui/Icon';
+import { Tap } from '@/ui/motion';
+import { colors, radius, space, type, themed } from '@/ui/theme';
 
 export default function SettingsScreen() {
+  const router = useRouter();
   const settings = useSettings();
   const health = useHealth();
   const api = useApi();
@@ -172,6 +176,8 @@ export default function SettingsScreen() {
               <Switch
                 value={settings.capturePlace}
                 onValueChange={(next) => void togglePlace(next)}
+                trackColor={{ false: colors.line, true: colors.mint }}
+                thumbColor={settings.capturePlace ? colors.ink : colors.surface}
               />
             </Row>
             <Text style={[type.dim, { marginTop: space.xs }]}>
@@ -322,6 +328,51 @@ export default function SettingsScreen() {
           </Card>
 
           <Card>
+            <Text style={type.heading}>Look</Text>
+            <Text style={[type.dim, { marginTop: space.sm }]}>
+              Light, dark, or whatever your phone is set to.
+            </Text>
+            <View style={styles.themeRow}>
+              {(
+                [
+                  { key: 'system', label: 'Auto', icon: 'contrast' },
+                  { key: 'light', label: 'Light', icon: 'light_mode' },
+                  { key: 'dark', label: 'Dark', icon: 'dark_mode' },
+                ] as const
+              ).map((option) => {
+                const on = settings.themeMode === option.key;
+                return (
+                  <Tap
+                    key={option.key}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    onPress={() => void settings.set({ themeMode: option.key })}
+                    style={[styles.themeOption, on && styles.themeOptionOn]}
+                  >
+                    <Icon name={option.icon} size={22} color={on ? colors.onInk : colors.text} />
+                    <Text style={[styles.themeLabel, on && { color: colors.onInk }]}>
+                      {option.label}
+                    </Text>
+                  </Tap>
+                );
+              })}
+            </View>
+          </Card>
+
+          <Card>
+            <Text style={type.heading}>Tour</Text>
+            <Text style={[type.dim, { marginTop: space.sm }]}>
+              The four-page introduction to what Audaxity can do.
+            </Text>
+            <Button
+              title="Show the tour again"
+              variant="secondary"
+              onPress={() => router.push('/welcome')}
+              style={{ marginTop: space.md }}
+            />
+          </Card>
+
+          <Card>
             <Text style={type.heading}>Privacy</Text>
             <Text style={[type.dim, { marginTop: space.sm }]}>
               Recording is always visible while it runs, and stopping is one
@@ -341,7 +392,7 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg },
   input: {
     marginTop: space.md,
@@ -354,4 +405,15 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
     fontSize: 15,
   },
-});
+  themeRow: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
+  themeOption: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: space.md,
+    borderRadius: radius.lg,
+    backgroundColor: colors.surfaceAlt,
+  },
+  themeOptionOn: { backgroundColor: colors.ink },
+  themeLabel: { fontSize: 13, fontWeight: '600', color: colors.text },
+}));

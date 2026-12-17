@@ -20,6 +20,8 @@ import type {
   AskResult,
   CaptureReceipt,
   DayRecap,
+  LifelineDay,
+  LifeSpan,
   DayRing,
   DaySummaryList,
   NoticingList,
@@ -470,6 +472,13 @@ export class AudaxityApi {
       date: date ?? undefined,
       tz: tz ?? undefined,
     });
+
+  /** One day as a line with a branch per conversation. Today by default. */
+  lifeline = (date?: string | null) =>
+    this.request<LifelineDay>('/lifeline', undefined, { date: date ?? undefined });
+
+  /** Every day since the first recording, oldest first. */
+  life = () => this.request<LifeSpan>('/lifeline/life');
 
   // --- storage ---
   storageReport = () => this.request<StorageReport>('/storage');

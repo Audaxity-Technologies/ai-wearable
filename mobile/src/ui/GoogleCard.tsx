@@ -27,7 +27,8 @@
  */
 
 import { useCallback, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, View } from 'react-native';
+import { Text } from './Text';
 
 import type { AudaxityApi } from '../api/client';
 import { Badge, Button, Card, Row } from './components';

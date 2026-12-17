@@ -45,6 +45,12 @@ from app.models.analysis import (
 )
 from app.models.noticing import DayLine, WeeklyReview
 from app.models.day import (
+    LifeDay,
+    LifelineBranch,
+    LifelineDay,
+    LifelineGap,
+    LifelineItem,
+    LifeSpan,
     MINUTES_IN_DAY,
     DayArc,
     DayMoment,
@@ -148,6 +154,15 @@ def _pick_highlights(
         )
         for row in chosen
     ]
+
+
+#: Acts worth a node on a Lifeline branch. Suggestions and questions are
+#: not things that happened.
+LIFELINE_ACTS = {"commitment", "decision", "assignment", "requirement"}
+#: An unrecorded stretch this long or longer is drawn as a gap.
+LIFELINE_GAP = dt.timedelta(minutes=20)
+#: The Life view goes back at most this far (ten years of days).
+MAX_LIFE_DAYS = 3650
 
 
 class DayService:
@@ -317,6 +332,151 @@ class DayService:
         for bucket in (recap.commitments, recap.decisions, recap.asks):
             bucket.sort(key=lambda moment: moment.when)
         return recap
+
+    async def lifeline(
+        self,
+        *,
+        user_id: str,
+        tz: str,
+        date: dt.date | None = None,
+        now: dt.datetime | None = None,
+    ) -> LifelineDay:
+        """One day as a trunk of time with a branch per conversation.
+
+        A branch spans its session's arcs on this day. A session still open
+        today is a live branch even before its first segment arrives, so
+        the line starts growing the moment recording starts. Gaps of
+        `LIFELINE_GAP` or more between branches are returned, because an
+        unrecorded afternoon must look unrecorded, not absent.
+        """
+        zone = ZoneInfo(validate_timezone(tz))
+        moment = (now or utc_now()).astimezone(zone)
+        target = date or moment.date()
+        day_start, day_end = _day_bounds(target, tz)
+        is_today = target == moment.date()
+        ring = await self.ring(user_id=user_id, tz=tz, date=target, now=now)
+
+        spans: dict[str, list] = defaultdict(list)
+        for arc in ring.arcs:
+            spans[arc.session_id].append(arc)
+        session_ids = set(spans)
+        if is_today:
+            for session in await self._sessions.list(user_id=user_id):
+                if session.status is SessionStatus.OPEN and day_start <= session.started_at < day_end:
+                    session_ids.add(session.id)
+        sessions = await self._session_index(session_ids)
+        analyses = {}
+        if self._analyses is not None and session_ids:
+            for analysis in await self._analyses.list():
+                if analysis.session_id in session_ids:
+                    analyses[analysis.session_id] = analysis
+
+        def at(minutes: float) -> dt.datetime:
+            return day_start + dt.timedelta(minutes=minutes)
+
+        branches: list[LifelineBranch] = []
+        for sid in session_ids:
+            session = sessions.get(sid)
+            arcs = spans.get(sid, [])
+            live = bool(session and session.status is SessionStatus.OPEN and is_today)
+            start = at(min(a.start_min for a in arcs)) if arcs else (
+                session.started_at if session else day_start)
+            end = at(max(a.end_min for a in arcs)) if arcs else start
+            if live:
+                end = max(end, moment)
+            people: list[str] = []
+            for a in arcs:
+                for name in a.people:
+                    if name not in people:
+                        people.append(name)
+            place = next((a.place_name for a in arcs if a.place_name), None)
+            items: list[LifelineItem] = []
+            analysis = analyses.get(sid)
+            if analysis is not None:
+                for item in analysis.items:
+                    if item.act.value in LIFELINE_ACTS:
+                        items.append(LifelineItem(
+                            act=item.act.value, title=item.title, quote=item.source_quote))
+            branches.append(LifelineBranch(
+                session_id=sid,
+                title=(session.title if session else None) or (analysis.title if analysis else None),
+                start=start,
+                end=end,
+                live=live,
+                status=(session.status.value if session else "ready"),
+                people=people,
+                place=place,
+                talk_s=round(sum(a.talk_s for a in arcs), 1),
+                items=items,
+            ))
+        branches.sort(key=lambda b: b.start)
+
+        gaps: list[LifelineGap] = []
+        for before, after in zip(branches, branches[1:]):
+            if after.start - before.end >= LIFELINE_GAP:
+                gaps.append(LifelineGap(start=before.end, end=after.start))
+        if is_today and branches and not branches[-1].live and moment - branches[-1].end >= LIFELINE_GAP:
+            gaps.append(LifelineGap(start=branches[-1].end, end=moment))
+
+        all_items = [i for b in branches for i in b.items]
+        return LifelineDay(
+            date=target,
+            tz=tz,
+            is_today=is_today,
+            now=moment if is_today else None,
+            branches=branches,
+            gaps=gaps,
+            talks=len(branches),
+            talk_s=round(sum(b.talk_s for b in branches), 1),
+            promises=sum(1 for i in all_items if i.act == SpeechAct.COMMITMENT.value),
+            decisions=sum(1 for i in all_items if i.act == SpeechAct.DECISION.value),
+            asks=sum(1 for i in all_items if i.act == SpeechAct.ASSIGNMENT.value),
+            people=[p.name for p in ring.people if p.present],
+        )
+
+    async def life(
+        self,
+        *,
+        user_id: str,
+        tz: str,
+        now: dt.datetime | None = None,
+    ) -> LifeSpan:
+        """Every day from the first conversation to today, oldest first.
+
+        Empty days are included: the Life view is a calendar of a life, and
+        a gap is part of it.
+        """
+        zone = ZoneInfo(validate_timezone(tz))
+        today = (now or utc_now()).astimezone(zone).date()
+        sessions = await self._sessions.list(user_id=user_id)
+        if not sessions:
+            return LifeSpan()
+        first = min(s.started_at for s in sessions).astimezone(zone).date()
+        first = max(first, today - dt.timedelta(days=MAX_LIFE_DAYS - 1))
+        by_day: dict[dt.date, LifeDay] = {}
+        session_day: dict[str, dt.date] = {}
+        for session in sessions:
+            day = session.started_at.astimezone(zone).date()
+            if day < first:
+                continue
+            row = by_day.setdefault(day, LifeDay(date=day))
+            row.talks += 1
+            row.talk_s += session.duration_s or 0.0
+            session_day[session.id] = day
+        if self._analyses is not None:
+            for analysis in await self._analyses.list():
+                day = session_day.get(analysis.session_id)
+                if day is not None:
+                    by_day[day].promises += sum(
+                        1 for i in analysis.items if i.act is SpeechAct.COMMITMENT)
+        out: list[LifeDay] = []
+        day = first
+        while day <= today:
+            row = by_day.get(day, LifeDay(date=day))
+            row.talk_s = round(row.talk_s, 1)
+            out.append(row)
+            day += dt.timedelta(days=1)
+        return LifeSpan(first=first, days=out)
 
     async def review_week(
         self,

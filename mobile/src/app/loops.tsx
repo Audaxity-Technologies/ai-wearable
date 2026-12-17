@@ -16,7 +16,8 @@
  *    and nothing on this screen may imply that it does.
  */
 
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useOpenLoops, useVoiceStatus } from '../api/hooks';
 import type { OpenLoop } from '../api/types';

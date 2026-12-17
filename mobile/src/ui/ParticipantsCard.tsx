@@ -18,7 +18,8 @@
  */
 
 import { useCallback, useState } from 'react';
-import { Text, TextInput } from 'react-native';
+import { TextInput } from 'react-native';
+import { Text } from './Text';
 
 import { useAddParticipant, useRemoveParticipant } from '../api/hooks';
 import type { Participation } from '../api/types';

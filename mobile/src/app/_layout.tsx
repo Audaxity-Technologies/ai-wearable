@@ -7,8 +7,27 @@ import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef } from 'react';
 import {
+  BricolageGrotesque_300Light,
+  BricolageGrotesque_600SemiBold,
+  BricolageGrotesque_700Bold,
+  BricolageGrotesque_800ExtraBold,
+} from '@expo-google-fonts/bricolage-grotesque';
+import {
+  InstrumentSerif_400Regular,
+  InstrumentSerif_400Regular_Italic,
+} from '@expo-google-fonts/instrument-serif';
+import {
+  Inter_400Regular,
+  Inter_500Medium,
+  Inter_600SemiBold,
+  Inter_700Bold,
+} from '@expo-google-fonts/inter';
+import { useFonts } from 'expo-font';
+import * as SystemUI from 'expo-system-ui';
+import {
   ActivityIndicator,
   AppState,
+  useColorScheme,
   View,
   type AppStateStatus,
 } from 'react-native';
@@ -24,7 +43,7 @@ import { hasPendingShare, onShared } from '@/../modules/share-intent';
 import { useHydrateSession, useIsSignedIn } from '@/store/session';
 import { useHydrateSettings, useSettings } from '@/store/settings';
 import { useWakeStore } from '@/store/wake';
-import { colors } from '@/ui/theme';
+import { applyScheme, colors, currentScheme, font, paletteFor, themeVersion } from '@/ui/theme';
 
 configureNotificationHandler();
 
@@ -50,6 +69,30 @@ export default function RootLayout() {
   const router = useRouter();
   const armWake = useWakeStore((s) => s.arm);
   const handled = useRef(false);
+
+  const [fontsReady] = useFonts({
+    BricolageGrotesque_300Light,
+    BricolageGrotesque_600SemiBold,
+    BricolageGrotesque_700Bold,
+    BricolageGrotesque_800ExtraBold,
+    InstrumentSerif_400Regular,
+    InstrumentSerif_400Regular_Italic,
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+
+  // Light or dark: the phone's choice unless Settings overrides it. Applied
+  // during render, before any screen reads a colour, and only on a change.
+  const themeMode = useSettings((state) => state.themeMode);
+  const systemScheme = useColorScheme();
+  const scheme =
+    themeMode === 'system' ? (systemScheme === 'light' ? 'light' : 'dark') : themeMode;
+  if (scheme !== currentScheme() || themeVersion() === 0) applyScheme(scheme);
+  useEffect(() => {
+    void SystemUI.setBackgroundColorAsync(colors.bg);
+  }, [scheme]);
   const sharedHandled = useRef(false);
 
   const client = useMemo(
@@ -175,7 +218,7 @@ export default function RootLayout() {
     });
   }, [router, armWake]);
 
-  if (!settingsReady || !sessionReady) {
+  if (!settingsReady || !sessionReady || !fontsReady) {
     return (
       <View
         style={{ flex: 1, backgroundColor: colors.bg, justifyContent: 'center' }}
@@ -188,13 +231,21 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={client}>
-        <StatusBar style="light" />
+        <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
         <Stack
+          // A new key per theme remounts every screen, so each one redraws
+          // from the new colours (see `themed` in ui/theme). It must come
+          // from `scheme`, a value React tracks: the compiler caches JSX
+          // built from plain function calls, so a key from
+          // `themeVersion()` never changed and the switch half-applied.
+          key={`theme-${scheme}`}
           screenOptions={{
-            headerStyle: { backgroundColor: colors.bg },
-            headerTintColor: colors.text,
-            headerTitleStyle: { fontWeight: '600' },
-            contentStyle: { backgroundColor: colors.bg },
+            headerStyle: { backgroundColor: paletteFor(scheme).bg },
+            headerTintColor: paletteFor(scheme).text,
+            headerTitleStyle: { fontFamily: font.displayMedium, fontSize: 19 },
+            contentStyle: { backgroundColor: paletteFor(scheme).bg },
+            headerShadowVisible: false,
+            animation: 'slide_from_right',
           }}
         >
           <Stack.Protected guard={signedIn}>
@@ -227,6 +278,10 @@ export default function RootLayout() {
               options={{ title: 'Before you meet' }}
             />
             <Stack.Screen name="save" options={{ title: 'Save this' }} />
+            <Stack.Screen
+              name="welcome"
+              options={{ headerShown: false, animation: 'fade', gestureEnabled: false }}
+            />
           </Stack.Protected>
 
           <Stack.Protected guard={!signedIn}>

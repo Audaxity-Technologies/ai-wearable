@@ -292,3 +292,22 @@ async def test_no_retry_when_some_items_survived() -> None:
     assert result.items
     assert any("not found" in d.reason for d in result.dropped)
     assert len(driver.calls) == 1
+
+
+def test_null_lists_from_a_small_model_mean_empty_not_failure() -> None:
+    """gpt-oss-20b, 2026-12-16: `"projects": null` cost a whole analysis."""
+    from app.models.analysis import RawAnalysis
+    from app.services.analysis import AnalysisService
+
+    raw, error = AnalysisService._parse(
+        '{"title": "Call", "summary": null, "participants": null, "projects": null,'
+        ' "topics": null, "media_quotes": null, "items": [{"title": "Send deck",'
+        ' "act": "commitment", "owner": "me", "source_quote": "I will send the deck",'
+        ' "due_raw": null, "project": null}]}'
+    )
+    assert error is None and isinstance(raw, RawAnalysis)
+    assert raw.projects == [] and raw.summary == "" and len(raw.items) == 1
+    # A null where there is no default is still refused.
+    _, error = AnalysisService._parse('{"items": [{"title": null, "act": "commitment",'
+                                      ' "owner": "me", "source_quote": "x"}]}')
+    assert error is not None

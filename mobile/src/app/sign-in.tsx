@@ -13,17 +13,17 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { AudaxityApi } from '@/api/client';
 import { normaliseBaseUrl, useSettings } from '@/store/settings';
 import { useSession } from '@/store/session';
 import { Button, Card, ErrorBanner, Screen } from '@/ui/components';
 import { Wordmark } from '@/ui/Logo';
-import { colors, radius, space, type } from '@/ui/theme';
+import { colors, radius, space, type, themed } from '@/ui/theme';
 
 type Mode = 'sign-in' | 'create';
 
@@ -173,7 +173,7 @@ export default function SignInScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingTop: space.xxl },
   tabs: { flexDirection: 'row', gap: space.sm, marginBottom: space.lg },
   tab: {
@@ -195,4 +195,4 @@ const styles = StyleSheet.create({
     paddingVertical: space.md,
     fontSize: 15,
   },
-});
+}));

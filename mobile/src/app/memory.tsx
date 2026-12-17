@@ -33,10 +33,10 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import {
   useApi,
@@ -55,7 +55,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, formatDate, radius, space, type } from '@/ui/theme';
+import { colors, formatDate, radius, space, type, themed } from '@/ui/theme';
 
 const FILTERS: { label: string; kind?: MemoryKind; conflicts?: boolean }[] = [
   { label: 'All' },
@@ -329,7 +329,7 @@ export default function MemoryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
   filters: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.md },
   filter: {
@@ -372,4 +372,4 @@ const styles = StyleSheet.create({
     padding: space.md,
     textAlignVertical: 'top',
   },
-});
+}));

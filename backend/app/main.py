@@ -24,6 +24,7 @@ from app.api.v1 import (
     auth,
     chat,
     day,
+    lifeline,
     graph,
     health,
     insights,
@@ -228,6 +229,7 @@ def create_app(
     app.include_router(ask.router, prefix="/v1")
     app.include_router(chat.router, prefix="/v1")
     app.include_router(day.router, prefix="/v1")
+    app.include_router(lifeline.router, prefix="/v1")
     app.include_router(insights.router, prefix="/v1")
     app.include_router(saved.router, prefix="/v1")
     app.include_router(experiences.router, prefix="/v1")

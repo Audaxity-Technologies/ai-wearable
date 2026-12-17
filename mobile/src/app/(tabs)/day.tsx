@@ -35,10 +35,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useDay, useDays, useNoticings } from '@/api/hooks';
 import type { DayArc, DayRing, DaySummary } from '@/api/types';
@@ -61,7 +61,7 @@ import {
   placeColours,
   type RingSelection,
 } from '@/ui/DayRing';
-import { colors, radius, space, type } from '@/ui/theme';
+import { colors, radius, space, type, themed } from '@/ui/theme';
 
 /** A place we only knew for less than this share of a stretch is reported
  *  as partial. Naming it outright would claim more than one fix supports. */
@@ -624,7 +624,7 @@ function SelectionCard({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl },
   hint: { textAlign: 'center' },
   centreBig: {
@@ -654,4 +654,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   dot: { width: 5, height: 5, borderRadius: 3, marginTop: 2 },
-});
+}));

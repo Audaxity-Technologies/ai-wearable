@@ -14,9 +14,9 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import {
   useApproveAction,
@@ -43,7 +43,7 @@ import {
   setAlarm,
 } from '@/actions/alarm';
 import { DatePrompt } from '@/ui/DatePrompt';
-import { colors, space, type } from '@/ui/theme';
+import { colors, space, type, themed } from '@/ui/theme';
 
 const TYPE_LABEL: Record<string, string> = {
   reminder: 'Reminder',
@@ -312,6 +312,6 @@ export default function ApprovalsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
-});
+}));

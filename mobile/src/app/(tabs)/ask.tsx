@@ -23,10 +23,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useAsk, useAskByVoice } from '@/api/hooks';
 import type { AskResult } from '@/api/types';
@@ -41,7 +41,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, formatDate, radius, space, type } from '@/ui/theme';
+import { colors, formatDate, radius, space, type, themed } from '@/ui/theme';
 
 const SUGGESTIONS = [
   'What did I promise this week?',
@@ -337,7 +337,7 @@ function Answer({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xl, gap: space.sm },
   suggestion: {
     backgroundColor: colors.surface,
@@ -365,4 +365,4 @@ const styles = StyleSheet.create({
     maxHeight: 110,
     fontSize: 15,
   },
-});
+}));

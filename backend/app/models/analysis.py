@@ -19,7 +19,9 @@ import re
 import datetime as dt
 from enum import StrEnum
 
-from pydantic import BaseModel, Field, field_validator
+from typing import Any
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.domain import StoredModel
 
@@ -137,7 +139,26 @@ MEANS_SELF = frozenset(
 NUMBERED_SPEAKER = re.compile(r"^speaker[\s_-]*\d+$")
 
 
-class RawItem(BaseModel):
+
+class _NullMeansDefault(BaseModel):
+    """A model's `null` means "nothing here", not "reject everything".
+
+    Smaller models (gpt-oss-20b, seen 2026-12-16) write `"projects": null`
+    for an empty list. Rejecting that threw away a whole conversation's
+    analysis over a field with nothing in it. Dropping the key lets the
+    field's default apply; a field with no default is still required, so
+    nothing that matters is let through.
+    """
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_nulls(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {k: v for k, v in data.items() if v is not None}
+        return data
+
+
+class RawItem(_NullMeansDefault):
     """One extracted item, exactly as the LLM returns it."""
 
     title: str = Field(description="Short imperative phrase")
@@ -182,7 +203,7 @@ class RawItem(BaseModel):
         return cleaned
 
 
-class RawParticipant(BaseModel):
+class RawParticipant(_NullMeansDefault):
     name: str
     speaking: bool = Field(
         default=True,
@@ -197,7 +218,7 @@ class RawParticipant(BaseModel):
         return value.strip()
 
 
-class RawAnalysis(BaseModel):
+class RawAnalysis(_NullMeansDefault):
     """The LLM's output contract. Extra fields are rejected, not ignored."""
 
     model_config = {"extra": "forbid"}

@@ -4,9 +4,9 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useCompleteTask, useSetTaskOwner, useTasks } from '@/api/hooks';
 import type { OwnerEvidence, TaskResponse } from '@/api/types';
@@ -21,7 +21,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, radius, space, type } from '@/ui/theme';
+import { colors, radius, space, type, themed } from '@/ui/theme';
 
 type Filter = 'pending' | 'done';
 
@@ -275,7 +275,7 @@ function TaskCard({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
   filters: {
     flexDirection: 'row',
@@ -302,7 +302,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 2,
   },
-  checkboxDone: { backgroundColor: colors.success, borderColor: colors.success },
-  check: { color: '#fff', fontSize: 14, fontWeight: '800' },
+  checkboxDone: { backgroundColor: colors.mint, borderColor: colors.mint },
+  check: { color: colors.onPastel, fontSize: 14, fontWeight: '800' },
   struck: { textDecorationLine: 'line-through', color: colors.textDim },
-});
+}));

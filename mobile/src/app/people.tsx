@@ -19,7 +19,8 @@ import { useRouter } from 'expo-router';
  */
 
 import { useCallback, useState } from 'react';
-import { Alert, ScrollView, Text, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import {
   useMergePeople,

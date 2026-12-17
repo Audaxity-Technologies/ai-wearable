@@ -21,11 +21,12 @@
  * needs management it has already failed.
  */
 
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './Text';
 
 import type { Noticing, NoticingKind } from '@/api/types';
 import { Badge, Card, Quote, Row } from '@/ui/components';
-import { colors, radius, space, type } from '@/ui/theme';
+import { colors, radius, space, type, themed } from '@/ui/theme';
 
 /** One glyph per kind. Flat text, so no icon dependency is pulled in. */
 const GLYPH: Record<NoticingKind, string> = {
@@ -127,7 +128,7 @@ export function NoticingsCard({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   row: {
     borderLeftWidth: 2,
     borderLeftColor: colors.border,
@@ -136,4 +137,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   glyph: { fontSize: 16, width: 18, textAlign: 'center', lineHeight: 22 },
-});
+}));

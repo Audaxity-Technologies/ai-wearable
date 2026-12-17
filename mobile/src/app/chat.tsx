@@ -33,10 +33,10 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useChat } from '@/api/hooks';
 import type { ActiveFilter, ChatTurn } from '@/api/types';
@@ -49,7 +49,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, radius, space, type } from '@/ui/theme';
+import { colors, radius, space, type, themed } from '@/ui/theme';
 
 const SUGGESTIONS = [
   'what did I commit to last week',
@@ -204,7 +204,7 @@ export default function ChatScreen() {
         {turns.map((turn) =>
           turn.role === 'user' ? (
             <View key={turn.id} style={styles.mine}>
-              <Text style={[type.body, { color: '#fff' }]}>{turn.text}</Text>
+              <Text style={[type.body, { color: colors.onInk }]}>{turn.text}</Text>
             </View>
           ) : (
             <AssistantTurn
@@ -355,12 +355,12 @@ function AssistantTurn({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   feed: { padding: space.lg, gap: space.sm, paddingBottom: space.xl },
   mine: {
     alignSelf: 'flex-end',
     maxWidth: '85%',
-    backgroundColor: colors.accent,
+    backgroundColor: colors.ink,
     borderRadius: radius.lg,
     paddingVertical: space.sm,
     paddingHorizontal: space.md,
@@ -393,4 +393,4 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     backgroundColor: colors.surfaceAlt,
   },
-});
+}));

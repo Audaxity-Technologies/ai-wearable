@@ -14,7 +14,8 @@
 
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useProfile, useProfileAction } from '../api/hooks';
 import type { ProfileLine, Routine } from '../api/types';

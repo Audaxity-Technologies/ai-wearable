@@ -19,11 +19,12 @@
  */
 
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { Text } from './Text';
 
 import { usePurgeAudio, useStorageReport } from '@/api/hooks';
 import { Badge, Button, Card, Row } from '@/ui/components';
-import { colors, formatDate, radius, space, type } from '@/ui/theme';
+import { colors, formatDate, radius, space, type, themed } from '@/ui/theme';
 
 /** Cutoffs offered. Matches the buckets the server reports. */
 const CUTOFFS = [7, 30, 90] as const;
@@ -155,7 +156,7 @@ export function StorageCard() {
   );
 }
 
-const styles = {
+const styles = themed(() => ({
   row: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,
@@ -167,4 +168,4 @@ const styles = {
     borderColor: colors.border,
     backgroundColor: colors.surfaceAlt,
   },
-};
+}));

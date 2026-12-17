@@ -20,7 +20,8 @@
  * one.
  */
 
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from './Text';
 
 import type { CaptureReceipt } from '../api/types';
 import { Badge, Card, Quote, Row } from './components';

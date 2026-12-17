@@ -28,9 +28,9 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useSaveItem } from '@/api/hooks';
 import {
@@ -47,7 +47,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, radius, space, type } from '@/ui/theme';
+import { colors, radius, space, type, themed } from '@/ui/theme';
 
 const URL_PATTERN = /https?:\/\/[^\s<>"']+/i;
 
@@ -229,7 +229,7 @@ export default function SaveScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl },
   input: {
     color: colors.text,
@@ -240,4 +240,4 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
     textAlignVertical: 'top',
   },
-});
+}));

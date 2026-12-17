@@ -7,7 +7,8 @@
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import {
   useAnalysis,
@@ -41,6 +42,7 @@ import {
   space,
   statusLabel,
   type,
+  themed
 } from '@/ui/theme';
 
 export default function ConversationScreen() {
@@ -263,7 +265,7 @@ export default function ConversationScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
   sectionHeading: { marginTop: space.lg, marginBottom: space.sm },
-});
+}));

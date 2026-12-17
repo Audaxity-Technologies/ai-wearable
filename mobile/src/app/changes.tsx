@@ -24,7 +24,8 @@
  */
 
 import { useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useMemoryChanges, useMemoryHistory } from '../api/hooks';
 import type { MemoryChange, MemoryResponse } from '../api/types';

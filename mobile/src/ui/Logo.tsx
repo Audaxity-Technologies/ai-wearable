@@ -7,7 +7,8 @@
  */
 
 import { Image } from 'expo-image';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from './Text';
 
 import { colors, space, type } from '@/ui/theme';
 

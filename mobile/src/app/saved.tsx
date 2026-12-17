@@ -14,9 +14,9 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useDeleteSavedItem, useSavedItems } from '@/api/hooks';
 import type { SavedItemResponse } from '@/api/types';
@@ -31,7 +31,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, formatDate, space, type } from '@/ui/theme';
+import { colors, formatDate, space, type, themed } from '@/ui/theme';
 
 export default function SavedScreen() {
   const router = useRouter();
@@ -135,6 +135,6 @@ function SavedCard({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, gap: space.md, paddingBottom: space.xxl },
-});
+}));

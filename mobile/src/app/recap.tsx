@@ -29,7 +29,8 @@
  */
 
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useDayRecap } from '@/api/hooks';
 import type { RecapMoment } from '@/api/types';
@@ -41,7 +42,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, space, type } from '@/ui/theme';
+import { colors, space, type, themed } from '@/ui/theme';
 
 /** YYYY-MM-DD as a LOCAL date; `new Date(iso)` would parse it as UTC. */
 function localDate(iso: string): Date {
@@ -229,7 +230,7 @@ export default function RecapScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.md, gap: space.md, paddingBottom: space.xl },
   nav: { justifyContent: 'space-between', alignItems: 'center' },
   moment: {
@@ -245,4 +246,4 @@ const styles = StyleSheet.create({
     marginTop: space.xs,
   },
   openItem: { marginTop: space.xs },
-});
+}));

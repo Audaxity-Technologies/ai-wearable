@@ -10,10 +10,11 @@
  */
 
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from './Text';
 
 import { Button, Row } from './components';
-import { colors, radius, space, type } from './theme';
+import { colors, radius, space, type, themed } from './theme';
 
 function iso(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -134,7 +135,7 @@ export function DatePrompt({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   sheet: {
     marginTop: space.md,
     padding: space.md,
@@ -162,4 +163,4 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
     fontSize: 15,
   },
-});
+}));

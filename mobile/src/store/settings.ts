@@ -34,6 +34,10 @@ export interface Settings {
    * state everywhere downstream, not a degraded one.
    */
   capturePlace: boolean;
+  /** The first-run tour has been seen (or skipped). */
+  welcomed: boolean;
+  /** Follow the phone, or always light / always dark. */
+  themeMode: 'system' | 'light' | 'dark';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -45,6 +49,8 @@ export const DEFAULT_SETTINGS: Settings = {
   segmentSeconds: 45,
   deviceId: '',
   capturePlace: false,
+  welcomed: false,
+  themeMode: 'system',
 };
 
 interface SettingsState extends Settings {
@@ -75,8 +81,16 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
 
   set: async (patch) => {
     setState(patch);
-    const { baseUrl, userId, tz, segmentSeconds, deviceId, capturePlace } =
-      getState();
+    const {
+      baseUrl,
+      userId,
+      tz,
+      segmentSeconds,
+      deviceId,
+      capturePlace,
+      welcomed,
+      themeMode,
+    } = getState();
     try {
       await AsyncStorage.setItem(
         STORAGE_KEY,
@@ -87,6 +101,8 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
           segmentSeconds,
           deviceId,
           capturePlace,
+          welcomed,
+          themeMode,
         }),
       );
     } catch {

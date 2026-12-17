@@ -972,3 +972,51 @@ export interface ProfileReport {
   updated: number;
   error: string | null;
 }
+
+// --- the Lifeline ------------------------------------------------------------
+
+export interface LifelineItem {
+  act: string;
+  title: string;
+  quote: string;
+}
+
+export interface LifelineBranch {
+  session_id: string;
+  title: string | null;
+  start: string;
+  end: string;
+  live: boolean;
+  status: string;
+  people: string[];
+  place: string | null;
+  talk_s: number;
+  items: LifelineItem[];
+}
+
+export interface LifelineDay {
+  date: string;
+  tz: string;
+  is_today: boolean;
+  now: string | null;
+  branches: LifelineBranch[];
+  gaps: { start: string; end: string }[];
+  talks: number;
+  talk_s: number;
+  promises: number;
+  decisions: number;
+  asks: number;
+  people: string[];
+}
+
+export interface LifeDay {
+  date: string;
+  talks: number;
+  talk_s: number;
+  promises: number;
+}
+
+export interface LifeSpan {
+  first: string | null;
+  days: LifeDay[];
+}

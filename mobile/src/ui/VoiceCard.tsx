@@ -20,7 +20,8 @@
 
 import { RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { useCallback, useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, View } from 'react-native';
+import { Text } from './Text';
 
 import { useVoiceEnrol, useVoiceForget } from '../api/hooks';
 import type { VoiceStatus } from '../api/types';

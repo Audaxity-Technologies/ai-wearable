@@ -54,13 +54,13 @@ import {
 import {
   PanResponder,
   StyleSheet,
-  Text,
   View,
   type GestureResponderEvent,
 } from 'react-native';
+import { Text } from './Text';
 
 import type { DayArc, DayRing } from '@/api/types';
-import { colors, placePalette, placeUnknown, type } from '@/ui/theme';
+import { colors, placePalette, placeUnknown, type, themed } from '@/ui/theme';
 
 /** Ten minutes each. Fine enough to see a coffee break, coarse enough that
  *  144 Views stay cheap and no tick over-claims its precision. */
@@ -571,11 +571,11 @@ function HourLabel({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   hole: {
     position: 'absolute',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
   },
-});
+}));

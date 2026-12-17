@@ -5,12 +5,14 @@ import {
   ActivityIndicator,
   Pressable,
   StyleSheet,
-  Text,
   View,
   ViewStyle,
 } from 'react-native';
+import { Text } from './Text';
 
-import { actColors, colors, radius, space, type } from './theme';
+import { Icon, type IconName } from './Icon';
+import { Tap } from './motion';
+import { actColors, alpha, colors, font, radius, space, type, themed } from './theme';
 
 export function Screen({ children }: { children: ReactNode }) {
   return <View style={styles.screen}>{children}</View>;
@@ -34,8 +36,9 @@ export function Badge({
   color?: string;
 }) {
   return (
-    <View style={[styles.badge, { borderColor: color }]}>
-      <Text style={[styles.badgeText, { color }]}>{label}</Text>
+    <View style={[styles.badge, { backgroundColor: alpha(color, 0.22) }]}>
+      <View style={[styles.badgeDot, { backgroundColor: color }]} />
+      <Text style={styles.badgeText}>{label}</Text>
     </View>
   );
 }
@@ -61,24 +64,23 @@ export function Button({
   style?: ViewStyle;
 }) {
   const palette = {
-    primary: { bg: colors.accent, fg: '#fff', border: colors.accent },
-    secondary: { bg: colors.surfaceAlt, fg: colors.text, border: colors.border },
-    danger: { bg: 'transparent', fg: colors.danger, border: colors.danger },
+    primary: { bg: colors.ink, fg: colors.onInk, border: colors.ink },
+    secondary: { bg: colors.surfaceAlt, fg: colors.text, border: colors.surfaceAlt },
+    danger: { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerSoft },
     ghost: { bg: 'transparent', fg: colors.textDim, border: 'transparent' },
   }[variant];
 
   return (
-    <Pressable
-      accessibilityRole="button"
+    <Tap
       accessibilityLabel={title}
       onPress={onPress}
       disabled={disabled || loading}
-      style={({ pressed }) => [
+      style={[
         styles.button,
         {
           backgroundColor: palette.bg,
           borderColor: palette.border,
-          opacity: disabled || loading ? 0.45 : pressed ? 0.75 : 1,
+          opacity: disabled || loading ? 0.45 : 1,
         },
         style,
       ]}
@@ -86,9 +88,11 @@ export function Button({
       {loading ? (
         <ActivityIndicator color={palette.fg} size="small" />
       ) : (
-        <Text style={[styles.buttonText, { color: palette.fg }]}>{title}</Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.buttonText, { color: palette.fg }]}>
+          {title}
+        </Text>
       )}
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -152,11 +156,13 @@ export function NavRow({
   detail,
   onPress,
   tint,
+  icon,
 }: {
   title: string;
   detail?: string;
   onPress: () => void;
   tint?: string;
+  icon?: IconName;
 }) {
   return (
     <Pressable
@@ -167,15 +173,20 @@ export function NavRow({
         pressed && { backgroundColor: colors.surfaceAlt },
       ]}
     >
+      {icon ? (
+        <View style={[styles.navIcon, tint ? { backgroundColor: tint } : null]}>
+          <Icon name={icon} size={20} color={tint ? colors.onPastel : colors.text} />
+        </View>
+      ) : null}
       <View style={{ flex: 1 }}>
-        <Text style={[type.body, { fontWeight: '600', color: tint ?? colors.text }]}>
+        <Text style={[type.body, { fontWeight: '600' }]}>
           {title}
         </Text>
         {detail ? (
           <Text style={[type.tiny, { marginTop: 2 }]}>{detail}</Text>
         ) : null}
       </View>
-      <Text style={[type.dim, { fontSize: 18 }]}>›</Text>
+      <Icon name="chevron_right" size={20} color={colors.textFaint} />
     </Pressable>
   );
 }
@@ -190,60 +201,67 @@ export function Row({
   return <View style={[styles.row, style]}>{children}</View>;
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
+  navIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: colors.surfaceAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   navRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
     paddingVertical: space.md,
     paddingHorizontal: space.md,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
   },
   screen: { flex: 1, backgroundColor: colors.bg },
   card: {
     backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: space.lg,
+    borderRadius: radius.xl,
+    padding: space.lg + 2,
     marginBottom: space.md,
   },
   badge: {
-    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
     borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
     alignSelf: 'flex-start',
   },
-  badgeText: { fontSize: 11, fontWeight: '600', textTransform: 'lowercase' },
+  badgeDot: { width: 6, height: 6, borderRadius: 3 },
+  badgeText: { fontSize: 11.5, fontWeight: '600', color: colors.text },
   button: {
     borderWidth: 1,
-    borderRadius: radius.md,
-    paddingVertical: space.md,
-    paddingHorizontal: space.lg,
+    borderRadius: radius.pill,
+    paddingVertical: space.md + 1,
+    paddingHorizontal: space.xl,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 46,
+    minHeight: 50,
   },
   buttonText: { fontSize: 15, fontWeight: '600' },
   empty: { padding: space.xl, alignItems: 'center', gap: space.sm },
   emptyTitle: { ...type.heading, textAlign: 'center' },
   emptyDetail: { ...type.dim, textAlign: 'center' },
   errorBanner: {
-    backgroundColor: '#3A1D22',
-    borderColor: colors.danger,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: space.md,
+    backgroundColor: colors.dangerSoft,
+    borderRadius: radius.lg,
+    padding: space.md + 2,
     marginBottom: space.md,
   },
-  errorText: { color: '#FFC9C9', fontSize: 13, lineHeight: 18 },
+  errorText: { color: colors.danger, fontSize: 13, lineHeight: 18 },
   quote: {
-    borderLeftWidth: 2,
-    borderLeftColor: colors.border,
+    borderLeftWidth: 3,
+    borderLeftColor: colors.butter,
     paddingLeft: space.md,
     marginTop: space.sm,
   },
-  quoteText: { ...type.dim, fontStyle: 'italic' },
+  quoteText: { fontFamily: font.serifItalic, fontSize: 17, lineHeight: 22, color: colors.textDim },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-});
+}));

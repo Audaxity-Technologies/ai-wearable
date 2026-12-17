@@ -637,12 +637,12 @@ export function useAskByVoice() {
  * twenty seconds apart to redraw a dial would be wasteful. This one is
  * read when somebody asks what happened.
  */
-export function useDayRecap(date: string | null) {
+export function useDayRecap(date: string | null, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: ['day-recap', date ?? 'today'],
     queryFn: () => api!.dayRecap(date),
-    enabled: !!api,
+    enabled: !!api && enabled,
   });
 }
 
@@ -679,5 +679,30 @@ export function useCorrectMemory() {
       void queryClient.invalidateQueries({ queryKey: ['memory-changes'] });
       void queryClient.invalidateQueries({ queryKey: ['memory-history'] });
     },
+  });
+}
+
+/**
+ * One day of the Lifeline. Today refreshes every 20 s so a live branch
+ * visibly grows; past days never change, so they are not polled.
+ */
+export function useLifeline(date: string | null, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['lifeline', date ?? 'today'],
+    queryFn: () => api!.lifeline(date),
+    enabled: !!api && enabled,
+    refetchInterval: date === null ? 20_000 : false,
+  });
+}
+
+/** Every day since the first recording, for the calendar and Life view. */
+export function useLife() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['life'],
+    queryFn: () => api!.life(),
+    enabled: !!api,
+    staleTime: 5 * 60_000,
   });
 }
