@@ -215,7 +215,7 @@ export interface TaskResponse {
   owner_candidates: string[];
 }
 
-export type ActionType = 'reminder' | 'calendar_event' | 'task' | 'email_draft';
+export type ActionType = 'reminder' | 'calendar_event' | 'task' | 'email_draft' | 'message';
 export type ActionStatus =
   | 'proposed'
   | 'approved'
@@ -242,6 +242,34 @@ export interface ActionResponse {
   rejection_reason: string | null;
   execution_result: string | null;
   history: { at: string; event: string; detail: string | null }[];
+}
+
+export type FeedbackTarget = 'answer' | 'draft';
+export type Rating = 'up' | 'down';
+export type FeedbackReason =
+  | 'wrong'
+  | 'too_long'
+  | 'too_short'
+  | 'too_vague'
+  | 'too_formal'
+  | 'too_casual';
+
+export interface FeedbackRequest {
+  /** Sent back to change a rating already given. */
+  id?: string | null;
+  target: FeedbackTarget;
+  target_id?: string;
+  rating: Rating;
+  reasons: FeedbackReason[];
+  note: string;
+}
+
+/** One standing instruction learnt from feedback. */
+export interface Preference {
+  id: string;
+  scope: FeedbackTarget;
+  key: string;
+  text: string;
 }
 
 export interface AskSource {

@@ -48,7 +48,9 @@ from app.models.ask import (
     RetrievalResult,
     RetrievedItem,
 )
+from app.models.feedback import FeedbackTarget
 from app.services import intent
+from app.services.feedback import FeedbackService
 from app.services.llm.ask_prompts import (
     ADVISE_SYSTEM_PROMPT,
     ADVISE_USER_TEMPLATE,
@@ -90,8 +92,13 @@ def quotes_in(answer: str) -> list[str]:
 
 class AskService:
     def __init__(
-        self, *, retrieval: RetrievalService, driver: LLMDriver
+        self,
+        *,
+        retrieval: RetrievalService,
+        driver: LLMDriver,
+        feedback: FeedbackService | None = None,
     ) -> None:
+        self._feedback = feedback
         self._retrieval = retrieval
         self._driver = driver
 
@@ -133,7 +140,7 @@ class AskService:
             tz=tz,
             question=question.strip(),
             sources=format_sources(retrieved.items),
-        )
+        ) + await self._preferences(user_id)
 
         try:
             response = await self._driver.complete_json(
@@ -199,7 +206,7 @@ class AskService:
         user_prompt = ADVISE_USER_TEMPLATE.format(
             today=now.date().isoformat(), weekday=now.strftime("%A"), tz=tz,
             question=question.strip(), sources=format_sources(retrieved.items),
-        )
+        ) + await self._preferences(user_id)
         try:
             response = await self._driver.complete_json(
                 system=ADVISE_SYSTEM_PROMPT, user=user_prompt
@@ -279,6 +286,11 @@ class AskService:
         return unverified, sources
 
     # --- helpers ----------------------------------------------------------
+
+    async def _preferences(self, user_id: str | None) -> str:
+        if self._feedback is None:
+            return ""
+        return await self._feedback.prompt_block(user_id, FeedbackTarget.ANSWER)
 
     @staticmethod
     def _zone(tz: str) -> ZoneInfo:

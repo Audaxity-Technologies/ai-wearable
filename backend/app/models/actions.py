@@ -32,6 +32,9 @@ class ActionType(StrEnum):
     #: Reserved. Not proposed in phase 5: drafting a body needs an LLM call
     #: and sending needs Gmail, both of which arrive in phase 10.
     EMAIL_DRAFT = "email_draft"
+    #: A drafted follow-up to a person. The user's own phone sends it; see
+    #: `services/follow_ups.py`.
+    MESSAGE = "message"
 
 
 class ActionStatus(StrEnum):

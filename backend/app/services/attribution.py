@@ -55,6 +55,7 @@ from enum import StrEnum
 
 from app.core.text import normalise
 from app.models.analysis import (
+    MEANS_SELF,
     OWNER_GROUP,
     OWNER_SELF,
     OWNER_UNKNOWN,
@@ -155,7 +156,9 @@ def other_speakers(
     for participant in analysis.participants:
         if not participant.speaking:
             continue
-        if mine and normalise(participant.name) == mine:
+        # The model sometimes lists the speaker as "self". That is the
+        # account holder, not a second voice in the room.
+        if normalise(participant.name) in MEANS_SELF | {mine}:
             continue
         if participant.name not in found:
             found.append(participant.name)

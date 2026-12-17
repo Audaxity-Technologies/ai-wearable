@@ -322,6 +322,13 @@ class BriefingService:
                 f"{when}. Tap to set an alarm.{unsure} {others}".strip(),
             )
 
+        drafts = [a for a in actions if a.payload.get("message")]
+        if drafts:
+            return (
+                f"A message to {drafts[0].payload['to']} is ready",
+                f"{drafts[0].reason} Read it, then send it yourself. {others}".strip(),
+            )
+
         return (
             "Conversation processed",
             f"{count} action{'' if count == 1 else 's'} waiting for "

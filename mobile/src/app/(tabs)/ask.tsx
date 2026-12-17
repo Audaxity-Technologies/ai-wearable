@@ -41,6 +41,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
+import { FeedbackRow } from '@/ui/FeedbackRow';
 import { colors, formatDate, radius, space, type, themed } from '@/ui/theme';
 
 const SUGGESTIONS = [
@@ -297,7 +298,10 @@ function Answer({
           <Text style={[type.tiny, { marginTop: space.sm }]}>
             Nothing in your recordings matched, so no answer was generated.
           </Text>
-        ) : null}
+        ) : (
+          // Keyed, so a rating never carries over to the next answer.
+          <FeedbackRow key={`${result.question}|${result.answer}`} target="answer" />
+        )}
       </Card>
 
       {result.sources.length > 0 ? (

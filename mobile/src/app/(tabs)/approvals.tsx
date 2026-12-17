@@ -43,6 +43,7 @@ import {
   setAlarm,
 } from '@/actions/alarm';
 import { DatePrompt } from '@/ui/DatePrompt';
+import { MessageCard } from '@/ui/MessageCard';
 import { colors, space, type, themed } from '@/ui/theme';
 
 const TYPE_LABEL: Record<string, string> = {
@@ -200,7 +201,7 @@ export default function ApprovalsScreen() {
         {actions.length === 0 ? (
           <EmptyState
             title="Nothing waiting"
-            detail="Proposed reminders, calendar events and tasks appear here after a conversation is processed. Nothing is ever carried out without your approval."
+            detail="Drafted messages, reminders, calendar events and tasks appear here after a conversation is processed. Nothing is ever carried out without your approval."
           />
         ) : (
           <>
@@ -211,7 +212,18 @@ export default function ApprovalsScreen() {
                 : ''}
             </Text>
 
-            {actions.map((action) => (
+            {actions.map((action) => action.type === 'message' ? (
+              <MessageCard
+                key={action.id}
+                action={action}
+                busy={working === action.id}
+                onSent={() => void onApprove(action)}
+                onSkip={() => onReject(action)}
+                onOpen={() =>
+                  router.push(`/conversation/${action.source_session_id}`)
+                }
+              />
+            ) : (
               <Card key={action.id}>
                 <Row style={{ justifyContent: 'space-between' }}>
                   <Badge

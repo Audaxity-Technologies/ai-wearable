@@ -20,6 +20,8 @@ import type {
   AskResult,
   CaptureReceipt,
   DayRecap,
+  FeedbackRequest,
+  Preference,
   LifelineDay,
   LifeSpan,
   DayRing,
@@ -736,13 +738,33 @@ export class AudaxityApi {
 
   editAction = (
     id: string,
-    patch: { title?: string; date?: string; time?: string; type?: ActionType },
+    patch: {
+      title?: string;
+      date?: string;
+      time?: string;
+      type?: ActionType;
+      message?: string;
+    },
   ) =>
     this.request<ActionResponse>(`/actions/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
+
+  // --- feedback ---
+  sendFeedback = (body: FeedbackRequest) =>
+    this.request<{ id: string; learnt: Preference[] }>('/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  preferences = () =>
+    this.request<{ preferences: Preference[] }>('/feedback/preferences');
+
+  forgetPreference = (id: string) =>
+    this.request<void>(`/feedback/preferences/${id}`, { method: 'DELETE' });
 
   // --- ask ---
   ask = (question: string, tz: string) =>

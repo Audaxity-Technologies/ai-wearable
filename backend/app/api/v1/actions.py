@@ -78,6 +78,7 @@ async def edit_action(
         date=body.date,
         time=body.time,
         action_type=body.type,
+        message=body.message,
     )
     return ActionResponse.from_domain(action)
 

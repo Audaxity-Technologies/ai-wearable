@@ -15,6 +15,7 @@ from app.models.chat import ChatThread
 from app.models.domain import Job, Segment, Session
 from app.models.actions import Action
 from app.models.integrations import GoogleAccount
+from app.models.feedback import Feedback, Preference
 from app.models.graph import GraphEdge
 from app.models.memory import Memory, Rejection
 from app.models.review import LoopReview
@@ -46,6 +47,8 @@ from app.services.llm.base import LLMDriver
 from app.services.llm.factory import build_llm_driver
 from app.services.executors import build_executors, build_google_executors
 from app.services.google import GoogleOAuthService
+from app.services.feedback import FeedbackService
+from app.services.follow_ups import FollowUpService
 from app.services.graph import GraphService
 from app.services.memory import MemoryService
 from app.services.rejections import RejectionService
@@ -106,6 +109,7 @@ class Container:
     graph_service: GraphService
     review_service: ReviewService
     action_engine: ActionEngine
+    feedback_service: FeedbackService
     approval_service: ApprovalService
     retrieval_service: RetrievalService
     ask_service: AskService
@@ -235,7 +239,12 @@ def build_container(
         sessions=sessions_repo,
     )
     chat_threads_repo: Repository[ChatThread] = repo("chat_threads", ChatThread)
+    feedback_service = FeedbackService(
+        feedback=repo("feedback", Feedback),
+        preferences=repo("preferences", Preference),
+    )
     chat_service = ChatService(
+        feedback=feedback_service,
         questions=question_parser,
         threads=chat_threads_repo,
         llm=llm_driver,
@@ -301,7 +310,9 @@ def build_container(
         routines=routines_repo,
         profile=profile_repo,
     )
-    ask_service = AskService(retrieval=retrieval_service, driver=llm_driver)
+    ask_service = AskService(
+        retrieval=retrieval_service, driver=llm_driver, feedback=feedback_service
+    )
     experience_service = ExperienceService(
         experiences=experiences_repo,
         state=consolidation_repo,
@@ -348,6 +359,14 @@ def build_container(
         utterances=utterance_service,
         vectors=vectors,
         actions=action_engine,
+        follow_ups=FollowUpService(
+            actions=actions_repo,
+            users=users_repo,
+            sessions=sessions_repo,
+            people=person_service,
+            driver=llm_driver,
+            feedback=feedback_service,
+        ),
         briefing=briefing_service,
         worker_count=settings.pipeline_workers,
         max_attempts=settings.job_max_attempts,
@@ -404,6 +423,7 @@ def build_container(
         graph_service=graph_service,
         review_service=review_service,
         action_engine=action_engine,
+        feedback_service=feedback_service,
         approval_service=approval_service,
         retrieval_service=retrieval_service,
         ask_service=ask_service,

@@ -52,6 +52,7 @@ from app.models.chat import (
     FilterOrigin,
     TurnRole,
 )
+from app.models.feedback import FeedbackTarget
 from app.models.questions import (
     QuestionKind,
     ResolvedQuestion,
@@ -59,6 +60,7 @@ from app.models.questions import (
 )
 from app.core.when import TimeRange
 from app.repositories.base import Repository
+from app.services.feedback import FeedbackService
 from app.services.llm.ask_prompts import ASK_SYSTEM_PROMPT
 from app.services.llm.base import LLMDriver
 from app.services.questions import QuestionParser
@@ -326,7 +328,9 @@ class ChatService:
         questions: QuestionParser,
         threads: Repository[ChatThread],
         llm: LLMDriver | None = None,
+        feedback: FeedbackService | None = None,
     ) -> None:
+        self._feedback = feedback
         self._questions = questions
         self._threads = threads
         self._llm = llm
@@ -426,6 +430,7 @@ class ChatService:
             question=text,
             filters=filters,
             rows=answer.utterances,
+            user_id=user_id,
         )
         turn = ChatTurn(
             role=TurnRole.ASSISTANT,
@@ -483,6 +488,7 @@ class ChatService:
         question: str,
         filters: list[ActiveFilter],
         rows: list[dict],
+        user_id: str,
     ) -> tuple[str, list[AnswerSource], list[int]]:
         """Prose from the evidence, with every citation checked."""
         if self._llm is None:
@@ -497,6 +503,10 @@ class ChatService:
             question=question.strip(),
             sources=format_utterances(rows),
         )
+        if self._feedback is not None:
+            prompt += await self._feedback.prompt_block(
+                user_id, FeedbackTarget.ANSWER
+            )
         try:
             response = await self._llm.complete_json(
                 system=ASK_SYSTEM_PROMPT, user=prompt

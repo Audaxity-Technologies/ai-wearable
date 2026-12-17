@@ -17,6 +17,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { planEvening } from '@/notifications/evening';
 import { useApi, useBriefing, useHealth, useLifeline, useSessions } from '@/api/hooks';
 import { obtainPushToken, registerDevice } from '@/notifications/push';
 import { useRecorder } from '@/recording/useRecorder';
@@ -118,6 +119,15 @@ export default function RecordScreen() {
       cancelled = true;
     };
   }, [api, health.isSuccess, deviceId]);
+
+  // "Close the day", at nine, on days with something in them.
+  const todayDate = today.data?.date;
+  const talksToday = today.data?.talks ?? 0;
+  const promisesToday = today.data?.promises ?? 0;
+  useEffect(() => {
+    if (!todayDate) return;
+    void planEvening({ date: todayDate, talks: talksToday, promises: promisesToday });
+  }, [todayDate, talksToday, promisesToday]);
 
   // The tour, once. Triggered from here rather than the root layout,
   // because only here is the navigator certainly mounted to receive it.

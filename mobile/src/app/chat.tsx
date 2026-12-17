@@ -49,6 +49,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
+import { FeedbackRow } from '@/ui/FeedbackRow';
 import { colors, radius, space, type, themed } from '@/ui/theme';
 
 const SUGGESTIONS = [
@@ -351,6 +352,7 @@ function AssistantTurn({
           and {turn.dropped_citations.length === 1 ? 'was' : 'were'} dropped.
         </Text>
       ) : null}
+      {turn.total > 0 ? <FeedbackRow target="answer" /> : null}
     </Card>
   );
 }

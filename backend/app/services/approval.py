@@ -88,6 +88,7 @@ class ApprovalService:
         date: dt.date | None = None,
         time: dt.time | None = None,
         action_type: ActionType | None = None,
+        message: str | None = None,
     ) -> Action:
         """Amend a proposed action before deciding on it."""
         async with self._locks[action_id]:
@@ -101,6 +102,12 @@ class ApprovalService:
                 if not title.strip():
                     raise ValidationError("title must not be blank")
                 action.title = title.strip()
+            if message is not None:
+                if action.type is not ActionType.MESSAGE:
+                    raise ValidationError("only a drafted message has text to edit")
+                if not message.strip():
+                    raise ValidationError("message must not be blank")
+                action.payload["message"] = message.strip()
             if date is not None:
                 action.payload["date"] = date.isoformat()
                 # A date the user set is theirs: it no longer needs confirming.
@@ -131,9 +138,10 @@ class ApprovalService:
     def _type_for(payload: dict[str, str], current: ActionType) -> ActionType:
         """Re-derive the action type after a user edit adds date/time detail.
 
-        Mirrors the action engine's rule. Email drafts are never re-derived.
+        Mirrors the action engine's rule. Anything written to a person is
+        never re-derived.
         """
-        if current is ActionType.EMAIL_DRAFT:
+        if current in (ActionType.EMAIL_DRAFT, ActionType.MESSAGE):
             return current
         if payload.get("date") and payload.get("time"):
             return ActionType.CALENDAR_EVENT

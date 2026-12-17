@@ -17,7 +17,12 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Text } from '@/ui/Text';
 
-import { useProfile, useProfileAction } from '../api/hooks';
+import {
+  useForgetPreference,
+  usePreferences,
+  useProfile,
+  useProfileAction,
+} from '../api/hooks';
 import type { ProfileLine, Routine } from '../api/types';
 import {
   Badge,
@@ -167,6 +172,45 @@ function LineRow({ line }: { line: ProfileLine }) {
   );
 }
 
+/** What your feedback taught it, each one removable. */
+function PreferencesCard() {
+  const { data } = usePreferences();
+  const forget = useForgetPreference();
+  const rows = data?.preferences ?? [];
+  if (rows.length === 0) return null;
+  return (
+    <Card>
+      <Text style={type.heading}>How you like things done</Text>
+      <Text style={[type.dim, { marginTop: space.xs }]}>
+        Learnt from your thumbs down. Remove one and it stops at once.
+      </Text>
+      {rows.map((row) => (
+        <View
+          key={row.id}
+          style={{
+            paddingVertical: space.md,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            gap: space.sm,
+          }}
+        >
+          <Text style={type.body}>{row.text}</Text>
+          <Row style={{ justifyContent: 'space-between' }}>
+            <Badge label={row.scope === 'draft' ? 'messages' : 'answers'} />
+            <Button
+              title="Remove"
+              variant="danger"
+              loading={forget.isPending && forget.variables === row.id}
+              onPress={() => forget.mutate(row.id)}
+            />
+          </Row>
+        </View>
+      ))}
+      {forget.isError ? <ErrorBanner message={String(forget.error)} /> : null}
+    </Card>
+  );
+}
+
 export default function ProfileScreen() {
   const { data, isLoading, error } = useProfile();
   const refresh = useProfileAction();
@@ -215,6 +259,8 @@ export default function ProfileScreen() {
             detail="This fills in from your conversations: it is refreshed every night, after the day's are read. A rhythm needs three meetings in three different weeks."
           />
         ) : null}
+
+        <PreferencesCard />
 
         {routines.length > 0 ? (
           <Card>

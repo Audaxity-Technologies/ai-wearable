@@ -19,6 +19,7 @@ import { useSettings } from '../store/settings';
 import { AudaxityApi } from './client';
 import type {
   ChatRequest,
+  FeedbackRequest,
   SaveRequest,
   ParticipationRole,
   MemoryKind,
@@ -597,9 +598,37 @@ export function useEditAction() {
       patch,
     }: {
       id: string;
-      patch: { title?: string; date?: string; time?: string };
+      patch: { title?: string; date?: string; time?: string; message?: string };
     }) => api!.editAction(id, patch),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['actions'] }),
+  });
+}
+
+export function useSendFeedback() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: FeedbackRequest) => api!.sendFeedback(body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['preferences'] }),
+  });
+}
+
+/** What has been learnt from feedback: the instructions now in force. */
+export function usePreferences() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['preferences'],
+    queryFn: () => api!.preferences(),
+    enabled: !!api,
+  });
+}
+
+export function useForgetPreference() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api!.forgetPreference(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['preferences'] }),
   });
 }
 

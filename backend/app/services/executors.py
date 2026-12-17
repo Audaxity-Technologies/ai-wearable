@@ -140,6 +140,20 @@ class LocalTaskExecutor:
         return f"Task created: {task.title}{suffix}"
 
 
+class PhoneMessageExecutor:
+    """Records that the user sent a drafted message themselves.
+
+    Nothing is sent from here. The app opens the phone's share sheet, asks
+    whether it went, and approves the action only on a yes - so the result
+    says who said so.
+    """
+
+    action_type = ActionType.MESSAGE
+
+    async def execute(self, action: Action) -> str:
+        return f"You sent this to {action.payload.get('to') or 'them'} from your phone."
+
+
 def build_executors(*, tasks: Repository[Task]) -> dict[ActionType, ActionExecutor]:
     """Registry of what can actually be executed.
 
@@ -150,6 +164,7 @@ def build_executors(*, tasks: Repository[Task]) -> dict[ActionType, ActionExecut
         ActionType.REMINDER: LocalReminderExecutor(),
         ActionType.CALENDAR_EVENT: LocalCalendarExecutor(),
         ActionType.TASK: LocalTaskExecutor(tasks=tasks),
+        ActionType.MESSAGE: PhoneMessageExecutor(),
     }
 
 
@@ -273,6 +288,7 @@ def build_google_executors(
 
     registry: dict[ActionType, ActionExecutor] = {
         ActionType.TASK: local[ActionType.TASK],
+        ActionType.MESSAGE: local[ActionType.MESSAGE],
         ActionType.CALENDAR_EVENT: GoogleOrLocalExecutor(
             action_type=ActionType.CALENDAR_EVENT,
             remote=calendar,

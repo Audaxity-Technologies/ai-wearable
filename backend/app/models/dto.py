@@ -466,6 +466,8 @@ class UpdateActionRequest(BaseModel):
     date: dt.date | None = None
     time: dt.time | None = None
     type: ActionType | None = None
+    #: The text of a drafted message.
+    message: str | None = Field(default=None, max_length=2000)
 
 
 class RejectActionRequest(BaseModel):

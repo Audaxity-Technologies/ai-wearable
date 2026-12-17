@@ -27,6 +27,7 @@ from collections import Counter, defaultdict
 from app.core.errors import LLMError, TranscriptionError
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now
+from app.models.actions import Action
 from app.models.analysis import ConversationAnalysis
 from app.models.domain import Job, Segment, Session
 from app.models.utterances import Utterance
@@ -40,6 +41,7 @@ from app.models.status import (
 from app.repositories.base import BlobStore, Repository
 from app.services.actions import ActionEngine
 from app.services.analysis import AnalysisService
+from app.services.follow_ups import FollowUpService
 from app.services.memory import MemoryService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
@@ -49,6 +51,10 @@ from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
 
 logger = get_logger(__name__)
+
+#: How much longer than other jobs a rate-limited draft waits to try again:
+#: with the default backoff, one minute and then two.
+DRAFT_PATIENCE = 30
 
 #: Segment states that need no further transcription work.
 _TERMINAL_SEGMENT = frozenset({SegmentStatus.TRANSCRIBED, SegmentStatus.FAILED})
@@ -70,6 +76,7 @@ class PipelineService:
         utterances: UtteranceService | None = None,
         vectors: VectorIndex | None = None,
         actions: ActionEngine,
+        follow_ups: FollowUpService | None = None,
         briefing=None,
         worker_count: int = 1,
         max_attempts: int = 3,
@@ -91,6 +98,7 @@ class PipelineService:
         self._utterances = utterances
         self._vectors = vectors
         self._actions = actions
+        self._follow_ups = follow_ups
         #: Optional: used to tell the user their conversation is ready.
         self._briefing = briefing
         self._worker_count = max(1, worker_count)
@@ -98,6 +106,8 @@ class PipelineService:
 
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._workers: list[asyncio.Task[None]] = []
+        #: Jobs waiting out a rate limit without holding a worker.
+        self._waiting: set[asyncio.Task[None]] = set()
         self._session_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     # --- lifecycle --------------------------------------------------------
@@ -112,6 +122,8 @@ class PipelineService:
         log_event(logger, "pipeline.started", workers=self._worker_count)
 
     async def stop(self) -> None:
+        for waiting in list(self._waiting):
+            waiting.cancel()
         for task in self._workers:
             task.cancel()
         for task in self._workers:
@@ -212,6 +224,8 @@ class PipelineService:
                 await self._transcribe_segment(job)
             elif job.type is JobType.ANALYZE_SESSION:
                 await self._analyze_session(job.session_id)
+            elif job.type is JobType.DRAFT_FOLLOW_UPS:
+                await self._draft_follow_ups(job.session_id)
             else:
                 await self._finalize_session(job.session_id)
         except (TranscriptionError, LLMError) as exc:
@@ -256,6 +270,12 @@ class PipelineService:
             # worker this sleep also throttles the queue, which is what we
             # want while the provider is saying "slow down".
             backoff = self._retry_backoff_s * (2 ** (job.attempts - 1))
+            if job.type is JobType.DRAFT_FOLLOW_UPS and backoff > 0:
+                # The provider needs a minute, not seconds, and a draft must
+                # not hold up a transcription meanwhile. If the server stops
+                # first, the job is PENDING and is picked up on restart.
+                self._requeue_later(job.id, backoff * DRAFT_PATIENCE)
+                return
             if backoff > 0:
                 log_event(
                     logger,
@@ -285,8 +305,19 @@ class PipelineService:
             # as degraded rather than failing the whole session, so the user
             # keeps the conversation and can retry analysis later.
             await self._mark_analysis_degraded(job.session_id, message)
+        elif job.type is JobType.DRAFT_FOLLOW_UPS:
+            pass  # The conversation is complete without it; already logged.
         else:
             await self._fail_session(job.session_id, "finalize", message)
+
+    def _requeue_later(self, job_id: str, seconds: float) -> None:
+        async def wait() -> None:
+            await asyncio.sleep(seconds)
+            self._queue.put_nowait(job_id)
+
+        task = asyncio.create_task(wait(), name=f"requeue-{job_id}")
+        self._waiting.add(task)
+        task.add_done_callback(self._waiting.discard)
 
     # --- stages -----------------------------------------------------------
 
@@ -562,15 +593,25 @@ class PipelineService:
         # precisely when the extraction failed.
         await self._build_utterances(session_id, analysis)
 
+        actions: list[Action] = []
         if not analysis.degraded:
             await self._write_memory(session_id, analysis)
-            await self._propose_actions(session_id, analysis)
+            actions = await self._propose_actions(session_id, analysis)
 
         await self._complete_session(session_id)
 
+        await self._notify(session_id, actions)
+
+        # Its own job: drafting is another model call, so it can be rate
+        # limited, and nobody should wait on it to read what was said.
+        if self._follow_ups is not None and analysis.items:
+            await self._enqueue(
+                Job(type=JobType.DRAFT_FOLLOW_UPS, session_id=session_id)
+            )
+
     async def _propose_actions(
         self, session_id: str, analysis: ConversationAnalysis
-    ) -> None:
+    ) -> list[Action]:
         """Tasks and proposed actions.
 
         Like the memory stage this runs inline: both are local and
@@ -579,7 +620,7 @@ class PipelineService:
         """
         session = await self._sessions.get(session_id)
         if session is None or session.status is not SessionStatus.MEMORY_WRITTEN:
-            return
+            return []
 
         try:
             tasks = await self._tasks.create_from_analysis(session, analysis)
@@ -592,12 +633,12 @@ class PipelineService:
             session.error = repr(exc)[:500]
             session.touch()
             await self._sessions.put(session)
-            return
+            return []
 
         async with self._session_locks[session_id]:
             session = await self._sessions.get(session_id)
             if session is None or session.status is not SessionStatus.MEMORY_WRITTEN:
-                return
+                return []
             assert_transition(session.status, SessionStatus.ACTIONS_PROPOSED)
             session.status = SessionStatus.ACTIONS_PROPOSED
             session.touch()
@@ -611,17 +652,29 @@ class PipelineService:
             actions=len(actions),
         )
 
+        return actions
+
+    async def _draft_follow_ups(self, session_id: str) -> None:
+        """Messages to the other people. An LLM failure is retried by the job."""
+        session = await self._sessions.get(session_id)
+        analysis = await self._analyses.get(session_id)
+        if self._follow_ups is None or session is None or analysis is None:
+            return
+        await self._notify(
+            session_id, await self._follow_ups.propose(session, analysis)
+        )
+
+    async def _notify(self, session_id: str, actions: list[Action]) -> None:
         # Best-effort: a failed notification must never fail a conversation
         # that has already been analysed and stored.
-        if self._briefing is not None and actions:
-            try:
-                await self._briefing.notify_actions_ready(
-                    session.user_id, len(actions), actions
-                )
-            except Exception:  # pragma: no cover - defensive
-                logger.exception(
-                    "failed to notify about session %s", session_id
-                )
+        if self._briefing is None or not actions:
+            return
+        try:
+            await self._briefing.notify_actions_ready(
+                actions[0].user_id, len(actions), actions
+            )
+        except Exception:  # pragma: no cover - defensive
+            logger.exception("failed to notify about session %s", session_id)
 
     async def _previous_tail(self, segment: Segment) -> list[str]:
         """The last lines of the segment before this one, as redaction context.

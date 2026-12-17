@@ -100,6 +100,7 @@ class JobType(StrEnum):
     TRANSCRIBE_SEGMENT = "transcribe_segment"
     FINALIZE_SESSION = "finalize_session"
     ANALYZE_SESSION = "analyze_session"
+    DRAFT_FOLLOW_UPS = "draft_follow_ups"
 
 
 class JobStatus(StrEnum):
