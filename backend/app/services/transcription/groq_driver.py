@@ -28,18 +28,37 @@ class GroqTranscriptionDriver:
         self,
         *,
         api_key: str,
-        model: str = "whisper-large-v3-turbo",
+        model: str = "whisper-large-v3",
         base_url: str = "https://api.groq.com/openai/v1",
         timeout_s: float = 120.0,
+        translate: bool = True,
+        language: str = "en",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._api_key = api_key
         self._model = model
         self._base_url = base_url.rstrip("/")
         self._timeout_s = timeout_s
+        # Which of Whisper's two tasks to ask for. See `TranscriptionMode` in
+        # config.py for the measurements behind the default.
+        self._translate = translate
+        # The spoken language, for the transcription task only. Translation
+        # takes no language: its output language is always English, and
+        # sending one is what makes Whisper guess - badly.
+        self._language = language
         # Test seam: lets the wire-format tests point this driver at a stub
         # without a network call. Production always leaves it None.
         self._transport = transport
+
+    @property
+    def _endpoint(self) -> str:
+        """Which of Whisper's two tasks this driver asks for.
+
+        `/audio/translations` renders any spoken language as English;
+        `/audio/transcriptions` keeps the language it heard. They are separate
+        endpoints rather than a parameter, so the choice is made here.
+        """
+        return "translations" if self._translate else "transcriptions"
 
     async def transcribe(
         self, audio: bytes, *, filename: str, language: str | None = None
@@ -52,18 +71,34 @@ class GroqTranscriptionDriver:
         data: dict[str, str] = {
             "model": self._model,
             # verbose_json gives us segment timestamps, which the app needs to
-            # jump from an extracted quote back to the audio position.
+            # jump from an extracted quote back to the audio position. It also
+            # carries the decoding statistics `confidence.py` judges.
             "response_format": "verbose_json",
+            # Greedy decoding: ask for the most likely tokens rather than
+            # sampled ones, and let the server's own fallback climb only on a
+            # failed decode.
+            #
+            # This does NOT make the output reproducible. Measured on
+            # 2026-12-15: the same segment sent twice with this exact request
+            # came back as "Hello what's up How are you all" and "Hello,
+            # Whatsup, How are you guys?". A capture receipt can promise what
+            # audio we held and what we asked for, not that re-running gives
+            # the same words back.
+            "temperature": "0",
         }
-        if language:
-            data["language"] = language
+        if not self._translate:
+            # Only the transcription task takes a language, and it always
+            # gets one: `language=None` is the auto-detection that read
+            # Hindi as Urdu. The caller may override per request; the
+            # configured language is the floor, never absent.
+            data["language"] = language or self._language
 
         try:
             async with httpx.AsyncClient(
                 timeout=self._timeout_s, transport=self._transport
             ) as client:
                 response = await client.post(
-                    f"{self._base_url}/audio/transcriptions",
+                    f"{self._base_url}/audio/{self._endpoint}",
                     headers={"Authorization": f"Bearer {self._api_key}"},
                     files={"file": (filename, audio, "application/octet-stream")},
                     data=data,
@@ -93,12 +128,31 @@ class GroqTranscriptionDriver:
 
         return self._parse(response.json())
 
+    @staticmethod
+    def _number(item: dict, field: str) -> float | None:
+        """One of Whisper's decoding statistics, if it sent a usable one.
+
+        A provider that omits the field, or sends null or something that is
+        not a number, means no judgement rather than a bad one - see
+        `confidence.py` on why absent statistics never reject a span.
+        """
+        value = item.get(field)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return None
+        return float(value)
+
     def _parse(self, payload: dict) -> TranscriptionResult:
         spans = [
             TranscriptSpan(
                 start_s=float(item.get("start", 0.0)),
                 end_s=float(item.get("end", 0.0)),
                 text=str(item.get("text", "")).strip(),
+                # What the model said about the window this line came from.
+                # Whisper reports these per decode window, so neighbouring
+                # spans share them; `confidence.py` reads them.
+                no_speech_prob=self._number(item, "no_speech_prob"),
+                avg_logprob=self._number(item, "avg_logprob"),
+                compression_ratio=self._number(item, "compression_ratio"),
             )
             for item in payload.get("segments") or []
             if str(item.get("text", "")).strip()
@@ -116,4 +170,5 @@ class GroqTranscriptionDriver:
     async def readiness(self) -> tuple[bool, str]:
         if not self._api_key:
             return False, "GROQ_API_KEY is not set"
-        return True, f"groq:{self._model}"
+        task = "translate" if self._translate else f"transcribe:{self._language}"
+        return True, f"groq:{self._model} ({task})"

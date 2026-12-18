@@ -6,7 +6,10 @@ import uuid
 
 from httpx import AsyncClient
 
+from app.container import Container
 from app.core.time_utils import utc_now
+from app.models.status import SegmentStatus
+from app.services.transcription.fake_driver import FakeTranscriptionDriver
 
 
 async def open_session(client: AsyncClient, tz: str = "Asia/Kolkata") -> str:
@@ -348,3 +351,111 @@ async def test_coordinates_are_not_written_to_the_ingest_log(
     assert "28.524" not in flattened
     assert "77.185" not in flattened
     assert "Blue Tokai" not in flattened
+
+
+# --- not paying to transcribe silence --------------------------------------
+
+
+async def test_a_segment_the_recorder_measured_as_near_silent_is_not_sent(
+    client: AsyncClient,
+    container: Container,
+    driver: FakeTranscriptionDriver,
+    wav_bytes: bytes,
+) -> None:
+    """The saving that matters: the request is never made.
+
+    `hallucination.py` catches Whisper's inventions afterwards. Not asking is
+    both cheaper and more reliable - a filter has to recognise the invention,
+    a gate only has to notice there was nothing to transcribe.
+    """
+    opened = await client.post(
+        "/v1/sessions", json={"tz": "Asia/Kolkata"}, params={"user_id": "dev-user"}
+    )
+    session_id = opened.json()["id"]
+    before = len(driver.calls)
+
+    response = await client.post(
+        "/v1/ingest/audio",
+        data={
+            "segment_id": str(uuid.uuid4()),
+            "session_id": session_id,
+            "seq": "0",
+            "started_at": utc_now().isoformat(),
+            "duration_s": "45.0",
+            "peak": "9000",
+            "speech_ms": "800",
+        },
+        files={"file": ("a.wav", wav_bytes, "audio/wav")},
+        params={"user_id": "dev-user"},
+    )
+    assert response.status_code == 202
+    await container.pipeline.drain()
+
+    assert len(driver.calls) == before
+
+    segment_id = response.json()["segment_id"]
+    segment = await container.segments_repo.get(segment_id)
+    assert segment.status is SegmentStatus.SKIPPED
+    assert segment.skip_reason == "too_little_speech"
+    assert "0.8s of sound" in segment.skip_detail
+
+
+async def test_a_segment_with_speech_is_still_transcribed(
+    client: AsyncClient,
+    container: Container,
+    driver: FakeTranscriptionDriver,
+    wav_bytes: bytes,
+) -> None:
+    opened = await client.post(
+        "/v1/sessions", json={"tz": "Asia/Kolkata"}, params={"user_id": "dev-user"}
+    )
+    session_id = opened.json()["id"]
+    before = len(driver.calls)
+
+    response = await client.post(
+        "/v1/ingest/audio",
+        data={
+            "segment_id": str(uuid.uuid4()),
+            "session_id": session_id,
+            "seq": "0",
+            "started_at": utc_now().isoformat(),
+            "duration_s": "45.0",
+            "peak": "9000",
+            "speech_ms": "30000",
+        },
+        files={"file": ("a.wav", wav_bytes, "audio/wav")},
+        params={"user_id": "dev-user"},
+    )
+    await container.pipeline.drain()
+
+    assert len(driver.calls) == before + 1
+    segment = await container.segments_repo.get(response.json()["segment_id"])
+    assert segment.status is SegmentStatus.TRANSCRIBED
+
+
+async def test_a_build_that_reports_nothing_is_transcribed_as_before(
+    client: AsyncClient,
+    container: Container,
+    driver: FakeTranscriptionDriver,
+    wav_bytes: bytes,
+) -> None:
+    """An older installed build sends neither field. It must keep working."""
+    opened = await client.post(
+        "/v1/sessions", json={"tz": "Asia/Kolkata"}, params={"user_id": "dev-user"}
+    )
+    before = len(driver.calls)
+
+    await client.post(
+        "/v1/ingest/audio",
+        data={
+            "segment_id": str(uuid.uuid4()),
+            "session_id": opened.json()["id"],
+            "seq": "0",
+            "started_at": utc_now().isoformat(),
+            "duration_s": "45.0",
+        },
+        files={"file": ("a.wav", wav_bytes, "audio/wav")},
+        params={"user_id": "dev-user"},
+    )
+    await container.pipeline.drain()
+    assert len(driver.calls) == before + 1

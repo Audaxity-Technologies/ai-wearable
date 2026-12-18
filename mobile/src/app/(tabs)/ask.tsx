@@ -4,8 +4,17 @@
  * The answer always travels with its sources. When the backend has nothing
  * relevant it says so and returns `grounded: false` — the app shows that
  * plainly rather than dressing an empty answer up as a result.
+ *
+ * A question can be asked aloud (tap the mic, ask, tap again). What was
+ * heard is shown above the answer, so a misheard question is visible, and
+ * a spoken question gets a spoken answer. Any answer can be listened to.
  */
 
+import {
+  AudioModule,
+  RecordingPresets,
+  useAudioRecorder,
+} from 'expo-audio';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -14,13 +23,14 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
-import { useAsk } from '@/api/hooks';
+import { useAsk, useAskByVoice } from '@/api/hooks';
 import type { AskResult } from '@/api/types';
+import { useSpokenAnswer, type SpeakingState } from '@/recording/useSpokenAnswer';
 import {
   Badge,
   Button,
@@ -31,29 +41,84 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, formatDate, radius, space, type } from '@/ui/theme';
+import { FeedbackRow } from '@/ui/FeedbackRow';
+import { colors, formatDate, radius, space, type, themed } from '@/ui/theme';
 
 const SUGGESTIONS = [
   'What did I promise this week?',
   'What is still pending?',
-  'What did we decide about the prototype?',
-  'Did I forget to follow up with anyone?',
+  'Kal maine kya promise kiya tha?',
+  'Is hafte kya pending hai?',
 ];
 
 export default function AskScreen() {
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState<AskResult | null>(null);
+  const [heard, setHeard] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
   const ask = useAsk();
+  const askByVoice = useAskByVoice();
+  const voice = useSpokenAnswer();
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const router = useRouter();
+  const busy = ask.isPending || askByVoice.isPending;
 
   async function submit(text: string) {
     const trimmed = text.trim();
     if (!trimmed) return;
+    voice.stop();
     setQuestion(trimmed);
+    setHeard(null);
     try {
       setResult(await ask.mutateAsync(trimmed));
     } catch {
       setResult(null);
+    }
+  }
+
+  async function toggleMic() {
+    setMicError(null);
+    if (!listening) {
+      voice.stop();
+      const permission = await AudioModule.requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        setMicError('Allow the microphone to ask by voice.');
+        return;
+      }
+      try {
+        await recorder.prepareToRecordAsync();
+        recorder.record();
+        setListening(true);
+      } catch {
+        // Most often the always-on recording holds the microphone.
+        setMicError(
+          'The microphone is busy - if your recording is on, type the question instead.',
+        );
+      }
+      return;
+    }
+    setListening(false);
+    try {
+      await recorder.stop();
+    } catch {
+      // Stopping a recorder that already stopped is fine.
+    }
+    const uri = recorder.uri;
+    if (!uri) {
+      setMicError('Nothing was recorded. Please try again.');
+      return;
+    }
+    try {
+      const spoken = await askByVoice.mutateAsync(uri);
+      setHeard(spoken.transcript);
+      setQuestion('');
+      setResult(spoken.result);
+      // Asked aloud, answered aloud.
+      void voice.speak(spoken.result.speech_parts ?? []);
+    } catch (e) {
+      setResult(null);
+      setMicError(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -65,8 +130,44 @@ export default function AskScreen() {
       >
         <ScrollView contentContainerStyle={styles.container}>
           {ask.isError ? <ErrorBanner message={String(ask.error)} /> : null}
+          {micError ? <ErrorBanner message={micError} /> : null}
 
-          {!result && !ask.isPending ? (
+          <Card>
+            <Text style={type.heading}>Talk it through</Text>
+            <Text style={[type.dim, { marginTop: space.xs }]}>
+              A live conversation, in Hindi or English. Speak, listen, cut in.
+            </Text>
+            <Button
+              title="Start talking"
+              onPress={() => {
+                voice.stop();
+                router.push('/talk');
+              }}
+              style={{ marginTop: space.md }}
+            />
+          </Card>
+
+          {/* This screen answers one question at a time. Most real
+              recall is a narrowing - "what did Pulkit say", then "and
+              last week" - which needs the search to remember what the
+              last question found. */}
+          <Card>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <Text style={type.heading}>Follow-up questions</Text>
+            </Row>
+            <Text style={[type.dim, { marginTop: space.xs }]}>
+              Ask, then narrow it: each question keeps the people, days and
+              places the last one found, so you never repeat yourself.
+            </Text>
+            <Button
+              title="Open chat"
+              variant="secondary"
+              onPress={() => router.push('/chat')}
+              style={{ marginTop: space.md }}
+            />
+          </Card>
+
+          {!result && !busy && !listening ? (
             <>
               <EmptyState
                 title="Ask about your conversations"
@@ -86,13 +187,32 @@ export default function AskScreen() {
             </>
           ) : null}
 
-          {ask.isPending ? (
+          {listening ? (
             <Card>
-              <Text style={type.dim}>Searching your conversations…</Text>
+              <Text style={type.dim}>Listening… tap Done when you have asked.</Text>
             </Card>
           ) : null}
 
-          {result ? <Answer result={result} router={router} /> : null}
+          {busy ? (
+            <Card>
+              <Text style={type.dim}>
+                {askByVoice.isPending
+                  ? 'Hearing your question…'
+                  : 'Searching your conversations…'}
+              </Text>
+            </Card>
+          ) : null}
+
+          {result ? (
+            <Answer
+              result={result}
+              heard={heard}
+              router={router}
+              speaking={voice.state}
+              onListen={() => void voice.speak(result.speech_parts ?? [])}
+              onStop={voice.stop}
+            />
+          ) : null}
         </ScrollView>
 
         <View style={styles.composer}>
@@ -106,12 +226,21 @@ export default function AskScreen() {
             onSubmitEditing={() => void submit(question)}
             returnKeyType="send"
           />
-          <Button
-            title="Ask"
-            onPress={() => void submit(question)}
-            loading={ask.isPending}
-            disabled={!question.trim()}
-          />
+          {question.trim() ? (
+            <Button
+              title="Ask"
+              onPress={() => void submit(question)}
+              loading={ask.isPending}
+            />
+          ) : (
+            <Button
+              title={listening ? 'Done' : 'Speak'}
+              variant={listening ? 'danger' : 'secondary'}
+              onPress={() => void toggleMic()}
+              loading={askByVoice.isPending}
+              disabled={ask.isPending}
+            />
+          )}
         </View>
       </KeyboardAvoidingView>
     </Screen>
@@ -120,24 +249,39 @@ export default function AskScreen() {
 
 function Answer({
   result,
+  heard,
   router,
+  speaking,
+  onListen,
+  onStop,
 }: {
   result: AskResult;
+  heard: string | null;
   router: ReturnType<typeof useRouter>;
+  speaking: SpeakingState;
+  onListen: () => void;
+  onStop: () => void;
 }) {
+  const canSpeak = (result.speech_parts?.length ?? 0) > 0;
   return (
     <>
       <Card>
-        <Text style={type.dim}>{result.question}</Text>
+        <Text style={type.dim}>
+          {heard ? `Heard: “${heard}”` : result.question}
+        </Text>
         <Text style={[type.body, { marginTop: space.md, fontSize: 16 }]}>
           {result.answer}
         </Text>
 
         <Row style={{ marginTop: space.md, flexWrap: 'wrap' }}>
-          {!result.grounded ? (
+          {result.no_precedent ? (
+            <Badge label="no precedent" color={colors.warning} />
+          ) : !result.grounded ? (
             <Badge label="nothing found" color={colors.warning} />
           ) : !result.confident ? (
             <Badge label="uncertain" color={colors.warning} />
+          ) : result.mode === 'advice' ? (
+            <Badge label="from your experience" color={colors.success} />
           ) : (
             <Badge label="from your conversations" color={colors.success} />
           )}
@@ -146,11 +290,33 @@ function Answer({
           ) : null}
         </Row>
 
+        {canSpeak ? (
+          <Row style={{ marginTop: space.sm, alignItems: 'center' }}>
+            {speaking === 'speaking' || speaking === 'preparing' ? (
+              <Button
+                title={speaking === 'preparing' ? 'Preparing voice…' : 'Stop'}
+                variant="secondary"
+                onPress={onStop}
+              />
+            ) : (
+              <Button title="Listen" variant="secondary" onPress={onListen} />
+            )}
+            {speaking === 'unavailable' ? (
+              <Text style={[type.tiny, { marginLeft: space.sm }]}>
+                The voice is unavailable just now.
+              </Text>
+            ) : null}
+          </Row>
+        ) : null}
+
         {!result.grounded && result.retrieved_count === 0 ? (
           <Text style={[type.tiny, { marginTop: space.sm }]}>
             Nothing in your recordings matched, so no answer was generated.
           </Text>
-        ) : null}
+        ) : (
+          // Keyed, so a rating never carries over to the next answer.
+          <FeedbackRow key={`${result.question}|${result.answer}`} target="answer" />
+        )}
       </Card>
 
       {result.sources.length > 0 ? (
@@ -190,7 +356,7 @@ function Answer({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xl, gap: space.sm },
   suggestion: {
     backgroundColor: colors.surface,
@@ -218,4 +384,4 @@ const styles = StyleSheet.create({
     maxHeight: 110,
     fontSize: 15,
   },
-});
+}));

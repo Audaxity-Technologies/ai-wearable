@@ -11,11 +11,19 @@ from app.services.approval import ApprovalService
 from app.services.auth import AuthService
 from app.services.briefing import BriefingService
 from app.services.ask import AskService
+from app.services.graph import GraphService
 from app.services.memory import MemoryService
+from app.services.rejections import RejectionService
 from app.services.pipeline import PipelineService
 from app.services.sessions import SessionService
 from app.services.people import PersonService
+from app.services.chat import ChatService
+from app.services.day import DayService
+from app.services.insights import InsightService
+from app.services.saved import SavedService
+from app.services.storage import StorageService
 from app.services.questions import QuestionParser
+from app.services.review import ReviewService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
 from app.services.voice.enrolment import VoiceService
@@ -49,6 +57,18 @@ def get_task_service(
     return container.task_service
 
 
+def get_review_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> ReviewService:
+    return container.review_service
+
+
+def get_graph_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> GraphService:
+    return container.graph_service
+
+
 def get_approval_service(
     container: Annotated[Container, Depends(get_container)],
 ) -> ApprovalService:
@@ -61,11 +81,22 @@ def get_ask_service(
     return container.ask_service
 
 
+def get_rejection_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> RejectionService:
+    return container.rejection_service
+
+
 ContainerDep = Annotated[Container, Depends(get_container)]
 AskServiceDep = Annotated[AskService, Depends(get_ask_service)]
 TaskServiceDep = Annotated[TaskService, Depends(get_task_service)]
+ReviewServiceDep = Annotated[ReviewService, Depends(get_review_service)]
+GraphServiceDep = Annotated[GraphService, Depends(get_graph_service)]
 ApprovalServiceDep = Annotated[ApprovalService, Depends(get_approval_service)]
 MemoryServiceDep = Annotated[MemoryService, Depends(get_memory_service)]
+RejectionServiceDep = Annotated[
+    RejectionService, Depends(get_rejection_service)
+]
 SessionServiceDep = Annotated[SessionService, Depends(get_session_service)]
 PipelineDep = Annotated[PipelineService, Depends(get_pipeline)]
 
@@ -92,6 +123,36 @@ def get_question_parser(
     container: Annotated[Container, Depends(get_container)],
 ) -> QuestionParser:
     return container.question_parser
+
+
+def get_chat_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> ChatService:
+    return container.chat_service
+
+
+def get_day_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> DayService:
+    return container.day_service
+
+
+def get_insight_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> InsightService:
+    return container.insight_service
+
+
+def get_saved_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> SavedService:
+    return container.saved_service
+
+
+def get_storage_service(
+    container: Annotated[Container, Depends(get_container)],
+) -> StorageService:
+    return container.storage_service
 
 
 def get_auth_service(
@@ -138,6 +199,15 @@ UtteranceServiceDep = Annotated[
     UtteranceService, Depends(get_utterance_service)
 ]
 QuestionParserDep = Annotated[QuestionParser, Depends(get_question_parser)]
+ChatServiceDep = Annotated[ChatService, Depends(get_chat_service)]
+DayServiceDep = Annotated[DayService, Depends(get_day_service)]
+InsightServiceDep = Annotated[
+    InsightService, Depends(get_insight_service)
+]
+SavedServiceDep = Annotated[SavedService, Depends(get_saved_service)]
+StorageServiceDep = Annotated[
+    StorageService, Depends(get_storage_service)
+]
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 BriefingServiceDep = Annotated[BriefingService, Depends(get_briefing_service)]
 CurrentUserId = Annotated[str, Depends(resolve_user_id)]

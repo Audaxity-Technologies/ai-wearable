@@ -55,3 +55,11 @@ class BlobStore(Protocol):
     async def delete(self, key: str) -> bool: ...
 
     async def exists(self, key: str) -> bool: ...
+
+    async def size(self, key: str) -> int:
+        """Bytes stored under `key`, or 0 if it is not there.
+
+        Zero rather than an error for a missing key: callers are totting
+        up what is on disk, and one blob already gone is not a failure of
+        the sum."""
+        ...

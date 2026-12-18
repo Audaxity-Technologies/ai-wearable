@@ -7,6 +7,8 @@ building the mobile app without burning API quota.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from app.core.errors import TranscriptionError
 from app.models.domain import TranscriptSpan
 from app.services.transcription.base import TranscriptionResult
@@ -23,8 +25,16 @@ FAKE_LINES = (
 class FakeTranscriptionDriver:
     name = "fake"
 
-    def __init__(self, *, fail: bool = False, retryable: bool = True) -> None:
-        # `fail` lets tests exercise the pipeline's failure path.
+    def __init__(
+        self,
+        *,
+        fail: bool = False,
+        retryable: bool = True,
+        lines: Sequence[str] = FAKE_LINES,
+    ) -> None:
+        # `fail` lets tests exercise the pipeline's failure path; `lines`
+        # lets one script exactly what was "said".
+        self._lines = tuple(lines)
         self._fail = fail
         self._retryable = retryable
         self.calls: list[str] = []
@@ -38,11 +48,11 @@ class FakeTranscriptionDriver:
                 "fake driver failure", retryable=self._retryable
             )
 
-        line_count = max(1, min(len(FAKE_LINES), len(audio) // 1024 + 1))
+        line_count = max(1, min(len(self._lines), len(audio) // 1024 + 1))
         spans: list[TranscriptSpan] = []
         parts: list[str] = []
         for index in range(line_count):
-            text = FAKE_LINES[index % len(FAKE_LINES)]
+            text = self._lines[index % len(self._lines)]
             parts.append(text)
             spans.append(
                 TranscriptSpan(

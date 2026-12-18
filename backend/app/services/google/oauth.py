@@ -178,7 +178,7 @@ class GoogleOAuthService:
         account.refresh_token = refresh_token
         account.access_token = access_token
         account.access_expires_at = self._expiry(payload.get("expires_in"))
-        account.scopes = granted or list(GOOGLE_SCOPES)
+        account.scopes = granted or list(self._scopes)
         account.invalid_since = None
         account.invalid_reason = None
         account.connected_at = utc_now()

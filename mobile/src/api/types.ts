@@ -138,9 +138,61 @@ export interface MemoryResponse {
   is_cross_conversation: boolean;
   score?: number | null;
   matched_terms?: string[] | null;
+  /** Set when a person corrected this row, so the app can say a human
+   *  decided rather than presenting it as the pipeline's conclusion. */
+  corrected_at?: string | null;
+  correction?: 'kept' | 'rejected' | 'edited' | null;
+}
+
+/** One thing that happened, with the words that justify it. */
+export interface RecapMoment {
+  session_id: string;
+  when: string;
+  title: string;
+  owner: string;
+  act: string;
+  quote: string;
+  due: string | null;
+}
+
+/** A day in content rather than coverage. */
+export interface DayRecap {
+  date: string;
+  tz: string;
+  conversations: number;
+  people: string[];
+  places: string[];
+  recorded_s: number;
+  talk_s: number;
+  commitments: RecapMoment[];
+  /** Other people's promises. Absent from older servers. */
+  promised?: RecapMoment[];
+  decisions: RecapMoment[];
+  asks: RecapMoment[];
+  still_open: string[];
 }
 
 export type TaskStatus = 'pending' | 'done' | 'cancelled';
+
+/**
+ * Why we believe a task's owner.
+ *
+ * Shown, never just stored. An attribution the user cannot interrogate is
+ * one they have to take on trust, and who committed to what is the claim
+ * this whole product rests on.
+ */
+export type OwnerEvidence =
+  /** The model named somebody outright. */
+  | 'named'
+  /** "we", "us", "let's". */
+  | 'group'
+  /** The speaker took it on, and the user said nobody else was there. */
+  | 'stated_alone'
+  /** The speaker took it on, and no second speaker was detected. */
+  | 'sole_speaker'
+  /** Somebody said "I will" and more than one person could have. Ask. */
+  | 'unresolved_speaker'
+  | 'unknown';
 
 export interface TaskResponse {
   id: string;
@@ -160,9 +212,12 @@ export interface TaskResponse {
   source_quotes: string[];
   edited: boolean;
   completed_at: string | null;
+  owner_evidence: OwnerEvidence;
+  /** Non-empty only for `unresolved_speaker`: who it could have been. */
+  owner_candidates: string[];
 }
 
-export type ActionType = 'reminder' | 'calendar_event' | 'task' | 'email_draft';
+export type ActionType = 'reminder' | 'calendar_event' | 'task' | 'email_draft' | 'message';
 export type ActionStatus =
   | 'proposed'
   | 'approved'
@@ -191,9 +246,37 @@ export interface ActionResponse {
   history: { at: string; event: string; detail: string | null }[];
 }
 
+export type FeedbackTarget = 'answer' | 'draft';
+export type Rating = 'up' | 'down';
+export type FeedbackReason =
+  | 'wrong'
+  | 'too_long'
+  | 'too_short'
+  | 'too_vague'
+  | 'too_formal'
+  | 'too_casual';
+
+export interface FeedbackRequest {
+  /** Sent back to change a rating already given. */
+  id?: string | null;
+  target: FeedbackTarget;
+  target_id?: string;
+  rating: Rating;
+  reasons: FeedbackReason[];
+  note: string;
+}
+
+/** One standing instruction learnt from feedback. */
+export interface Preference {
+  id: string;
+  scope: FeedbackTarget;
+  key: string;
+  text: string;
+}
+
 export interface AskSource {
   label: number;
-  kind: 'conversation' | 'memory' | 'task';
+  kind: 'conversation' | 'memory' | 'task' | 'experience' | 'routine' | 'profile';
   id: string;
   session_id: string | null;
   title: string;
@@ -213,6 +296,31 @@ export interface AskResult {
   model: string;
   degraded: boolean;
   degraded_reason: string | null;
+  /** 'advice' answers "should I ...?" from the user's own precedents. */
+  mode?: 'answer' | 'advice';
+  /** Advice only: nothing in their history was a real precedent. */
+  no_precedent?: boolean;
+  /** Quoted words no source contains; the answer is then not confident. */
+  unverified_quotes?: string[];
+  /** The answer cut at sentences into parts of at most 200 characters,
+   *  each spoken by one POST /speech. */
+  speech_parts?: string[];
+}
+
+/** A question asked aloud: what was heard, and the answer. */
+export interface VoiceAskResult {
+  transcript: string;
+  language: string | null;
+  transcribed_by: string;
+  result: AskResult;
+}
+
+export interface SpeakResponse {
+  id: string;
+  provider: string;
+  model: string;
+  voice: string;
+  bytes: number;
 }
 
 export interface HealthResponse {
@@ -497,6 +605,323 @@ export interface QuestionAnswer {
   verdict: string;
 }
 
+// --- chat (multi-turn retrieval) ---
+
+/**
+ * Where a filter came from. `inherited` is the important one: it means the
+ * search is still narrowed by something the user said several turns ago
+ * and has stopped thinking about.
+ */
+export type FilterOrigin = 'said' | 'inherited';
+
+export interface ActiveFilter {
+  /** people | time | place | acts | text - stable, for the drop request. */
+  dimension: string;
+  label: string;
+  origin: FilterOrigin;
+  value: string;
+}
+
+export interface ChatTurn {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  resolved: ResolvedQuestion | null;
+  sources: AskSource[];
+  filters: ActiveFilter[];
+  clarification: Clarification | null;
+  utterances: UtteranceRow[];
+  total: number;
+  dropped_citations: number[];
+}
+
+export interface ChatThread {
+  id: string;
+  user_id: string;
+  title: string;
+  turns: ChatTurn[];
+  state: ResolvedQuestion | null;
+}
+
+export interface ChatReply {
+  thread_id: string;
+  turn: ChatTurn;
+  title: string;
+}
+
+export interface ChatRequest {
+  text: string;
+  thread_id?: string | null;
+  /** Dimensions to stop filtering by, from a chip the user removed. */
+  drop?: string[];
+  reset?: boolean;
+  /**
+   * An exact window, from dragging an arc of the day ring.
+   *
+   * Both ends or neither: half a window is an open-ended search, not a
+   * narrower one, and the server ignores it rather than guessing. Together
+   * they replace whatever the words resolved to, and the chip reads as
+   * `said` - because the user did say it, with their thumb.
+   */
+  since?: string;
+  until?: string;
+  /** What to write on the chip, e.g. "Thu 2-4pm". */
+  time_label?: string;
+}
+
+// --- the day ring ---
+
+/**
+ * One sentence, placed on the dial. Carries its own id so a tap can land on
+ * the sentence rather than the top of the conversation.
+ */
+export interface DayMoment {
+  utterance_id: string;
+  at_min: number;
+  text: string;
+  act: SpeechAct | null;
+}
+
+/**
+ * One continuous stretch of recording at one place.
+ *
+ * Not one per session: a conversation that moved from the office to a cafe
+ * is two arcs, because "where was I at four" is the question being asked.
+ * A gap between arcs is a real gap - the phone discards quiet audio, and on
+ * this hardware the OS sometimes freezes the app outright, which the user
+ * needs to see rather than have smoothed over.
+ */
+export interface DayArc {
+  session_id: string;
+  /** Minutes from LOCAL midnight, 0-1440. */
+  start_min: number;
+  end_min: number;
+  /** The stretch ran past the edge of this day and was clipped. */
+  continues_before: boolean;
+  continues_after: boolean;
+  status: SessionStatus;
+  title: string | null;
+  /** `null` when place capture was off or there was no fix. Never guessed. */
+  place_name: string | null;
+  /** Stable identity of that place. Colour by this, never by the name: every
+   *  un-geocoded fix shares the name "an unnamed place". */
+  place_key: string;
+  people: string[];
+  /** Talked about, not present. A different question from `people`. */
+  mentioned: string[];
+  wall_s: number;
+  talk_s: number;
+  /** talk_s / wall_s. Drawn as thickness. Not a confidence score. */
+  density: number;
+  /** Seconds of this stretch that actually had a location fix. */
+  place_known_s: number;
+  utterance_count: number;
+  act_counts: Record<string, number>;
+  highlights: DayMoment[];
+}
+
+export interface DayPlace {
+  key: string;
+  name: string;
+  minutes: number;
+  arc_count: number;
+}
+
+export interface DayPerson {
+  person_id: string;
+  name: string;
+  minutes: number;
+  arc_count: number;
+  /** False when they were only talked about, never in the room. */
+  present: boolean;
+}
+
+/** Something lined up for this day: the forward half of the dial. */
+export interface DayPlan {
+  task_id: string;
+  title: string;
+  /** `null` for a commitment due today with no time of day. */
+  at_min: number | null;
+  owner: string | null;
+  /** False when a time was extracted but not pinned down. Never placed
+   *  silently: a dawn alarm for an evening interview is the failure case. */
+  confident: boolean;
+  done: boolean;
+}
+
+export interface DayRing {
+  date: string;
+  tz: string;
+  is_today: boolean;
+  /** Minutes from local midnight, only when `is_today`. */
+  now_min: number | null;
+  arcs: DayArc[];
+  places: DayPlace[];
+  people: DayPerson[];
+  plans: DayPlan[];
+  recorded_s: number;
+  talk_s: number;
+  session_count: number;
+  /** `null` on an empty day - minute zero is midnight, not "no data". */
+  first_min: number | null;
+  last_min: number | null;
+}
+
+export interface DaySummary {
+  date: string;
+  recorded_s: number;
+  talk_s: number;
+  session_count: number;
+  place_names: string[];
+}
+
+export interface DaySummaryList {
+  days: DaySummary[];
+}
+
+// --- storage ---
+
+export interface StorageReport {
+  audio_bytes: number;
+  audio_files: number;
+  /** `null` when nothing is stored — a real state, not a zero date. */
+  oldest_recording: string | null;
+  newest_recording: string | null;
+  /** What a purge at each cutoff would free, keyed by days as a string. */
+  freeable_bytes: Record<string, number>;
+  generated_at: string | null;
+}
+
+export interface PurgeResult {
+  segments_affected: number;
+  bytes_freed: number;
+  /** What "older than" resolved to, so the UI can say what went. */
+  cutoff: string | null;
+}
+
+// --- saved material ---
+
+/**
+ * What you put into memory rather than said into it.
+ *
+ * Kept apart from utterances on purpose: every citation in this product
+ * rests on the utterance index meaning "what was said", and a link
+ * somebody sent you is not speech.
+ */
+export type SavedKind = 'link' | 'text';
+
+export interface SavedItemResponse {
+  id: string;
+  kind: SavedKind;
+  /** Exactly what arrived, unedited. The equivalent of a source quote. */
+  text: string;
+  url: string | null;
+  /** The sharing app's subject — a page title, for a browser. */
+  title: string | null;
+  source_app: string | null;
+  saved_at: string;
+  note: string;
+  /** One line for a list: the title if there is one, else the text. */
+  headline: string;
+}
+
+export interface SavedItemList {
+  items: SavedItemResponse[];
+  total: number;
+}
+
+export interface SaveRequest {
+  text: string;
+  title?: string | null;
+  source_app?: string | null;
+  note?: string;
+  /** Lets a share queued offline land on the day it happened. */
+  saved_at?: string;
+}
+
+// --- noticings, review, prep brief ---
+
+/**
+ * What sort of thing was noticed.
+ *
+ * These are statements about the RECORDS, never about the person. "You
+ * have not mentioned this since the 20th" is something the app can know
+ * and the user can check; "you forgot" is neither.
+ */
+export type NoticingKind =
+  | 'stale_commitment'
+  | 'due_soon'
+  | 'unanswered_ask'
+  | 'drifting'
+  | 'going_quiet';
+
+export interface Noticing {
+  kind: NoticingKind;
+  title: string;
+  detail: string;
+  /** Ranking score, exposed so the ordering is inspectable. */
+  score: number;
+  task_id: string | null;
+  person_id: string | null;
+  person_name: string | null;
+  /** Verbatim. A noticing with no evidence is not shown at all. */
+  quotes: string[];
+  due_date: string | null;
+  days_quiet: number;
+  /** What could be done. Never performed automatically. */
+  suggestion: string;
+}
+
+export interface NoticingList {
+  noticings: Noticing[];
+  /**
+   * How many candidates there were before the cap. The list is ranked and
+   * capped rather than filtered, so this is how the app stays honest
+   * about what it is not showing.
+   */
+  considered: number;
+  generated_at: string | null;
+}
+
+export interface DayLine {
+  date: string;
+  recorded_s: number;
+  talk_s: number;
+  conversations: number;
+}
+
+export interface WeeklyReview {
+  start: string;
+  end: string;
+  tz: string;
+  days: DayLine[];
+  recorded_s: number;
+  talk_s: number;
+  conversations: number;
+  days_with_anything: number;
+  made: number;
+  completed: number;
+  still_open: number;
+  overdue: number;
+  people: string[];
+  places: string[];
+  busiest_day: string | null;
+  /** Said when coverage is poor: every number above is only as good as
+   *  what actually reached the server. */
+  caveat: string;
+}
+
+export interface PrepBrief {
+  person_id: string;
+  name: string;
+  last_seen: string | null;
+  conversations: number;
+  they_owe: Noticing[];
+  you_owe: Noticing[];
+  together: Noticing[];
+  recent: string[];
+}
+
 // --- bi-temporal memory (phase E) ---
 
 export interface MemoryChange {
@@ -517,4 +942,111 @@ export interface Participation {
   /** "user" when the user said so — the only certain evidence. */
   source: string;
   added_at: string;
+}
+
+// --- P6: routines and the cited profile ---
+
+export interface ProfileEvidence {
+  session_id: string;
+  utterance_id: string;
+  text: string;
+  said_at: string;
+}
+
+export interface ProfileLine {
+  id: string;
+  section:
+    | 'how you decide'
+    | 'what matters to you'
+    | 'preferences'
+    | 'people'
+    | 'work'
+    | 'rhythms';
+  text: string;
+  /** Their own words, from the transcript, when the line is something they said. */
+  quote: string | null;
+  evidence: ProfileEvidence[];
+  experience_ids: string[];
+  routine_ids: string[];
+  /** Distinct conversations behind it; one is tentative. */
+  support: number;
+  basis: 'decided' | 'proposed' | string;
+  retired_reason: string | null;
+}
+
+export interface Routine {
+  id: string;
+  people: string[];
+  place: string | null;
+  weekday: number | null;
+  hour: number | null;
+  occurrences: number;
+  first_seen: string;
+  last_seen: string;
+  next_expected: string | null;
+  status: 'active' | 'lapsed';
+  description: string;
+  session_ids: string[];
+}
+
+export interface ProfileView {
+  lines: ProfileLine[];
+  routines: Routine[];
+}
+
+export interface ProfileReport {
+  routines: number;
+  routines_active: number;
+  called_model: boolean;
+  added: number;
+  updated: number;
+  error: string | null;
+}
+
+// --- the Lifeline ------------------------------------------------------------
+
+export interface LifelineItem {
+  act: string;
+  title: string;
+  quote: string;
+}
+
+export interface LifelineBranch {
+  session_id: string;
+  title: string | null;
+  start: string;
+  end: string;
+  live: boolean;
+  status: string;
+  people: string[];
+  place: string | null;
+  talk_s: number;
+  items: LifelineItem[];
+}
+
+export interface LifelineDay {
+  date: string;
+  tz: string;
+  is_today: boolean;
+  now: string | null;
+  branches: LifelineBranch[];
+  gaps: { start: string; end: string }[];
+  talks: number;
+  talk_s: number;
+  promises: number;
+  decisions: number;
+  asks: number;
+  people: string[];
+}
+
+export interface LifeDay {
+  date: string;
+  talks: number;
+  talk_s: number;
+  promises: number;
+}
+
+export interface LifeSpan {
+  first: string | null;
+  days: LifeDay[];
 }

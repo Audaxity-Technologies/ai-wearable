@@ -22,13 +22,23 @@ from typing import Any, Generic
 
 from pydantic import BaseModel
 
+from app.core.crypto import Cipher, NullCipher
 from app.repositories.base import ModelT
 
 
 class JsonRepository(Generic[ModelT]):
-    def __init__(self, path: Path, model: type[ModelT]) -> None:
+    def __init__(
+        self,
+        path: Path,
+        model: type[ModelT],
+        *,
+        cipher: Cipher | None = None,
+    ) -> None:
         self._path = path
         self._model = model
+        # Defaults to plaintext so every existing caller and test keeps
+        # working unchanged; the container passes the real one.
+        self._cipher = cipher or NullCipher()
         self._lock = asyncio.Lock()
         self._cache: dict[str, ModelT] | None = None
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -41,7 +51,10 @@ class JsonRepository(Generic[ModelT]):
         if not self._path.exists():
             self._cache = {}
             return self._cache
-        raw = self._path.read_text(encoding="utf-8").strip()
+        # Read as BYTES: an encrypted file is not text, and decoding it
+        # as UTF-8 first would fail on most keys and corrupt the rest.
+        stored = self._path.read_bytes()
+        raw = self._cipher.open(stored).decode("utf-8").strip()
         if not raw:
             self._cache = {}
             return self._cache
@@ -59,8 +72,10 @@ class JsonRepository(Generic[ModelT]):
             for key, record in self._cache.items()
         }
         tmp = self._path.with_suffix(self._path.suffix + f".tmp.{os.getpid()}")
-        tmp.write_text(
-            json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8"
+        tmp.write_bytes(
+            self._cipher.seal(
+                json.dumps(payload, indent=2, sort_keys=True).encode("utf-8")
+            )
         )
         os.replace(tmp, self._path)  # atomic on POSIX and Windows
 

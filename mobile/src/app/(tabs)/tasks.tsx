@@ -4,12 +4,12 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
-import { useCompleteTask, useTasks } from '@/api/hooks';
-import type { TaskResponse } from '@/api/types';
+import { useCompleteTask, useSetTaskOwner, useTasks } from '@/api/hooks';
+import type { OwnerEvidence, TaskResponse } from '@/api/types';
 import {
   ActBadge,
   Badge,
@@ -21,7 +21,8 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, radius, space, type } from '@/ui/theme';
+import { useIsMe } from '@/store/useIsMe';
+import { colors, formatDue, radius, space, type, themed } from '@/ui/theme';
 
 type Filter = 'pending' | 'done';
 
@@ -29,6 +30,7 @@ export default function TasksScreen() {
   const [filter, setFilter] = useState<Filter>('pending');
   const tasks = useTasks(filter);
   const complete = useCompleteTask();
+  const setOwner = useSetTaskOwner();
   const [expanded, setExpanded] = useState<string | null>(null);
 
   const data = tasks.data ?? [];
@@ -105,6 +107,9 @@ export default function TasksScreen() {
                     done: task.status !== 'done',
                   })
                 }
+                onSetOwner={(owner) =>
+                  setOwner.mutate({ id: task.id, owner })
+                }
               />
             ))
           )}
@@ -114,18 +119,64 @@ export default function TasksScreen() {
   );
 }
 
+/**
+ * How an owner reads, and how sure we are.
+ *
+ * `self` is the account holder. It stays the literal string "self" all the
+ * way from extraction so that nothing has to know the user's name, and is
+ * rendered here - the one place that should decide what it looks like.
+ */
+function ownerLabel(task: TaskResponse, isMe: (name: string) => boolean): string {
+  if (task.owner === 'self' || isMe(task.owner)) return 'you';
+  if (task.owner === 'group') return 'everyone';
+  if (!task.owner || task.owner === 'unknown') return 'owner unclear';
+  return task.owner;
+}
+
+/**
+ * The sentence under an attribution.
+ *
+ * Only shown where it changes how much the user should trust it. "Pulkit
+ * said so" needs no footnote; "we think this was you because yours was the
+ * only voice" very much does.
+ */
+function evidenceNote(evidence: OwnerEvidence): string | null {
+  switch (evidence) {
+    case 'sole_speaker':
+      return 'Assumed yours — no one else was speaking in that recording.';
+    case 'stated_alone':
+      return 'Yours — you said nobody else was there.';
+    case 'unresolved_speaker':
+      return 'Somebody said “I will”. The app cannot hear who.';
+    default:
+      return null;
+  }
+}
+
+function ownerColour(evidence: OwnerEvidence): string {
+  // Amber for an attribution resting on inference rather than on
+  // something the user told us, so a glance distinguishes them.
+  if (evidence === 'sole_speaker') return colors.warning;
+  if (evidence === 'unresolved_speaker') return colors.textFaint;
+  return colors.accent;
+}
+
 function TaskCard({
   task,
   expanded,
   onToggleExpand,
   onComplete,
+  onSetOwner,
 }: {
   task: TaskResponse;
   expanded: boolean;
   onToggleExpand: () => void;
   onComplete: () => void;
+  onSetOwner: (owner: string) => void;
 }) {
   const done = task.status === 'done';
+  const note = evidenceNote(task.owner_evidence);
+  const isMe = useIsMe();
   return (
     <Card>
       <Row style={{ alignItems: 'flex-start' }}>
@@ -152,11 +203,10 @@ function TaskCard({
 
           <Row style={{ marginTop: space.sm, flexWrap: 'wrap' }}>
             <ActBadge act={task.act} />
-            {task.owner && task.owner !== 'unknown' ? (
-              <Badge label={task.owner} />
-            ) : (
-              <Badge label="owner unclear" color={colors.textFaint} />
-            )}
+            <Badge
+              label={ownerLabel(task, isMe)}
+              color={ownerColour(task.owner_evidence)}
+            />
             {task.is_overdue ? (
               <Badge label="overdue" color={colors.danger} />
             ) : null}
@@ -167,12 +217,48 @@ function TaskCard({
 
           <Text style={[type.dim, { marginTop: space.sm }]}>
             {task.due_date
-              ? `Due ${task.due_date}${task.due_time ? ` at ${task.due_time}` : ''}`
+              ? `Due ${formatDue(task.due_date, task.needs_clarification ? null : task.due_time)}`
               : task.due_raw
                 ? `Due “${task.due_raw}” — needs confirming`
                 : 'No deadline'}
             {task.project ? ` · ${task.project}` : ''}
           </Text>
+
+          {note ? (
+            <Text
+              style={[
+                type.tiny,
+                {
+                  marginTop: space.xs,
+                  color:
+                    task.owner_evidence === 'sole_speaker'
+                      ? colors.warning
+                      : colors.textFaint,
+                },
+              ]}
+            >
+              {note}
+            </Text>
+          ) : null}
+
+          {/* An unresolved speaker is a question, not a dead end. One tap
+              settles it with certain evidence, which is worth more than
+              any inference the app could have made instead. */}
+          {task.owner_candidates.length > 0 ? (
+            <Row style={{ gap: space.xs, flexWrap: 'wrap', marginTop: space.sm }}>
+              <Text style={type.tiny}>Who said it?</Text>
+              {task.owner_candidates.map((name) => (
+                <Pressable
+                  key={name}
+                  onPress={() =>
+                    onSetOwner(name === 'you' ? 'self' : name)
+                  }
+                >
+                  <Badge label={name} color={colors.accent} />
+                </Pressable>
+              ))}
+            </Row>
+          ) : null}
 
           {expanded ? (
             <View style={{ marginTop: space.sm }}>
@@ -191,7 +277,7 @@ function TaskCard({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
   filters: {
     flexDirection: 'row',
@@ -218,7 +304,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginTop: 2,
   },
-  checkboxDone: { backgroundColor: colors.success, borderColor: colors.success },
-  check: { color: '#fff', fontSize: 14, fontWeight: '800' },
+  checkboxDone: { backgroundColor: colors.mint, borderColor: colors.mint },
+  check: { color: colors.onPastel, fontSize: 14, fontWeight: '800' },
   struck: { textDecorationLine: 'line-through', color: colors.textDim },
-});
+}));

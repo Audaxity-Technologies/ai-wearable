@@ -20,7 +20,8 @@
  * one.
  */
 
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Text } from './Text';
 
 import type { CaptureReceipt } from '../api/types';
 import { Badge, Card, Quote, Row } from './components';
@@ -161,7 +162,7 @@ export function ReceiptCard({ receipt }: { receipt: CaptureReceipt }) {
               key={`${gap.start_s}-${gap.end_s}`}
               style={[type.mono, { marginTop: space.xs }]}
             >
-              {new Date(gap.at).toLocaleTimeString()} ·{' '}
+              {new Date(gap.at).toLocaleTimeString('en-IN')} ·{' '}
               {duration(gap.duration_s)} missing
             </Text>
           ))}

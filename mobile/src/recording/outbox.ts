@@ -10,11 +10,22 @@
  * a duplicate upload returns `duplicate: true` and creates nothing.
  */
 
+import { File } from 'expo-file-system';
 import * as SQLite from 'expo-sqlite';
 
 import type { CapturedPlace } from './place';
 
-export type OutboxStatus = 'pending' | 'uploaded' | 'failed';
+/**
+ * `rejected` is terminal and deliberate. A segment the server refuses on
+ * its merits - too long, malformed - will be refused identically forever,
+ * and retrying it blocks every segment queued behind it. One 317-second
+ * segment produced while the JS timer was stalled did exactly that: six
+ * later segments sat behind a 422 that could never succeed.
+ *
+ * It is NOT the same as `failed`, which means "try again" - a dropped
+ * connection, a server restart, a rate limit.
+ */
+export type OutboxStatus = 'pending' | 'uploaded' | 'failed' | 'rejected';
 
 export interface OutboxSegment {
   id: string;
@@ -26,6 +37,9 @@ export interface OutboxSegment {
   status: OutboxStatus;
   attempts: number;
   last_error: string | null;
+  /** What the recorder measured. Null means unknown, never silent. */
+  peak: number | null;
+  speech_ms: number | null;
   /** Coarse place, already rounded on the device. Null is normal. */
   place_lat: number | null;
   place_lon: number | null;
@@ -47,7 +61,7 @@ let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
  * which is the worst possible shape of bug, because it only appears for
  * people who have been using the app.
  */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const PLACE_COLUMNS: [string, string][] = [
   ['place_lat', 'REAL'],
@@ -57,6 +71,18 @@ const PLACE_COLUMNS: [string, string][] = [
   ['place_locality', 'TEXT'],
   ['place_region', 'TEXT'],
   ['place_country', 'TEXT'],
+];
+
+/**
+ * What the recorder measured about this segment's audio.
+ *
+ * Nullable, and read as "unknown" rather than "silent" everywhere: a segment
+ * queued by an older build has neither, and the server transcribes anything
+ * that arrives without them.
+ */
+const ACOUSTIC_COLUMNS: [string, string][] = [
+  ['peak', 'INTEGER'],
+  ['speech_ms', 'INTEGER'],
 ];
 
 async function migrate(database: SQLite.SQLiteDatabase): Promise<void> {
@@ -76,6 +102,19 @@ async function migrate(database: SQLite.SQLiteDatabase): Promise<void> {
         // Already present. SQLite has no "ADD COLUMN IF NOT EXISTS", and a
         // half-applied migration from an interrupted launch must not brick
         // the queue - so each column is attempted independently.
+      }
+    }
+  }
+
+  if (current < 3) {
+    for (const [name, sqlType] of ACOUSTIC_COLUMNS) {
+      try {
+        await database.execAsync(
+          `ALTER TABLE segments ADD COLUMN ${name} ${sqlType}`,
+        );
+      } catch {
+        // Same reasoning as above: attempted independently so a half-applied
+        // migration cannot brick a queue holding unsent recordings.
       }
     }
   }
@@ -118,6 +157,8 @@ export async function enqueue(segment: {
   uri: string;
   startedAt: string;
   durationS: number;
+  peak?: number | null;
+  speechMs?: number | null;
   place?: CapturedPlace | null;
 }): Promise<void> {
   const database = await db();
@@ -127,15 +168,18 @@ export async function enqueue(segment: {
   await database.runAsync(
     `INSERT OR IGNORE INTO segments
        (id, session_id, seq, uri, started_at, duration_s, status, attempts,
+        peak, speech_ms,
         place_lat, place_lon, place_accuracy_m,
         place_label, place_locality, place_region, place_country)
-     VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     segment.id,
     segment.sessionId,
     segment.seq,
     segment.uri,
     segment.startedAt,
     segment.durationS,
+    segment.peak ?? null,
+    segment.speechMs ?? null,
     place?.lat ?? null,
     place?.lon ?? null,
     place?.accuracyM ?? null,
@@ -173,6 +217,33 @@ export async function markUploaded(id: string): Promise<void> {
   );
 }
 
+/**
+ * Terminal: the server will never accept this segment.
+ *
+ * The local audio file is deliberately NOT deleted. The recording still
+ * exists and may be recoverable by hand; throwing it away to tidy a queue
+ * would be destroying the one copy of something the user cannot re-record.
+ */
+export async function markRejected(id: string, error: string): Promise<void> {
+  const database = await db();
+  await database.runAsync(
+    `UPDATE segments
+        SET status = 'rejected', attempts = attempts + 1, last_error = ?
+      WHERE id = ?`,
+    error.slice(0, 500),
+    id,
+  );
+}
+
+/** How many segments the server has permanently refused. */
+export async function rejectedCount(): Promise<number> {
+  const database = await db();
+  const row = await database.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM segments WHERE status = 'rejected'`,
+  );
+  return row?.count ?? 0;
+}
+
 export async function markFailed(id: string, error: string): Promise<void> {
   const database = await db();
   await database.runAsync(
@@ -195,6 +266,16 @@ export async function pendingForSession(sessionId: string): Promise<number> {
   return row?.count ?? 0;
 }
 
+/** A rejected file must block automatic analysis of a partial recording. */
+export async function unresolvedForSession(sessionId: string): Promise<number> {
+  const database = await db();
+  const row = await database.getFirstAsync<{ count: number }>(
+    `SELECT COUNT(*) AS count FROM segments WHERE session_id = ? AND status != 'uploaded'`,
+    sessionId,
+  );
+  return row?.count ?? 0;
+}
+
 /** Drop uploaded rows older than a day to keep the local table small. */
 export async function pruneUploaded(): Promise<void> {
   const database = await db();
@@ -203,4 +284,25 @@ export async function pruneUploaded(): Promise<void> {
       WHERE status = 'uploaded'
         AND started_at < datetime('now', '-1 day')`,
   );
+}
+
+
+/**
+ * Delete a recording from the device.
+ *
+ * Uploaded segments were never removed, so a day of wear left roughly half a
+ * gigabyte of AAC accumulating in the app's cache - which the user cannot
+ * see and would not think to clear. The backend holds the audio after a
+ * successful upload, so the local copy has no further job.
+ *
+ * Never throws: failing to delete is untidy, and failing a recording over it
+ * would be worse.
+ */
+export async function deleteRecording(uri: string): Promise<void> {
+  try {
+    const file = new File(uri);
+    if (file.exists) file.delete();
+  } catch {
+    // Already gone, or not ours to remove.
+  }
 }

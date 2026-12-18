@@ -17,7 +17,17 @@ import { useMemo } from 'react';
 import { useSession as useAuthSession } from '../store/session';
 import { useSettings } from '../store/settings';
 import { AudaxityApi } from './client';
-import type { MemoryKind, SessionStatus, TaskStatus } from './types';
+import type {
+  ChatRequest,
+  FeedbackRequest,
+  SaveRequest,
+  ParticipationRole,
+  MemoryKind,
+  SessionStatus,
+  TaskStatus,
+  ProfileLine,
+  ProfileReport,
+} from './types';
 
 /** Terminal states: nothing more will change on its own. */
 const SETTLED: SessionStatus[] = ['ready', 'failed'];
@@ -145,6 +155,33 @@ export function useOpenLoops() {
   });
 }
 
+export function useProfile() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['profile'],
+    queryFn: () => api!.profile(),
+    enabled: !!api,
+  });
+}
+
+/** Confirm, remove or refresh: each changes what the profile shows. */
+export function useProfileAction() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (args: {
+      kind: 'confirm' | 'remove' | 'refresh';
+      lineId?: string;
+    }): Promise<ProfileReport | ProfileLine> =>
+      args.kind === 'refresh'
+        ? api!.refreshProfile()
+        : args.kind === 'confirm'
+          ? api!.confirmProfileLine(args.lineId!)
+          : api!.removeProfileLine(args.lineId!),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profile'] }),
+  });
+}
+
 export function useSessionUtterances(sessionId: string) {
   const api = useApi();
   return useQuery({
@@ -161,6 +198,156 @@ export function useSessionUtterances(sessionId: string) {
  * text would re-show a stale answer for a question whose evidence has since
  * changed.
  */
+/**
+ * One turn of chat.
+ *
+ * The thread id comes back in the reply rather than being invented here,
+ * so the first message and every follow-up go through the same path and
+ * the server stays the only place that knows what a thread has narrowed
+ * to.
+ */
+/**
+ * One day's ring.
+ *
+ * Refetches while the day is today, because a conversation recorded five
+ * minutes ago is still moving through the pipeline and its arc grows denser
+ * as utterances land. A past day is settled and polling it would be waste.
+ */
+export function useDay(date: string | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['day', date ?? 'today'],
+    queryFn: () => api!.day(date),
+    enabled: !!api,
+    refetchInterval: (query) =>
+      query.state.data?.is_today ? 20000 : false,
+  });
+}
+
+/** The date strip. Includes empty days: the gap is the information. */
+export function useDays(limit = 14) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['days', limit],
+    queryFn: () => api!.days(limit),
+    enabled: !!api,
+  });
+}
+
+/**
+ * What the records noticed.
+ *
+ * Short cache: this is the first thing on the day screen and the user
+ * acts on it, so a stale list showing a commitment they just closed is
+ * worse than a refetch.
+ */
+export function useNoticings(limit?: number) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['noticings', limit ?? 'default'],
+    queryFn: () => api!.noticings(limit),
+    enabled: !!api,
+    staleTime: 30000,
+  });
+}
+
+export function useWeeklyReview(end?: string | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['review', 'week', end ?? 'now'],
+    queryFn: () => api!.weeklyReview(end),
+    enabled: !!api,
+  });
+}
+
+/** Pulled, never pushed: only fetched when a person is actually opened. */
+export function usePrepBrief(personId: string | null) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['prep-brief', personId],
+    queryFn: () => api!.prepBrief(personId!),
+    enabled: !!api && !!personId,
+  });
+}
+
+export function useStorageReport() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['storage'],
+    queryFn: () => api!.storageReport(),
+    enabled: !!api,
+  });
+}
+
+export function usePurgeAudio() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (olderThanDays: number) => api!.purgeAudio(olderThanDays),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['storage'] });
+      // A receipt reports what audio is still held, so it changes too.
+      void qc.invalidateQueries({ queryKey: ['receipt'] });
+    },
+  });
+}
+
+export function useSavedItems(limit = 50) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['saved', limit],
+    queryFn: () => api!.savedItems(limit),
+    enabled: !!api,
+  });
+}
+
+export function useSaveItem() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SaveRequest) => api!.saveItem(body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['saved'] });
+      // A saved item belongs to a day, so the ring and the strip change.
+      void qc.invalidateQueries({ queryKey: ['day'] });
+      void qc.invalidateQueries({ queryKey: ['days'] });
+    },
+  });
+}
+
+export function useDeleteSavedItem() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api!.deleteSavedItem(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['saved'] });
+      void qc.invalidateQueries({ queryKey: ['day'] });
+    },
+  });
+}
+
+export function useChat() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: ChatRequest) => api!.chat(body),
+    onSuccess: (reply) => {
+      void queryClient.invalidateQueries({ queryKey: ['chat', 'threads'] });
+      queryClient.setQueryData(['chat', 'thread', reply.thread_id], undefined);
+    },
+  });
+}
+
+export function useChatThreads() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['chat', 'threads'],
+    queryFn: () => api!.chatThreads(),
+    enabled: !!api,
+  });
+}
+
 export function useAskQuestion() {
   const api = useApi();
   return useMutation({
@@ -190,7 +377,13 @@ export function useAddParticipant(sessionId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (name: string) => api!.addParticipant(sessionId, name),
+    mutationFn: ({
+      name,
+      role,
+    }: {
+      name: string;
+      role?: ParticipationRole;
+    }) => api!.addParticipant(sessionId, name, role),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['session', sessionId] });
       // Labelling changes who questions can narrow to, and can fill in a
@@ -360,6 +553,28 @@ export function useCompleteTask() {
   });
 }
 
+/**
+ * Answering "who said this?".
+ *
+ * A one-tap correction, which is why the attribution is allowed to stay
+ * open rather than guessing: an unresolved speaker is a question the user
+ * can settle in a second, and settling it is more valuable than any
+ * inference we could have made.
+ */
+export function useSetTaskOwner() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, owner }: { id: string; owner: string }) =>
+      api!.updateTask(id, { owner }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['tasks'] });
+      void qc.invalidateQueries({ queryKey: ['open-loops'] });
+      void qc.invalidateQueries({ queryKey: ['people'] });
+    },
+  });
+}
+
 export function useDeleteSession() {
   const api = useApi();
   const qc = useQueryClient();
@@ -383,9 +598,37 @@ export function useEditAction() {
       patch,
     }: {
       id: string;
-      patch: { title?: string; date?: string; time?: string };
+      patch: { title?: string; date?: string; time?: string; message?: string };
     }) => api!.editAction(id, patch),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['actions'] }),
+  });
+}
+
+export function useSendFeedback() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: FeedbackRequest) => api!.sendFeedback(body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['preferences'] }),
+  });
+}
+
+/** What has been learnt from feedback: the instructions now in force. */
+export function usePreferences() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['preferences'],
+    queryFn: () => api!.preferences(),
+    enabled: !!api,
+  });
+}
+
+export function useForgetPreference() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api!.forgetPreference(id),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['preferences'] }),
   });
 }
 
@@ -404,5 +647,91 @@ export function useAsk() {
   const tz = useSettings((s) => s.tz);
   return useMutation({
     mutationFn: (question: string) => api!.ask(question, tz),
+  });
+}
+
+export function useAskByVoice() {
+  const api = useApi();
+  const tz = useSettings((s) => s.tz);
+  return useMutation({
+    mutationFn: (uri: string) => api!.askByVoice(uri, tz),
+  });
+}
+
+/**
+ * What happened on a day, as opposed to how much of it was recorded.
+ *
+ * Separate from `useDay` rather than folded into it: the ring is drawn
+ * constantly while recording, and re-pulling every commitment and quote
+ * twenty seconds apart to redraw a dial would be wasteful. This one is
+ * read when somebody asks what happened.
+ */
+export function useDayRecap(date: string | null, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['day-recap', date ?? 'today'],
+    queryFn: () => api!.dayRecap(date),
+    enabled: !!api && enabled,
+  });
+}
+
+/**
+ * Settling a contradiction.
+ *
+ * Invalidates every memory view, because resolving one conflict changes
+ * which version is current in all of them, and a list still showing the
+ * rejected version as live is the exact confusion this feature exists to
+ * remove.
+ */
+export function useResolveMemoryConflict() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api!.resolveMemoryConflict(id),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['memory'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-changes'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-history'] });
+    },
+  });
+}
+
+/** Rewriting a fact. The original is kept as history, not overwritten. */
+export function useCorrectMemory() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; content: string; name?: string }) =>
+      api!.correctMemory(input.id, input.content, input.name),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['memory'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-changes'] });
+      void queryClient.invalidateQueries({ queryKey: ['memory-history'] });
+    },
+  });
+}
+
+/**
+ * One day of the Lifeline. Today refreshes every 20 s so a live branch
+ * visibly grows; past days never change, so they are not polled.
+ */
+export function useLifeline(date: string | null, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['lifeline', date ?? 'today'],
+    queryFn: () => api!.lifeline(date),
+    enabled: !!api && enabled,
+    refetchInterval: date === null ? 20_000 : false,
+  });
+}
+
+/** Every day since the first recording, for the calendar and Life view. */
+export function useLife() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['life'],
+    queryFn: () => api!.life(),
+    enabled: !!api,
+    staleTime: 5 * 60_000,
   });
 }

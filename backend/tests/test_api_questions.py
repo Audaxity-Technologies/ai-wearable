@@ -10,7 +10,18 @@ from app.container import Container
 from app.core.time_utils import utc_now
 
 
-async def _record(client: AsyncClient, user_id: str = "dev-user") -> str:
+async def _record(
+    client: AsyncClient,
+    container: Container | None = None,
+    user_id: str = "dev-user",
+) -> str:
+    """Record one conversation.
+
+    Pass `container` whenever the test asserts on what the pipeline produced:
+    closing a session only queues the work, so without the drain the
+    assertion races the worker. See `tests/test_api_utterances.py`, where the
+    same omission failed intermittently.
+    """
     params = {"user_id": user_id}
     session_id = (
         await client.post(
@@ -33,6 +44,8 @@ async def _record(client: AsyncClient, user_id: str = "dev-user") -> str:
         params=params,
     )
     await client.post(f"/v1/sessions/{session_id}/close", params=params)
+    if container is not None:
+        await container.pipeline.drain()
     return session_id
 
 
@@ -56,8 +69,9 @@ async def test_parse_returns_the_filter_without_running_it(
 
 async def test_an_ambiguous_question_asks_rather_than_answering(
     client: AsyncClient,
+    container: Container,
 ) -> None:
-    await _record(client)
+    await _record(client, container)
     response = await client.post(
         "/v1/questions",
         params={"user_id": "dev-user"},
@@ -84,8 +98,9 @@ async def test_an_unparseable_question_is_admitted(
 
 async def test_a_place_question_matches_a_recorded_place(
     client: AsyncClient,
+    container: Container,
 ) -> None:
-    await _record(client)
+    await _record(client, container)
     response = await client.post(
         "/v1/questions",
         params={"user_id": "dev-user"},
@@ -98,8 +113,9 @@ async def test_a_place_question_matches_a_recorded_place(
 
 async def test_nothing_matching_says_which_filter_found_nothing(
     client: AsyncClient,
+    container: Container,
 ) -> None:
-    await _record(client)
+    await _record(client, container)
     response = await client.post(
         "/v1/questions",
         params={"user_id": "dev-user"},
@@ -110,8 +126,10 @@ async def test_nothing_matching_says_which_filter_found_nothing(
     assert "nothing recorded matches" in body["verdict"].lower()
 
 
-async def test_another_user_sees_nothing(client: AsyncClient) -> None:
-    await _record(client, user_id="pulkit")
+async def test_another_user_sees_nothing(
+    client: AsyncClient, container: Container
+) -> None:
+    await _record(client, container, user_id="pulkit")
     response = await client.post(
         "/v1/questions",
         params={"user_id": "manan"},

@@ -14,19 +14,27 @@ from app.core.text import normalise
 from app.core.time_utils import utc_now
 from app.models.people import (
     SUGGEST_THRESHOLD,
+    LabelMeans,
     MergeSuggestion,
     Person,
     is_name,
     squash,
 )
+from app.models.users import User
 from app.repositories.base import Repository
 
 logger = get_logger(__name__)
 
 
 class PersonService:
-    def __init__(self, *, people: Repository[Person]) -> None:
+    def __init__(
+        self,
+        *,
+        people: Repository[Person],
+        users: Repository[User] | None = None,
+    ) -> None:
         self._people = people
+        self._users = users
 
     # --- resolution ------------------------------------------------------
 
@@ -119,8 +127,31 @@ class PersonService:
             raise NotFoundError(f"Person not found: {person_id}")
         return person
 
+    async def record_label(self, person_id: str, means: LabelMeans) -> None:
+        """Count one attribution to this person, by how it was earned.
+
+        Best-effort and never raises: an attribution that happened is not
+        undone by failing to count it, and the counter exists to inform a
+        judgement rather than to gate one. A missing person is skipped
+        silently for the same reason - a merged-away id resolving to nothing
+        is normal.
+        """
+        person = await self.resolve_id(person_id)
+        if person is None:
+            return
+        tally = person.label_evidence
+        setattr(tally, means.value, getattr(tally, means.value) + 1)
+        person.touch()
+        await self._people.put(person)
+
     async def list_people(self, user_id: str) -> list[Person]:
         people = await self._people.list(user_id=user_id)
+        own = await self._by_account_name(user_id, people)
+        if own is not None:
+            people = [
+                p.model_copy(update={"is_self": True}) if p.id == own.id else p
+                for p in people
+            ]
         # The user first, then by how often they come up: the long tail of
         # one-off mentions is rarely what someone opened this screen for.
         return sorted(
@@ -133,9 +164,37 @@ class PersonService:
         )
 
     async def self_person(self, user_id: str) -> Person | None:
-        for person in await self._people.list(user_id=user_id):
+        people = await self._people.list(user_id=user_id)
+        for person in people:
             if person.is_self:
                 return person
+        return await self._by_account_name(user_id, people)
+
+    async def _by_account_name(
+        self, user_id: str, people: list[Person]
+    ) -> Person | None:
+        """The person with the account's own name, while nobody is marked.
+
+        Without this every promise the user made was listed as owed TO them
+        until they found the "this is me" button (seen 2026-12-17). It is
+        their own name, typed by them, so it is not a guess about a stranger;
+        but it must be exact, belong to one person only, and it yields to
+        anything they say on the People screen.
+        """
+        if self._users is None or any(p.is_self for p in people):
+            return None
+        user = await self._users.get(user_id)
+        name = normalise(user.display_name) if user else ""
+        if not name:
+            return None
+        for wanted in dict.fromkeys((name, name.split()[0])):
+            same = [
+                p for p in people
+                if wanted in (normalise(p.canonical_name), *p.aliases)
+            ]
+            if same:
+                only = same[0] if len(same) == 1 else None
+                return only if only is not None and not only.not_self else None
         return None
 
     async def suggestions(self, user_id: str) -> list[MergeSuggestion]:
@@ -252,6 +311,7 @@ class PersonService:
                     other.touch()
                     await self._people.put(other)
         person.is_self = is_self
+        person.not_self = not is_self
         person.touch()
         await self._people.put(person)
         log_event(

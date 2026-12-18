@@ -42,9 +42,14 @@ from app.models.questions import (
     ResolvedTimeRange,
 )
 from app.models.domain import Session
-from app.models.utterances import UtteranceResponse
+from app.models.tasks import Task
+from app.models.utterances import Utterance, UtteranceResponse
 from app.repositories.base import Repository
+from app.services.embeddings.index import VectorIndex, vector_key
+from app.services.hindi import searchable, to_english
+from app.services.paraphrase import expand
 from app.services.people import PersonService
+from app.services.query import Language, QueryReader
 from app.services.utterances import UtteranceService
 
 logger = get_logger(__name__)
@@ -112,6 +117,23 @@ STOPWORDS = frozenset(
 )
 
 
+#: How many filtered sentences to rank: in effect, all of them.
+WITHIN = 20_000
+#: Similarity at which a sentence is about the question without sharing a word.
+CLOSE = 0.6
+
+
+def _whole_days(
+    first: dt.date, last: dt.date, anchor: dt.datetime
+) -> ResolvedTimeRange:
+    start = dt.datetime.combine(first, dt.time.min, tzinfo=anchor.tzinfo)
+    end = dt.datetime.combine(last, dt.time.max, tzinfo=anchor.tzinfo)
+    label = f"{first.day} {first:%b}"
+    if last != first:
+        label += f" to {last.day} {last:%b}"
+    return ResolvedTimeRange(start=start, end=end, label=label)
+
+
 class QuestionParser:
     def __init__(
         self,
@@ -119,7 +141,13 @@ class QuestionParser:
         people: PersonService,
         utterances: UtteranceService,
         sessions: Repository[Session] | None = None,
+        reader: QueryReader | None = None,
+        vectors: VectorIndex | None = None,
+        tasks: Repository[Task] | None = None,
     ) -> None:
+        self._tasks = tasks
+        self._reader = reader or QueryReader(llm=None)
+        self._vectors = vectors
         self._people = people
         self._utterances = utterances
         # The session store, not the session service: all this needs is the
@@ -140,11 +168,20 @@ class QuestionParser:
     ) -> ResolvedQuestion:
         """Turn a question into a filter, or into a request to clarify."""
         resolved = ResolvedQuestion(text=text.strip())
+        if not text.strip():
+            return resolved
+        anchor = now or self._local_now(tz)
+        # The rules below are English. A Hindi question is put into English
+        # first; `resolved.text` stays what the user wrote.
+        reading = await self._reader.read(text, tz=tz, now=anchor)
+        if reading.language is not Language.ENGLISH:
+            text = (
+                to_english(text, one=True) if reading.failed else reading.english
+            ) or text
         lowered = normalise(text)
         if not lowered:
             return resolved
-
-        anchor = now or self._local_now(tz)
+        resolved.searches = reading.searches
 
         consumed: set[str] = set()
         self._resolve_acts(resolved, lowered, consumed)
@@ -158,6 +195,13 @@ class QuestionParser:
             if phrase in lowered:
                 consumed.update(phrase.split())
 
+        if resolved.time_range is None and not resolved.clarifications and reading.said:
+            resolved.time_range = _whole_days(*reading.said, anchor)
+            resolved.time_phrase = resolved.time_range.label
+        if reading.due and resolved.time_range is None and self._tasks is not None:
+            resolved.due = _whole_days(*reading.due, anchor)
+            # The day is the question; "tomorrow" in an old talk was another day.
+            consumed.update(("tomorrow", "after", "day"))
         self._resolve_terms(resolved, lowered, consumed)
         resolved.kind = self._classify(resolved, lowered)
 
@@ -356,7 +400,7 @@ class QuestionParser:
             resolved.about_self and resolved.actionable_only
         ):
             return QuestionKind.RELATIONSHIP
-        if resolved.time_range is not None:
+        if resolved.time_range is not None or resolved.due is not None:
             return QuestionKind.TEMPORAL
         if resolved.acts or resolved.terms or resolved.place:
             return QuestionKind.POINT_LOOKUP
@@ -377,6 +421,72 @@ class QuestionParser:
                 entry.person_id in wanted for entry in session.participants
             )
         ]
+
+    async def _due(
+        self, window: ResolvedTimeRange, rows: list[Utterance], user_id: str
+    ) -> list[Utterance]:
+        """The sentences behind open tasks that fall due in `window`."""
+        assert self._tasks is not None
+        first, last = window.start.date(), window.end.date()
+        quotes = {
+            normalise(quote)
+            for task in await self._tasks.list(user_id=user_id)
+            if task.is_open and task.due_date and first <= task.due_date <= last
+            for quote in task.source_quotes
+        }
+        return [
+            row
+            for row in rows
+            if (said := normalise(row.text))
+            and any(q and (q in said or said in q) for q in quotes)
+        ]
+
+    async def _about(
+        self, resolved: ResolvedQuestion, rows: list[Utterance], user_id: str
+    ) -> list[Utterance]:
+        """The rows that are about the question's words, closest first.
+
+        By word (any form of it: "bills" finds "invoice") and, with an
+        embedder, by meaning. This only ranks and narrows what the filter
+        already allowed; it never reaches outside it.
+        """
+        forms = [
+            [normalise(form) for form in expand(term)] for term in resolved.terms
+        ]
+        scores: dict[str, float] = {}
+        for row in rows:
+            said = normalise(searchable(row.text))
+            hits = sum(any(form in said for form in group) for group in forms)
+            if hits:
+                scores[row.id] = hits / len(forms)
+        # Every word somewhere beats one word somewhere: with a full match in
+        # hand, a sentence that merely shares "new" is noise.
+        if scores:
+            best = max(scores.values())
+            scores = {k: v for k, v in scores.items() if v >= best / 2}
+
+        if self._vectors is not None and rows:
+            try:
+                keys = {vector_key("u", r.session_id, r.id): r for r in rows}
+                await self._vectors.sync(
+                    user_id,
+                    {k: searchable(r.text) for k, r in keys.items()},
+                    prune=False,
+                )
+                for query in resolved.searches:
+                    vector = await self._vectors.embedder.embed_query(query)
+                    found = await self._vectors.scores(user_id, vector, keys.keys())
+                    for key, value in found.items():
+                        if value >= CLOSE:
+                            row_id = keys[key].id
+                            scores[row_id] = max(scores.get(row_id, 0.0), value)
+            except Exception as error:  # noqa: BLE001 - words still work
+                log_event(
+                    logger, "question.semantic_unavailable", error=repr(error)[:200]
+                )
+        kept = [row for row in rows if row.id in scores]
+        kept.sort(key=lambda r: (scores[r.id], r.started_at), reverse=True)
+        return kept
 
     # --- answering --------------------------------------------------------
 
@@ -404,7 +514,22 @@ class QuestionParser:
         resolved = await self.parse(
             text, user_id=user_id, tz=tz, now=now, anchor_ranges=anchor_ranges
         )
+        return await self.run(resolved, user_id=user_id, limit=limit)
 
+    async def run(
+        self,
+        resolved: ResolvedQuestion,
+        *,
+        user_id: str,
+        limit: int = 20,
+    ) -> QuestionAnswer:
+        """Execute an already-resolved plan.
+
+        Split out from `answer` so a follow-up can be parsed, MERGED with
+        what the thread already narrowed to, and only then run. Everything
+        below this line used to live in `answer` and is unchanged; the
+        refusals in particular are the same three, in the same order.
+        """
         if resolved.needs_clarification:
             return QuestionAnswer(
                 resolved=resolved,
@@ -457,9 +582,14 @@ class QuestionParser:
             act=act,
             actionable_only=resolved.actionable_only,
             place=resolved.place,
-            contains=resolved.terms[0] if resolved.terms else None,
-            limit=limit,
+            limit=WITHIN if resolved.terms or resolved.due else limit,
         )
+        if resolved.due is not None:
+            rows = await self._due(resolved.due, rows, user_id)
+            total, rows = len(rows), rows if resolved.terms else rows[:limit]
+        if resolved.terms:
+            rows = await self._about(resolved, rows, user_id)
+            total, rows = len(rows), rows[:limit]
 
         # More than one act was named: filter the rest in memory rather than
         # running the query repeatedly.

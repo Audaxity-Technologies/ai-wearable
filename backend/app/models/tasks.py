@@ -39,6 +39,16 @@ class Task(StoredModel):
     #: are correct answers, not gaps.
     owner_person_id: str | None = None
 
+    #: WHY we believe the owner. Shown to the user rather than only
+    #: stored: an attribution the user cannot interrogate is one they have
+    #: to take on trust, and this is the claim the product is built on.
+    owner_evidence: str = "unknown"
+
+    #: Who could have said it, when the speaker could not be pinned down.
+    #: Non-empty only for `unresolved_speaker`, where the app can ask in
+    #: one tap instead of guessing or going silent.
+    owner_candidates: list[str] = Field(default_factory=list)
+
     tz: str = "UTC"
     due_date: dt.date | None = None
     due_time: dt.time | None = None

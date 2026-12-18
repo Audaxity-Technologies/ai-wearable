@@ -12,11 +12,18 @@ The pipeline stage that turns text into meaning. Four guarantees, in order:
    prompt regression is visible rather than silent.
 4. **Dates resolved in code.** The model supplies the phrase; `core.dates`
    resolves it against the session's own start time and timezone.
+
+Those four are guards: they catch what cannot be verified. They cannot catch a
+real sentence, correctly quoted, that should never have become a fact — only
+the person who was there can, and when they delete it we feed that back here as
+a negative example (`services/rejections.py`). With no rejections on record the
+prompt is byte-identical to what it was before that existed.
 """
 
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from pydantic import ValidationError as PydanticValidationError
 
@@ -35,10 +42,14 @@ from app.models.analysis import (
 from app.models.domain import Session
 from app.services.llm.base import LLMDriver
 from app.services.llm.prompts import (
+    REJECTED_BLOCK,
     REPAIR_TEMPLATE,
     SYSTEM_PROMPT,
     USER_TEMPLATE,
 )
+
+if TYPE_CHECKING:  # pragma: no cover
+    from app.services.rejections import RejectionService
 
 logger = get_logger(__name__)
 
@@ -47,8 +58,39 @@ MIN_TRANSCRIPT_CHARS = 20
 
 
 class AnalysisService:
-    def __init__(self, *, driver: LLMDriver) -> None:
+    def __init__(
+        self,
+        *,
+        driver: LLMDriver,
+        rejections: "RejectionService | None" = None,
+    ) -> None:
         self._driver = driver
+        # Optional: without it extraction behaves exactly as it did before
+        # rejections were recorded, which is also the behaviour for a user
+        # who has never deleted anything.
+        self._rejections = rejections
+
+    async def _rejected_block(self, user_id: str) -> str:
+        """The negative-example block, or an empty string when there is none.
+
+        Empty rather than absent-but-formatted: `USER_TEMPLATE` is written so
+        that an empty value reproduces the previous prompt exactly, which is
+        what lets a regression be reproduced against a user with no history.
+        """
+        if self._rejections is None or not user_id:
+            return ""
+        examples = await self._rejections.examples(user_id)
+        if not examples:
+            return ""
+        log_event(
+            logger,
+            "analysis.negative_examples",
+            user_id=user_id,
+            count=len(examples),
+        )
+        return REJECTED_BLOCK.format(
+            examples="\n".join(f"- {example}" for example in examples)
+        )
 
     async def analyze(self, session: Session) -> ConversationAnalysis:
         transcript = (session.transcript or "").strip()
@@ -67,6 +109,7 @@ class AnalysisService:
             weekday=anchor.strftime("%A"),
             tz=session.tz,
             transcript=transcript,
+            rejected=await self._rejected_block(session.user_id),
         )
 
         response = await self._driver.complete_json(
@@ -101,6 +144,41 @@ class AnalysisService:
             model=response.model,
             repaired=repaired,
         )
+
+        # A quote that cannot be found in the transcript means the item is
+        # unverifiable, and dropping it is the right call - that guard is
+        # what stops the model inventing commitments. But the model is not
+        # deterministic even at temperature 0 with a fixed seed (Groq's
+        # seed is best effort), so the SAME transcript can produce a quote
+        # that verifies on one call and not on the next.
+        #
+        # That happened on a real recording: one commitment, one dropped
+        # item, no actions, no reminder, and nothing on screen to say why.
+        # Re-running the identical prompt returned a quote that matched
+        # perfectly.
+        #
+        # So ask once more before giving up. The guard is unchanged - the
+        # second answer's quotes are checked exactly as harshly - and the
+        # better of the two is kept. A transcript that genuinely supports
+        # no verifiable item still ends up with none.
+        if analysis.dropped and not analysis.items:
+            retried = await self._retry_extraction(
+                session=session,
+                user_prompt=user_prompt,
+                transcript=transcript,
+            )
+            if retried is not None and len(retried.items) > len(
+                analysis.items
+            ):
+                log_event(
+                    logger,
+                    "analysis.recovered_on_retry",
+                    session_id=session.id,
+                    items=len(retried.items),
+                    previously_dropped=len(analysis.dropped),
+                )
+                analysis = retried
+
         log_event(
             logger,
             "analysis.completed",
@@ -112,6 +190,50 @@ class AnalysisService:
             repaired=repaired,
         )
         return analysis
+
+    async def _retry_extraction(
+        self,
+        *,
+        session: Session,
+        user_prompt: str,
+        transcript: str,
+    ) -> ConversationAnalysis | None:
+        """Ask the model once more with the identical prompt.
+
+        Identical on purpose. The first answer was not wrong in a way we
+        can describe back to it - the quote simply did not appear in the
+        transcript - so there is nothing useful to add, and changing the
+        prompt would make this a different question rather than a second
+        attempt at the same one.
+
+        Returns None on any failure, because a retry that goes wrong must
+        never be worse than not having retried.
+        """
+        try:
+            response = await self._driver.complete_json(
+                system=SYSTEM_PROMPT, user=user_prompt
+            )
+            raw, _error, repaired = await self._parse_with_repair(
+                response.text, user_prompt
+            )
+            if raw is None:
+                return None
+            return self._build(
+                session=session,
+                raw=raw,
+                transcript=transcript,
+                provider=response.provider,
+                model=response.model,
+                repaired=repaired,
+            )
+        except Exception as exc:  # noqa: BLE001 - a retry must not throw
+            log_event(
+                logger,
+                "analysis.retry_failed",
+                session_id=session.id,
+                reason=str(exc)[:200],
+            )
+            return None
 
     # --- parsing ----------------------------------------------------------
 

@@ -16,7 +16,8 @@
  *    and nothing on this screen may imply that it does.
  */
 
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useOpenLoops, useVoiceStatus } from '../api/hooks';
 import type { OpenLoop } from '../api/types';
@@ -31,7 +32,7 @@ import {
   Row,
   Screen,
 } from '../ui/components';
-import { colors, radius, space, type } from '../ui/theme';
+import { colors, formatDay, radius, space, type } from '../ui/theme';
 
 function age(days: number): string {
   if (days <= 0) return 'today';
@@ -76,9 +77,9 @@ function LoopRow({ loop }: { loop: OpenLoop }) {
 
       {loop.due_date ? (
         <Text style={[type.tiny, { marginTop: space.xs }]}>
-          due {loop.due_date}
+          due {formatDay(loop.due_date)}
           {loop.due_resolution === 'ambiguous'
-            ? ' (date was never pinned down)'
+            ? ' (time was never pinned down)'
             : ''}
         </Text>
       ) : null}

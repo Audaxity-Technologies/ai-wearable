@@ -22,6 +22,12 @@ a progress bar would flatten into one:
 - **gap**       - wall-clock time inside the session that no segment covers.
                   The mic was muted, the app was killed, or the phone locked.
                   We do not know what was said, and we say so.
+- **skipped**   - audio we hold and deliberately did not transcribe, because
+                  the recorder measured too little sound to be worth a
+                  request. We do not claim it held no speech; we say we chose
+                  not to look, and we say how much sound was measured so the
+                  user can judge the choice. Counted as captured, because we
+                  do hold it.
 - **silent**    - audio we hold whose transcription came back empty. Captured
                   correctly; there was simply nothing to hear.
 
@@ -76,6 +82,22 @@ class SuppressedSpan(BaseModel):
     reason: str
 
 
+class SkippedSegment(BaseModel):
+    """Audio we hold and chose not to transcribe, with what was measured.
+
+    `detail` carries the measurement in readable units ("45s segment, 1.2s of
+    sound, peak 820") rather than a score, because the user is the one being
+    asked to accept the judgement and a number they cannot interpret is not
+    an explanation.
+    """
+
+    segment_id: str
+    started_at: dt.datetime
+    duration_s: float
+    reason: str
+    detail: str = ""
+
+
 class CaptureReceipt(BaseModel):
     """What we captured for one session, and what we did not.
 
@@ -98,6 +120,14 @@ class CaptureReceipt(BaseModel):
     captured_s: float = 0.0
     #: Of that, audio whose transcript came back empty.
     silent_s: float = 0.0
+    #: Of that, audio we chose not to transcribe. Never folded into
+    #: `silent_s`: one says the audio held nothing, the other says we did not
+    #: ask, and a receipt that conflated them would be making the exact claim
+    #: this screen exists to avoid.
+    skipped_s: float = 0.0
+    segments_skipped: int = 0
+    #: What was measured, per skipped segment, in the user's own units.
+    skips: list[SkippedSegment] = Field(default_factory=list)
     gaps: list[TimelineGap] = Field(default_factory=list)
 
     # --- what we chose not to use ---
@@ -227,7 +257,23 @@ def build_receipt(
     ordered = sorted(segments, key=lambda item: (item.started_at, item.seq))
 
     for segment in ordered:
-        if segment.status is SegmentStatus.TRANSCRIBED:
+        if segment.status is SegmentStatus.SKIPPED:
+            receipt.segments_skipped += 1
+            # Counted as captured: we hold the audio, and it is still
+            # downloadable and still re-transcribable. What we withhold is
+            # the claim to know what is in it.
+            receipt.captured_s += segment.duration_s
+            receipt.skipped_s += segment.duration_s
+            receipt.skips.append(
+                SkippedSegment(
+                    segment_id=segment.id,
+                    started_at=segment.started_at,
+                    duration_s=segment.duration_s,
+                    reason=segment.skip_reason,
+                    detail=segment.skip_detail,
+                )
+            )
+        elif segment.status is SegmentStatus.TRANSCRIBED:
             receipt.segments_transcribed += 1
             receipt.captured_s += segment.duration_s
             if not (segment.text or "").strip():
@@ -275,4 +321,5 @@ def build_receipt(
 
     receipt.captured_s = round(receipt.captured_s, 2)
     receipt.silent_s = round(receipt.silent_s, 2)
+    receipt.skipped_s = round(receipt.skipped_s, 2)
     return receipt

@@ -22,13 +22,15 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from app.core.errors import LLMError, TranscriptionError
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now
+from app.models.actions import Action
 from app.models.analysis import ConversationAnalysis
 from app.models.domain import Job, Segment, Session
+from app.models.utterances import Utterance
 from app.models.status import (
     JobStatus,
     JobType,
@@ -39,12 +41,21 @@ from app.models.status import (
 from app.repositories.base import BlobStore, Repository
 from app.services.actions import ActionEngine
 from app.services.analysis import AnalysisService
+from app.services.follow_ups import FollowUpService
+from app.services.hindi import searchable
 from app.services.memory import MemoryService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
+from app.services.embeddings.index import VectorIndex, vector_key
+from app.services import redaction
+from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
 
 logger = get_logger(__name__)
+
+#: How much longer than other jobs a rate-limited draft waits to try again:
+#: with the default backoff, one minute and then two.
+DRAFT_PATIENCE = 30
 
 #: Segment states that need no further transcription work.
 _TERMINAL_SEGMENT = frozenset({SegmentStatus.TRANSCRIBED, SegmentStatus.FAILED})
@@ -64,7 +75,9 @@ class PipelineService:
         memory: MemoryService,
         tasks: TaskService,
         utterances: UtteranceService | None = None,
+        vectors: VectorIndex | None = None,
         actions: ActionEngine,
+        follow_ups: FollowUpService | None = None,
         briefing=None,
         worker_count: int = 1,
         max_attempts: int = 3,
@@ -84,7 +97,9 @@ class PipelineService:
         # the index is simply not built, and `scripts/rebuild_utterances.py`
         # can fill it in later from stored segments.
         self._utterances = utterances
+        self._vectors = vectors
         self._actions = actions
+        self._follow_ups = follow_ups
         #: Optional: used to tell the user their conversation is ready.
         self._briefing = briefing
         self._worker_count = max(1, worker_count)
@@ -92,6 +107,8 @@ class PipelineService:
 
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._workers: list[asyncio.Task[None]] = []
+        #: Jobs waiting out a rate limit without holding a worker.
+        self._waiting: set[asyncio.Task[None]] = set()
         self._session_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     # --- lifecycle --------------------------------------------------------
@@ -106,6 +123,8 @@ class PipelineService:
         log_event(logger, "pipeline.started", workers=self._worker_count)
 
     async def stop(self) -> None:
+        for waiting in list(self._waiting):
+            waiting.cancel()
         for task in self._workers:
             task.cancel()
         for task in self._workers:
@@ -206,6 +225,8 @@ class PipelineService:
                 await self._transcribe_segment(job)
             elif job.type is JobType.ANALYZE_SESSION:
                 await self._analyze_session(job.session_id)
+            elif job.type is JobType.DRAFT_FOLLOW_UPS:
+                await self._draft_follow_ups(job.session_id)
             else:
                 await self._finalize_session(job.session_id)
         except (TranscriptionError, LLMError) as exc:
@@ -250,6 +271,12 @@ class PipelineService:
             # worker this sleep also throttles the queue, which is what we
             # want while the provider is saying "slow down".
             backoff = self._retry_backoff_s * (2 ** (job.attempts - 1))
+            if job.type is JobType.DRAFT_FOLLOW_UPS and backoff > 0:
+                # The provider needs a minute, not seconds, and a draft must
+                # not hold up a transcription meanwhile. If the server stops
+                # first, the job is PENDING and is picked up on restart.
+                self._requeue_later(job.id, backoff * DRAFT_PATIENCE)
+                return
             if backoff > 0:
                 log_event(
                     logger,
@@ -279,8 +306,19 @@ class PipelineService:
             # as degraded rather than failing the whole session, so the user
             # keeps the conversation and can retry analysis later.
             await self._mark_analysis_degraded(job.session_id, message)
+        elif job.type is JobType.DRAFT_FOLLOW_UPS:
+            pass  # The conversation is complete without it; already logged.
         else:
             await self._fail_session(job.session_id, "finalize", message)
+
+    def _requeue_later(self, job_id: str, seconds: float) -> None:
+        async def wait() -> None:
+            await asyncio.sleep(seconds)
+            self._queue.put_nowait(job_id)
+
+        task = asyncio.create_task(wait(), name=f"requeue-{job_id}")
+        self._waiting.add(task)
+        task.add_done_callback(self._waiting.discard)
 
     # --- stages -----------------------------------------------------------
 
@@ -288,6 +326,34 @@ class PipelineService:
         assert job.segment_id is not None
         segment = await self._segments.get(job.segment_id)
         if segment is None or segment.status is SegmentStatus.TRANSCRIBED:
+            return
+
+        # Before paying for it. The device gate is the first line of defence
+        # and does not run everywhere - iOS has no native capture service, an
+        # older installed build has no gate, and every gate fails open when
+        # metering is unavailable. A near-silent segment reaching Whisper
+        # does not come back empty; it comes back invented.
+        verdict = gate.decide(
+            duration_s=segment.duration_s,
+            speech_ms=segment.speech_ms,
+            peak=segment.peak,
+        )
+        if verdict.skipped:
+            segment.status = SegmentStatus.SKIPPED
+            segment.skip_reason = verdict.reason
+            segment.skip_detail = verdict.detail
+            segment.text = None
+            segment.touch()
+            await self._segments.put(segment)
+            log_event(
+                logger,
+                "segment.skipped",
+                segment_id=segment.id,
+                reason=verdict.reason,
+                duration_s=segment.duration_s,
+                speech_ms=segment.speech_ms,
+                peak=segment.peak,
+            )
             return
 
         segment.status = SegmentStatus.TRANSCRIBING
@@ -298,9 +364,77 @@ class PipelineService:
         filename = segment.blob_key.rsplit("/", 1)[-1]
         result = await self._driver.transcribe(audio, filename=filename)
 
-        segment.text = result.text
+        # Whisper does not return nothing for silence - it invents. A quiet
+        # segment comes back as ". Thank you." or, observed on the first
+        # real morning, "Oh, I'm going to interview you tomorrow.", which
+        # is a fabricated commitment sitting next to a real one. Blanking
+        # it here keeps it out of extraction entirely.
+        #
+        # The segment stays TRANSCRIBED rather than becoming an error: the
+        # audio was captured and processed successfully, and there turned
+        # out to be no speech in it. That is "silent", not "failed", and
+        # the capture receipt depends on the difference.
+        invented = hallucination.is_hallucinated(result.text)
         segment.language = result.language
-        segment.spans = result.spans
+        # Declared before the branch: the log line below reports it either
+        # way, and a segment rejected whole never reaches the span judges.
+        review = confidence.Review()
+        secrets: Counter[str] = Counter()
+
+        if invented:
+            segment.text = ""
+            segment.spans = []
+        else:
+            # The segment as a whole is real, but Whisper mixes invention
+            # INTO real audio: a minute of patchy speech comes back with
+            # genuine sentences and a caption sign-off among them. Judging
+            # only the whole segment left 12.8% of the utterance index as
+            # known filler, some of it labelled `commitment` and shown to
+            # the user as something they had agreed to.
+            #
+            # Each span is judged on its own complete text, by the same
+            # rules. A span is kept whole or dropped whole.
+            #
+            # Two judges run, model first. `confidence.py` reads what Whisper
+            # itself reported about each decode window - whether it heard
+            # speech at all, and whether the text it produced is mostly its
+            # own echo. That is acoustic evidence about this audio, so it
+            # outranks `hallucination.py`, which can only recognise inventions
+            # it has a pattern for. The repetition loop that prompted this
+            # ("What's up?" four times on a two-second clock) is invisible to
+            # the pattern list and obvious in the compression ratio.
+            trusted, review = confidence.review(result.spans)
+            segment.spans = hallucination.clean_spans(trusted)
+            dropped = len(result.spans) - len(segment.spans)
+            if dropped and segment.spans:
+                # Rebuild so the stored transcript and the spans agree.
+                # Leaving `text` as the original would feed the discarded
+                # sentences back into extraction by the other route.
+                segment.text = " ".join(
+                    span.text.strip() for span in segment.spans
+                ).strip()
+            elif dropped and result.spans:
+                # Every span was invented: the segment had no real speech
+                # in it after all, whatever the whole-text rule concluded.
+                segment.text = ""
+            else:
+                segment.text = result.text
+
+            # Secrets said aloud go before the segment is first stored, so no
+            # copy of them is ever written: not the segment, not the session
+            # transcript joined from it, nothing derived. See redaction.py.
+            context = await self._previous_tail(segment)
+            if segment.spans:
+                segment.spans, secrets = redaction.redact_spans(
+                    segment.spans, context=context
+                )
+                if secrets:
+                    segment.text = " ".join(
+                        span.text.strip() for span in segment.spans
+                    ).strip()
+            elif segment.text:
+                redacted = redaction.redact(segment.text, context=context)
+                segment.text, secrets = redacted.text, redacted.found
         if result.duration_s:
             segment.duration_s = result.duration_s
         segment.status = SegmentStatus.TRANSCRIBED
@@ -315,7 +449,20 @@ class PipelineService:
             segment_id=segment.id,
             provider=result.provider,
             model=result.model,
-            char_count=len(result.text),  # length only, never the text
+            char_count=len(segment.text),  # length only, never the text
+            # Surfaced so a filter that starts eating real speech is
+            # visible in the logs rather than silently deleting it.
+            discarded_as_filler=invented,
+            # Same reason, for the model's own verdict: counts and reasons
+            # only, never the text that was dropped.
+            spans_distrusted=review.dropped,
+            # Categories and counts only - never what was removed.
+            secrets_redacted=dict(secrets) or None,
+            distrust_reasons=review.reasons or None,
+            # We paid for this request and kept none of it. Alongside
+            # `discarded_as_filler`, this is how a filter that starts eating
+            # real speech becomes visible before a user reports it.
+            kept_nothing=review.dropped_everything,
         )
 
         await self._maybe_finalize(segment.session_id)
@@ -447,15 +594,25 @@ class PipelineService:
         # precisely when the extraction failed.
         await self._build_utterances(session_id, analysis)
 
+        actions: list[Action] = []
         if not analysis.degraded:
             await self._write_memory(session_id, analysis)
-            await self._propose_actions(session_id, analysis)
+            actions = await self._propose_actions(session_id, analysis)
 
         await self._complete_session(session_id)
 
+        await self._notify(session_id, actions)
+
+        # Its own job: drafting is another model call, so it can be rate
+        # limited, and nobody should wait on it to read what was said.
+        if self._follow_ups is not None and analysis.items:
+            await self._enqueue(
+                Job(type=JobType.DRAFT_FOLLOW_UPS, session_id=session_id)
+            )
+
     async def _propose_actions(
         self, session_id: str, analysis: ConversationAnalysis
-    ) -> None:
+    ) -> list[Action]:
         """Tasks and proposed actions.
 
         Like the memory stage this runs inline: both are local and
@@ -464,7 +621,7 @@ class PipelineService:
         """
         session = await self._sessions.get(session_id)
         if session is None or session.status is not SessionStatus.MEMORY_WRITTEN:
-            return
+            return []
 
         try:
             tasks = await self._tasks.create_from_analysis(session, analysis)
@@ -477,12 +634,12 @@ class PipelineService:
             session.error = repr(exc)[:500]
             session.touch()
             await self._sessions.put(session)
-            return
+            return []
 
         async with self._session_locks[session_id]:
             session = await self._sessions.get(session_id)
             if session is None or session.status is not SessionStatus.MEMORY_WRITTEN:
-                return
+                return []
             assert_transition(session.status, SessionStatus.ACTIONS_PROPOSED)
             session.status = SessionStatus.ACTIONS_PROPOSED
             session.touch()
@@ -496,17 +653,46 @@ class PipelineService:
             actions=len(actions),
         )
 
+        return actions
+
+    async def _draft_follow_ups(self, session_id: str) -> None:
+        """Messages to the other people. An LLM failure is retried by the job."""
+        session = await self._sessions.get(session_id)
+        analysis = await self._analyses.get(session_id)
+        if self._follow_ups is None or session is None or analysis is None:
+            return
+        await self._notify(
+            session_id, await self._follow_ups.propose(session, analysis)
+        )
+
+    async def _notify(self, session_id: str, actions: list[Action]) -> None:
         # Best-effort: a failed notification must never fail a conversation
         # that has already been analysed and stored.
-        if self._briefing is not None and actions:
-            try:
-                await self._briefing.notify_actions_ready(
-                    session.user_id, len(actions)
-                )
-            except Exception:  # pragma: no cover - defensive
-                logger.exception(
-                    "failed to notify about session %s", session_id
-                )
+        if self._briefing is None or not actions:
+            return
+        try:
+            await self._briefing.notify_actions_ready(
+                actions[0].user_id, len(actions), actions
+            )
+        except Exception:  # pragma: no cover - defensive
+            logger.exception("failed to notify about session %s", session_id)
+
+    async def _previous_tail(self, segment: Segment) -> list[str]:
+        """The last lines of the segment before this one, as redaction context.
+
+        A cue ("read me the OTP") can end one upload and its answer start the
+        next. Those lines are already redacted, which costs nothing: the cue
+        is a word, and only the secret itself was removed.
+        """
+        earlier = [
+            other
+            for other in await self._segments.list(session_id=segment.session_id)
+            if other.seq < segment.seq and other.spans
+        ]
+        if not earlier:
+            return []
+        previous = max(earlier, key=lambda other: other.seq)
+        return [span.text for span in previous.spans[-redaction.CUE_REACH :]]
 
     async def _build_utterances(
         self, session_id: str, analysis: ConversationAnalysis
@@ -524,7 +710,7 @@ class PipelineService:
             if session is None:
                 return
             segments = await self._segments.list(session_id=session_id)
-            await self._utterances.rebuild_for_session(
+            built = await self._utterances.rebuild_for_session(
                 session, segments, analysis
             )
         except Exception as exc:  # pragma: no cover - defensive
@@ -533,6 +719,38 @@ class PipelineService:
                 "pipeline.utterances_failed",
                 session_id=session_id,
                 error=str(exc),
+            )
+            return
+        await self._warm_vectors(session, built)
+
+    async def _warm_vectors(self, session: Session, built: list[Utterance]) -> None:
+        """Embed a conversation's sentences now, so its first question is fast.
+
+        Only latency rides on this: retrieval syncs the index itself, so a
+        failure here (model missing, still loading) costs nothing but speed.
+        The session's old sentence vectors are dropped first - a re-analysis
+        rebuilds utterances under new ids.
+        """
+        if self._vectors is None:
+            return
+        try:
+            await self._vectors.forget(
+                session.user_id, prefixes=[vector_key("u", session.id) + ":"]
+            )
+            await self._vectors.sync(
+                session.user_id,
+                {
+                    vector_key("u", session.id, u.id): searchable(u.text)
+                    for u in built
+                },
+                prune=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - latency only, see above
+            log_event(
+                logger,
+                "pipeline.vectors_deferred",
+                session_id=session.id,
+                error=f"{type(exc).__name__}: {exc}",
             )
 
     async def _write_memory(

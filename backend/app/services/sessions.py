@@ -6,6 +6,8 @@ device gateway all call these same functions.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from datetime import datetime
 
 from app.config import Settings
@@ -33,11 +35,18 @@ from app.repositories.base import BlobStore, Repository
 from app.services.integrity import CaptureReceipt, build_receipt
 from app.services.people import PersonService
 from app.services.utterances import UtteranceService
+from app.services.embeddings.index import VectorIndex, vector_key
 from app.repositories.blob import blob_key, extension_for
 from app.services.approval import ApprovalService
 from app.services.memory import MemoryService
 from app.services.pipeline import PipelineService
+from app.models.people import LabelMeans
 from app.services.tasks import TaskService
+
+if TYPE_CHECKING:  # avoids a cycle: ReviewService holds TaskService
+    from app.services.experiences import ExperienceService
+    from app.services.profile import ProfileService
+    from app.services.review import ReviewService
 
 logger = get_logger(__name__)
 
@@ -65,7 +74,11 @@ class SessionService:
         tasks: TaskService,
         approval: ApprovalService,
         utterances: UtteranceService | None = None,
+        vectors: VectorIndex | None = None,
+        experiences: "ExperienceService | None" = None,
+        profile: "ProfileService | None" = None,
         people: PersonService | None = None,
+        reviews: "ReviewService | None" = None,
         blobs: BlobStore,
         pipeline: PipelineService,
         settings: Settings,
@@ -74,7 +87,11 @@ class SessionService:
         self._task_service = tasks
         self._approval = approval
         self._utterances = utterances
+        self._vectors = vectors
+        self._experiences = experiences
+        self._profile = profile
         self._people = people
+        self._reviews = reviews
         self._sessions = sessions
         self._segments = segments
         self._jobs = jobs
@@ -320,6 +337,15 @@ class SessionService:
             await self._task_service.update(
                 task.id, owner_person_id=person.id
             )
+            if self._people is not None:
+                # A name matched, which is identity evidence about the
+                # person and says nothing about whose voice spoke the
+                # sentence. Counted as `auto_matched` for that reason - see
+                # `LabelEvidence`, and their rule that a contact name or
+                # meeting roster alone does not identify a voice.
+                await self._people.record_label(
+                    person.id, LabelMeans.AUTO_MATCHED
+                )
 
     async def get_receipt(
         self, session_id: str, *, user_id: str | None = None
@@ -398,14 +424,53 @@ class SessionService:
         )
         memories_deleted = await self._memory.delete_for_session(session_id)
         tasks_deleted = await self._task_service.delete_for_session(session_id)
+        if self._reviews is not None:
+            # Whatever we asked about those tasks goes with them.
+            await self._reviews.purge_orphans()
         # Executed actions survive: they record something that already
         # happened, and erasing that would misrepresent history.
         actions_deleted = await self._approval.delete_for_session(session_id)
         await self._sessions.delete(session.id)
+        # Experiences quote this conversation's lines verbatim; those quotes
+        # go, and an experience whose decision was said here goes with them.
+        experiences_deleted = (
+            await self._experiences.forget_session(session.id)
+            if self._experiences is not None
+            else 0
+        )
+        # Profile lines lose the lines they quoted; routines are re-mined.
+        profile_lines_deleted = (
+            await self._profile.forget_session(session.id)
+            if self._profile is not None
+            else 0
+        )
+        # Vectors are copies of the meaning of what was erased. The
+        # conversation's own go by prefix; memory and task vectors go
+        # wholesale, because which memories died with it is not reported
+        # back here, and they are few and cheap to re-embed on next query.
+        vectors_deleted = (
+            await self._vectors.forget(
+                session.user_id,
+                prefixes=[
+                    vector_key("u", session.id) + ":",
+                    vector_key("s", session.id),
+                    "m:",
+                    "t:",
+                    "x:",
+                    "r:",
+                    "p:",
+                ],
+            )
+            if self._vectors is not None
+            else 0
+        )
 
         log_event(
             logger,
             "session.deleted",
+            vectors_deleted=vectors_deleted,
+            experiences_deleted=experiences_deleted,
+            profile_lines_deleted=profile_lines_deleted,
             session_id=session_id,
             segments_deleted=len(segments),
             memories_deleted=memories_deleted,
@@ -427,6 +492,8 @@ class SessionService:
         mime_type: str,
         audio: bytes,
         source: str = "phone",
+        peak: int | None = None,
+        speech_ms: int | None = None,
         place: CoarsePlace | None = None,
         user_id: str | None = None,
     ) -> tuple[Segment, bool]:
@@ -466,7 +533,7 @@ class SessionService:
         extension = extension_for(mime_type)
         assert extension is not None  # guaranteed by _validate_upload
 
-        key = blob_key(session_id, segment_id, extension)
+        key = blob_key(session.user_id, session_id, segment_id, extension)
         await self._blobs.put(key, audio)
 
         segment = Segment(
@@ -480,6 +547,8 @@ class SessionService:
             size_bytes=len(audio),
             blob_key=key,
             source=source,
+            peak=peak,
+            speech_ms=speech_ms,
             status=SegmentStatus.UPLOADED,
             place=place,
         )

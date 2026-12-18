@@ -58,6 +58,29 @@ vectors. One user generates on the order of 10⁴–10⁵ utterance embeddings a
 year. You are three to four orders of magnitude from the crossover — the
 sources are soft, but no reading of them puts you near it.
 
+### P7: what was built (2026-12-16)
+
+The trigger was "embeddings land", and they had.
+
+- **One `records` table for every collection** (`app/repositories/postgres.py`):
+  - each record is stored whole, sealed with its owner's key (`cipher.for_user`), so a dump or backup shows nothing said;
+  - only `user_id` and `session_id` are plain, because the code filters on them;
+  - any other filter is applied after decryption;
+  - lists come back in insertion order, as they do from JSON;
+  - `add_if_absent` is `INSERT ... ON CONFLICT DO NOTHING`. Twenty racing writes from two pools create a record once: the row-1 trigger, closed in the schema, not in Python.
+- **Vectors in pgvector** (`app/services/embeddings/pg_index.py`):
+  - the same `sync`, `forget` and `scores` contract as the file index;
+  - `scores` is one SQL statement over the candidate keys;
+  - **the vectors are not sealed**: pgvector cannot search what it cannot read. The text never enters that table, only the key, a hash and the vector. The database's own protection becomes part of the privacy story, which is why this is a separate setting.
+- **Windows:** psycopg's async mode refuses Windows' default event loop. The store therefore uses plain connections on worker threads, a small pool of its own, because `psycopg_pool` is not installed.
+- **The same tests, run against both stores** (`tests/test_repository_contract.py`). `TEST_STORE=postgres` runs the whole suite on Postgres + pgvector.
+- **Switching:**
+  1. `python scripts/setup_postgres.py`, once. You type the postgres password at psql's prompt; it creates the `audaxity` user and the `audaxity` / `audaxity_test` databases, enables pgvector, and writes `DATABASE_URL` / `TEST_DATABASE_URL` to `.env`.
+  2. `python scripts/migrate_to_postgres.py --dry-run`, then without `--dry-run`. It is safe to run twice, keeps order, and leaves the JSON files as the backup. Vectors are rebuilt on the first question.
+  3. Set `STORAGE_BACKEND=postgres` and `VECTOR_BACKEND=pgvector`, then restart. Health reports `storage`.
+
+Not done: multi-step writes are still separate statements, with no transactions across repositories (row 3).
+
 ### What to do about it, and when
 
 **Not now.** Migrating before you have users costs you the velocity that is

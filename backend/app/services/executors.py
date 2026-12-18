@@ -88,8 +88,8 @@ class LocalCalendarExecutor:
             )
         return (
             f"Calendar event recorded for {date} {time} "
-            f"({action.payload.get('tz', 'UTC')}). Not yet sent to Google "
-            "Calendar — that arrives in phase 10."
+            f"({action.payload.get('tz', 'UTC')}). Your phone sets the alarm "
+            "and the calendar entry you left switched on."
         )
 
 
@@ -140,6 +140,20 @@ class LocalTaskExecutor:
         return f"Task created: {task.title}{suffix}"
 
 
+class PhoneMessageExecutor:
+    """Records that the user sent a drafted message themselves.
+
+    Nothing is sent from here. The app opens the phone's share sheet, asks
+    whether it went, and approves the action only on a yes - so the result
+    says who said so.
+    """
+
+    action_type = ActionType.MESSAGE
+
+    async def execute(self, action: Action) -> str:
+        return f"You sent this to {action.payload.get('to') or 'them'} from your phone."
+
+
 def build_executors(*, tasks: Repository[Task]) -> dict[ActionType, ActionExecutor]:
     """Registry of what can actually be executed.
 
@@ -150,6 +164,7 @@ def build_executors(*, tasks: Repository[Task]) -> dict[ActionType, ActionExecut
         ActionType.REMINDER: LocalReminderExecutor(),
         ActionType.CALENDAR_EVENT: LocalCalendarExecutor(),
         ActionType.TASK: LocalTaskExecutor(tasks=tasks),
+        ActionType.MESSAGE: PhoneMessageExecutor(),
     }
 
 
@@ -225,6 +240,8 @@ def build_google_executors(
     llm: object | None = None,
     transport: object | None = None,
     enable_gmail: bool = False,
+    calendar_id: str = "primary",
+    timeout_s: float = 30.0,
 ) -> dict[ActionType, ActionExecutor]:
     """Executor registry with Google wired in behind the local ones.
 
@@ -249,11 +266,15 @@ def build_google_executors(
     local = build_executors(tasks=tasks)
     local_reminder = local[ActionType.REMINDER]
 
-    calendar = GoogleCalendarExecutor(oauth=oauth, transport=transport)  # type: ignore[arg-type]
+    calendar = GoogleCalendarExecutor(
+        oauth=oauth, transport=transport, calendar_id=calendar_id, timeout_s=timeout_s
+    )  # type: ignore[arg-type]
     reminder = GoogleReminderExecutor(
         oauth=oauth,  # type: ignore[arg-type]
         local_fallback=local_reminder,
         transport=transport,  # type: ignore[arg-type]
+        calendar_id=calendar_id,
+        timeout_s=timeout_s,
     )
     gmail = (
         GmailDraftExecutor(
@@ -267,6 +288,7 @@ def build_google_executors(
 
     registry: dict[ActionType, ActionExecutor] = {
         ActionType.TASK: local[ActionType.TASK],
+        ActionType.MESSAGE: local[ActionType.MESSAGE],
         ActionType.CALENDAR_EVENT: GoogleOrLocalExecutor(
             action_type=ActionType.CALENDAR_EVENT,
             remote=calendar,

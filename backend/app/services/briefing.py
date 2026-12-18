@@ -18,15 +18,18 @@ decides it is time to interrupt you":
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Sequence
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, Field
 
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now
+from app.models.actions import Action
 from app.models.tasks import Task, TaskStatus
 from app.models.users import User
 from app.services.auth import AuthService
+from app.services.notices import Notice
 from app.services.notifications import (
     NotificationKind,
     PushMessage,
@@ -35,6 +38,11 @@ from app.services.notifications import (
 from app.services.tasks import TaskService
 
 logger = get_logger(__name__)
+
+#: How many quiet things the morning notification may mention. Far below
+#: the in-app cap: a notification is read in about a second, and the fourth
+#: line is what makes someone swipe the whole thing away.
+BRIEFING_FOLLOW_UPS = 3
 
 
 class Briefing(BaseModel):
@@ -48,6 +56,17 @@ class Briefing(BaseModel):
     needs_clarification: list[str] = Field(default_factory=list)
     pending_approvals: int = 0
 
+    #: Things that have gone quiet - a promise nothing has mentioned in
+    #: weeks, an ask nobody answered. These were already computed and shown
+    #: inside the app, where they are only seen by someone who opens the app
+    #: and scrolls. The one thing that reliably reaches a person is the
+    #: morning notification, so the most useful of them now ride along.
+    #:
+    #: Capped hard. See `models/noticing`: the cap is the design. A briefing
+    #: that lists everything that has gone quiet is a briefing people stop
+    #: reading, and it takes the overdue dates down with it.
+    follow_ups: list[str] = Field(default_factory=list)
+
     @property
     def is_empty(self) -> bool:
         return not (
@@ -55,6 +74,7 @@ class Briefing(BaseModel):
             or self.overdue
             or self.needs_clarification
             or self.pending_approvals
+            or self.follow_ups
         )
 
     def headline(self) -> str:
@@ -69,6 +89,8 @@ class Briefing(BaseModel):
             bits.append(f"{self.pending_approvals} to approve")
         if self.needs_clarification:
             bits.append(f"{len(self.needs_clarification)} need a date")
+        if self.follow_ups:
+            bits.append(f"{len(self.follow_ups)} gone quiet")
         return " · ".join(bits)
 
     def body(self) -> str:
@@ -81,8 +103,15 @@ class Briefing(BaseModel):
             lines.append(f"Today: {title}")
         for title in self.needs_clarification[:2]:
             lines.append(f"Needs a date: {title}")
+        # Last, and at most two: dates are actionable this morning, a
+        # three-week silence is not.
+        for title in self.follow_ups[:2]:
+            lines.append(f"Gone quiet: {title}")
         remaining = (
-            len(self.overdue) + len(self.due_today) + len(self.needs_clarification)
+            len(self.overdue)
+            + len(self.due_today)
+            + len(self.needs_clarification)
+            + len(self.follow_ups)
         ) - len(lines)
         if remaining > 0:
             lines.append(f"and {remaining} more")
@@ -97,11 +126,16 @@ class BriefingService:
         tasks: TaskService,
         actions,  # ApprovalService; imported lazily to avoid a cycle
         push,  # ExpoPushDriver | NullPushDriver
+        notices=None,  # NoticeService; what could not be pushed
+        insights=None,  # InsightService; optional so the briefing still
+        # builds for callers that do not wire it.
     ) -> None:
         self._auth = auth
         self._tasks = tasks
         self._actions = actions
         self._push = push
+        self._notices = notices
+        self._insights = insights
 
     # --- briefing ---------------------------------------------------------
 
@@ -114,6 +148,21 @@ class BriefingService:
         )
         pending = await self._actions.list_pending(user_id=user.id)
 
+        follow_ups: list[str] = []
+        if self._insights is not None:
+            noticed = await self._insights.noticings(
+                user_id=user.id, tz=user.tz, limit=BRIEFING_FOLLOW_UPS
+            )
+            # Anything with a real date is already reported above as due or
+            # overdue; repeating it as "gone quiet" would double-count the
+            # same task in one notification.
+            due_titles = {t.title for t in open_tasks if t.due_date}
+            follow_ups = [
+                item.title
+                for item in noticed.noticings
+                if item.title not in due_titles
+            ]
+
         return Briefing(
             user_id=user.id,
             local_date=today,
@@ -124,27 +173,23 @@ class BriefingService:
                 t.title for t in open_tasks if t.needs_clarification
             ],
             pending_approvals=len(pending),
+            follow_ups=follow_ups,
         )
 
     async def send_briefing(self, user: User) -> PushResult:
         briefing = await self.build(user)
-        tokens = await self._auth.push_tokens_for(user.id)
-        if not tokens:
-            log_event(logger, "briefing.no_devices", user_id=user.id)
-            return PushResult()
-
-        result = await self._push.send(
+        result = await self._deliver(
+            user.id,
             PushMessage(
-                to=tokens,
+                to=[],
                 title=f"{briefing.greeting} — {briefing.headline()}",
                 body=briefing.body(),
                 data={
                     "kind": NotificationKind.DAILY_BRIEFING.value,
                     "route": "/tasks",
                 },
-            )
+            ),
         )
-        await self._prune(result)
         log_event(
             logger,
             "briefing.sent",
@@ -181,14 +226,11 @@ class BriefingService:
         record, and the user still presses the button. That tap is the
         consent, and it is what keeps this from being covert recording.
         """
-        tokens = await self._auth.push_tokens_for(user.id)
-        if not tokens:
-            return PushResult()
-
         detail = reason.strip() or "Tap to start recording."
-        result = await self._push.send(
+        result = await self._deliver(
+            user.id,
             PushMessage(
-                to=tokens,
+                to=[],
                 title="Start recording?",
                 body=detail,
                 data={
@@ -200,43 +242,108 @@ class BriefingService:
                 sound="default",
                 priority="high",
                 channel_id="wake",
-            )
+            ),
         )
-        await self._prune(result)
         log_event(
             logger,
             "wake.requested",
             user_id=user.id,
             source=source,
-            devices=len(tokens),
             sent=result.sent,
         )
         return result
 
-    async def notify_actions_ready(self, user_id: str, count: int) -> PushResult:
-        """Tell the user a conversation finished and needs review."""
+    async def notify_actions_ready(
+        self,
+        user_id: str,
+        count: int,
+        actions: Sequence[Action] | None = None,
+    ) -> PushResult:
+        """Tell the user a conversation finished and needs review.
+
+        When something was scheduled at a known hour, the notification says
+        what and when instead of a count. A user who has just agreed to be
+        somewhere at five should not have to open the app to find out that
+        is what the app noticed - "2 actions waiting" is a number, and the
+        thing they actually care about is the five o'clock.
+        """
         if count <= 0:
             return PushResult()
-        tokens = await self._auth.push_tokens_for(user_id)
-        if not tokens:
-            return PushResult()
-
-        result = await self._push.send(
+        title, body = self._describe(count, actions or [])
+        return await self._deliver(
+            user_id,
             PushMessage(
-                to=tokens,
-                title="Conversation processed",
-                body=(
-                    f"{count} action{'' if count == 1 else 's'} waiting for "
-                    "your approval."
-                ),
+                to=[],
+                title=title,
+                body=body,
                 data={
                     "kind": NotificationKind.ACTIONS_READY.value,
                     "route": "/approvals",
                 },
-            )
+            ),
+            session_id=actions[0].source_session_id if actions else None,
         )
-        await self._prune(result)
+
+    async def _deliver(
+        self, user_id: str, message: PushMessage, *, session_id: str | None = None
+    ) -> PushResult:
+        """Push it, or leave it for the phone to collect. Never both."""
+        result = PushResult()
+        if tokens := await self._auth.push_tokens_for(user_id):
+            result = await self._push.send(message.model_copy(update={"to": tokens}))
+            await self._prune(result)
+        if result.sent == 0 and self._notices is not None:
+            await self._notices.add(
+                Notice(
+                    user_id=user_id,
+                    kind=message.data["kind"],
+                    title=message.title,
+                    body=message.body,
+                    route=message.data["route"],
+                    session_id=session_id,
+                )
+            )
         return result
+
+    @staticmethod
+    def _describe(count: int, actions: Sequence[Action]) -> tuple[str, str]:
+        """Title and body: the soonest timed item, or a plain count."""
+        others = f"{count - 1} more waiting." if count > 1 else ""
+
+        timed = [
+            action
+            for action in actions
+            if action.payload.get("time") and action.payload.get("date")
+        ]
+        if timed:
+            # Soonest first, so the notification leads with what is closest.
+            timed.sort(
+                key=lambda a: (a.payload.get("date"), a.payload.get("time"))
+            )
+            soonest = timed[0]
+            when = f"{soonest.payload['date']} at {soonest.payload['time']}"
+            unsure = (
+                " Morning or evening was not clear."
+                if soonest.needs_clarification
+                else ""
+            )
+            return (
+                soonest.title,
+                f"{when}. Tap to set an alarm.{unsure} {others}".strip(),
+            )
+
+        drafts = [a for a in actions if a.payload.get("message")]
+        if drafts:
+            return (
+                f"A message to {drafts[0].payload['to']} is ready",
+                f"{drafts[0].reason} Read it, then send it yourself. {others}".strip(),
+            )
+
+        return (
+            "Conversation processed",
+            f"{count} action{'' if count == 1 else 's'} waiting for "
+            "your approval.",
+        )
 
     # --- helpers ----------------------------------------------------------
 

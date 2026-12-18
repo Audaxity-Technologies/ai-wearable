@@ -31,10 +31,10 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Text,
   TextInput,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useAskQuestion } from '../api/hooks';
 import type {
@@ -153,11 +153,11 @@ function EvidenceRow({ utterance }: { utterance: UtteranceRow }) {
     >
       <Row style={{ justifyContent: 'space-between', gap: space.sm }}>
         <Text style={type.tiny}>
-          {when.toLocaleDateString(undefined, {
+          {when.toLocaleDateString('en-IN', {
             day: 'numeric',
             month: 'short',
           })}{' '}
-          {when.toLocaleTimeString(undefined, {
+          {when.toLocaleTimeString('en-IN', {
             hour: '2-digit',
             minute: '2-digit',
           })}

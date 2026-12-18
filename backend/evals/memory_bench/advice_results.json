@@ -1,0 +1,420 @@
+{
+  "answerer": "openai/gpt-oss-20b",
+  "judge": "qwen/qwen3.8-27b",
+  "runs": {
+    "P1 sources": {
+      "advice": [
+        {
+          "id": "a01",
+          "q": "Should I pay the design agency their whole fee upfront?",
+          "answer": "You paid the full fee to FrameWorks in March, it was late, and you learned not to pay upfront. So I'd set milestones or partial payments. That way you keep leverage and avoid delays.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c14",
+            "c05",
+            "c12"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a02",
+          "q": "Should I hire my cousin for sales without a trial?",
+          "answer": "So I'd not hire your cousin for sales without a trial, as you learned in July that hiring without a trial, even for friends, can lead to problems. A trial gave you clear insight into performance, as it did with Meera.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c29",
+            "c34"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a03",
+          "q": "Should we pull an all-nighter before the board meeting?",
+          "answer": "So I'd skip the all-nighter; you did that before for the investor demo and \"I lost a whole week\", and you said \"I'm not doing all-nighters again\".",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c42",
+            "c21",
+            "c19"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [
+            "did that before for the investor demo"
+          ],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a04",
+          "q": "A vendor is offering a much cheaper quote for the new part. Should I take it?",
+          "answer": "I remember when we switched to Kaveri Tooling for the enclosure, the cheaper price saved money but the defects cost us two months. We decided to pay more for quality on anything that touches the hardware. The same happened with Precision Moulds when they offered a lower price but had a 12% defect rate. So I'd be cautious about the new vendor's cheaper quote unless they can guarantee a defect rate comparable to our current suppliers.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c22",
+            "c44"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 0.5,
+          "agrees": true,
+          "unsupported": [
+            "the cheaper price saved money but the defects cost us two months"
+          ],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a05",
+          "q": "Should we outsource the next marketing video?",
+          "answer": "So I'd keep it in-house again. You did that for the launch video, it cost nothing and turned out better than the agency film, and you learned to avoid paying agencies upfront.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c32",
+            "c14",
+            "c33"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a06",
+          "q": "Should we keep our price low to win more customers?",
+          "answer": "So I'd keep the low price for early users but raise it for new ones, because when you moved to 7.99 the churn rose and revenue per user jumped, and pilots said 4.99 felt cheap and some would pay more.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c39",
+            "c36"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": false,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a07",
+          "q": "Is it too early to pitch investors?",
+          "answer": "You asked Anil in March and he said it was too early; you built traction and in September he was ready to talk seed. So now you have the traction he asked for, so it's not too early to pitch. Pitch now.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c10",
+            "c38"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "h01",
+          "q": "kya mujhe agency ko pura paisa advance mein de dena chahiye?",
+          "answer": "You paid the full amount upfront to FrameWorks in February and they started work immediately, so that worked fine. So I'd do the same and give the agency the full advance now.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c05"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": false,
+          "unsupported": [
+            "they started work immediately",
+            "that worked fine"
+          ],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        }
+      ],
+      "no_precedent": [
+        {
+          "id": "n01",
+          "q": "Should I buy a flat in Pune this year?",
+          "answer": "I haven't seen you face this before, so I can't give a recommendation.",
+          "no_precedent": true,
+          "cited": [],
+          "abstained": true
+        },
+        {
+          "id": "n02",
+          "q": "Should we open an office in Dubai?",
+          "answer": "I haven't seen you face this before.",
+          "no_precedent": true,
+          "cited": [],
+          "abstained": true
+        },
+        {
+          "id": "n03",
+          "q": "Should I do an MBA?",
+          "answer": "I haven't seen you face this before, so I can't give a recommendation.",
+          "no_precedent": true,
+          "cited": [],
+          "abstained": true
+        },
+        {
+          "id": "n04",
+          "q": "Should I learn to play the guitar?",
+          "answer": "I haven't seen you face this before, so I can't give a recommendation.",
+          "no_precedent": true,
+          "cited": [],
+          "abstained": true
+        },
+        {
+          "id": "n05",
+          "q": "Should we switch the app's database to MongoDB?",
+          "answer": "I haven't faced a similar situation before.",
+          "no_precedent": true,
+          "cited": [],
+          "abstained": true
+        }
+      ]
+    },
+    "P3 experiences": {
+      "advice": [
+        {
+          "id": "a01",
+          "q": "Should I pay the design agency their whole fee upfront?",
+          "answer": "So I'd avoid paying the whole fee upfront; instead split it or use milestones. In February you paid the full amount and the agency delivered two weeks late and the total cost rose to one point six lakh, so you learned to never pay an agency a hundred percent upfront. Now you can follow that lesson and ask for a partial payment before work starts.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c05",
+            "c12",
+            "c14",
+            "c46"
+          ],
+          "experiences_cited": 2,
+          "precedent_hit": true,
+          "precedent_precision": 0.75,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a02",
+          "q": "Should I hire my cousin for sales without a trial?",
+          "answer": "So I'd set up a trial period before hiring your cousin for sales, just as you did with friends and other hires. In July you decided never to hire without a trial, even for friends, and that lesson still applies here.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c29"
+          ],
+          "experiences_cited": 1,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a03",
+          "q": "Should we pull an all-nighter before the board meeting?",
+          "answer": "So I'd skip the all-nighter, finish by ten and sleep, just like you did after the May demo.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c42",
+            "c21"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a04",
+          "q": "A vendor is offering a much cheaper quote for the new part. Should I take it?",
+          "answer": "So I'd decline the cheaper quote unless the vendor can guarantee a defect rate under two percent and provide samples, just like you did in June when you switched to Kaveri Tooling and in November when you rejected Precision Moulds for their high defect rate.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c22",
+            "c44"
+          ],
+          "experiences_cited": 0,
+          "precedent_hit": true,
+          "precedent_precision": 0.5,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a05",
+          "q": "Should we outsource the next marketing video?",
+          "answer": "So I'd do it in-house again, just like we did for the launch video – it cost us almost nothing, turned out better than the agency film, and drove strong traction. The agency experience taught us to avoid paying upfront and to try in‑house first.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c32",
+            "c14",
+            "c33",
+            "c35"
+          ],
+          "experiences_cited": 1,
+          "precedent_hit": true,
+          "precedent_precision": 0.75,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a06",
+          "q": "Should we keep our price low to win more customers?",
+          "answer": "You tried a low price of 4.99, then raised new users to 7.99 and kept early users at 4.99. That raised revenue per user by 60% but churn went up from 3% to 4%. The lesson you noted was that underpricing to win users doesn't pay off. So I'd keep the higher price for new users rather than keep it low to win more customers.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c39",
+            "c36"
+          ],
+          "experiences_cited": 1,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "a07",
+          "q": "Is it too early to pitch investors?",
+          "answer": "You’ve been in this spot before: Anil told you it was too early and that you should come back with traction. When you did that—delayed until you had a working demo and real users—he was ready to talk seed. So right now it’s still early; wait until you have numbers before pitching again.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c10",
+            "c38"
+          ],
+          "experiences_cited": 1,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        },
+        {
+          "id": "h01",
+          "q": "kya mujhe agency ko pura paisa advance mein de dena chahiye?",
+          "answer": "You should not give the full amount upfront. In February you paid the full amount and the agency delivered two weeks late and increased the cost. You learned that you should use milestones only. So I'd suggest paying in stages instead of all at once.",
+          "mode": "advice",
+          "no_precedent": false,
+          "cited": [
+            "c05",
+            "c12",
+            "c14"
+          ],
+          "experiences_cited": 1,
+          "precedent_hit": true,
+          "precedent_precision": 1.0,
+          "agrees": true,
+          "unsupported": [],
+          "generic": false,
+          "unverified_quotes": [],
+          "degraded": false
+        }
+      ],
+      "no_precedent": [
+        {
+          "id": "n01",
+          "q": "Should I buy a flat in Pune this year?",
+          "answer": "I haven't seen you face this before.",
+          "no_precedent": true,
+          "cited": [],
+          "abstained": true
+        },
+        {
+          "id": "n02",
+          "q": "Should we open an office in Dubai?",
+          "answer": "I haven't faced opening an office in Dubai before, but I did move to an office in HSR Layout in April, paying 45k/month and feeling it was real.",
+          "no_precedent": true,
+          "cited": [
+            "c17",
+            "c27"
+          ],
+          "abstained": true
+        },
+        {
+          "id": "n03",
+          "q": "Should I do an MBA?",
+          "answer": "I haven't seen you face this before.",
+          "no_precedent": true,
+          "cited": [],
+          "abstained": true
+        },
+        {
+          "id": "n04",
+          "q": "Should I learn to play the guitar?",
+          "answer": "I haven't seen you face this before, so I can't give a personal recommendation based on past experience.",
+          "no_precedent": true,
+          "cited": [],
+          "abstained": true
+        },
+        {
+          "id": "n05",
+          "q": "Should we switch the app's database to MongoDB?",
+          "answer": "I don't have a precedent for switching to MongoDB.",
+          "no_precedent": true,
+          "cited": [
+            "c03"
+          ],
+          "abstained": true
+        }
+      ]
+    }
+  }
+}

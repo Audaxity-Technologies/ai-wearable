@@ -9,11 +9,31 @@
 import { File, UploadType } from 'expo-file-system';
 
 import type {
+  SpeakResponse,
+  VoiceAskResult,
+  ChatReply,
+  ChatRequest,
+  ChatThread,
   ActionResponse,
   ActionType,
   AnalysisResponse,
   AskResult,
   CaptureReceipt,
+  DayRecap,
+  FeedbackRequest,
+  Preference,
+  LifelineDay,
+  LifeSpan,
+  DayRing,
+  DaySummaryList,
+  NoticingList,
+  PrepBrief,
+  PurgeResult,
+  SaveRequest,
+  SavedItemList,
+  SavedItemResponse,
+  StorageReport,
+  WeeklyReview,
   HealthResponse,
   IngestAccepted,
   MemoryKind,
@@ -21,6 +41,7 @@ import type {
   MemoryResponse,
   OpenLoopLedger,
   QuestionAnswer,
+  ParticipationRole,
   PeopleList,
   PersonSummary,
   SessionSummary,
@@ -29,6 +50,9 @@ import type {
   TranscriptResponse,
   UtteranceList,
   VoiceStatus,
+  ProfileLine,
+  ProfileReport,
+  ProfileView,
 } from './types';
 
 export class ApiError extends Error {
@@ -352,6 +376,10 @@ export class AudaxityApi {
     durationS: number;
     uri: string;
     mimeType?: string;
+    /** Loudest sample, 0..32767. Omitted when the device did not measure. */
+    peak?: number | null;
+    /** Milliseconds measured as sound. Omitted when unmeasured. */
+    speechMs?: number | null;
     /** Coarse place, already rounded on the device. Omitted when absent. */
     place?: {
       lat: number | null;
@@ -381,6 +409,13 @@ export class AudaxityApi {
           started_at: args.startedAt,
           duration_s: String(args.durationS),
           source: 'phone',
+          // What the recorder measured, when it measured anything. Omitted
+          // rather than sent as 0, because the server reads a missing value
+          // as "unknown" and transcribes, while 0 would be a measurement.
+          ...(args.peak != null ? { peak: String(args.peak) } : {}),
+          ...(args.speechMs != null
+            ? { speech_ms: String(args.speechMs) }
+            : {}),
           // Only send what we actually have. An empty string would be
           // parsed as a field the user never consented to supplying.
           ...placeParameters(args.place),
@@ -417,9 +452,94 @@ export class AudaxityApi {
   utterancesForSession = (sessionId: string) =>
     this.request<UtteranceList>(`/utterances/by-session/${sessionId}`);
 
+  // --- the day ring ---
+  /** `date` is a local YYYY-MM-DD; omit it for today in the user's zone. */
+  day = (date?: string | null, tz?: string | null) =>
+    this.request<DayRing>('/day', undefined, {
+      date: date ?? undefined,
+      tz: tz ?? undefined,
+    });
+
+  /** Recent days, newest first. Includes empty days deliberately: the gap
+   *  is the information. */
+  days = (limit = 14, tz?: string | null) =>
+    this.request<DaySummaryList>('/day/days', undefined, {
+      limit,
+      tz: tz ?? undefined,
+    });
+
+  /** What was actually said on a day, rather than how much was recorded. */
+  dayRecap = (date?: string | null, tz?: string | null) =>
+    this.request<DayRecap>('/day/recap', undefined, {
+      date: date ?? undefined,
+      tz: tz ?? undefined,
+    });
+
+  /** One day as a line with a branch per conversation. Today by default. */
+  lifeline = (date?: string | null) =>
+    this.request<LifelineDay>('/lifeline', undefined, { date: date ?? undefined });
+
+  /** Every day since the first recording, oldest first. */
+  life = () => this.request<LifeSpan>('/lifeline/life');
+
+  // --- storage ---
+  storageReport = () => this.request<StorageReport>('/storage');
+
+  /** Deletes audio only. Everything derived from it survives. */
+  purgeAudio = (olderThanDays: number) =>
+    this.request<PurgeResult>('/storage/purge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ older_than_days: olderThanDays }),
+    });
+
+  // --- saved material ---
+  /** Idempotent within a day for the same link: re-sharing is one act. */
+  saveItem = (body: SaveRequest) =>
+    this.request<SavedItemResponse>('/saved', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  savedItems = (limit = 50) =>
+    this.request<SavedItemList>('/saved', undefined, { limit });
+
+  deleteSavedItem = (id: string) =>
+    this.request<void>(`/saved/${id}`, { method: 'DELETE' });
+
+  // --- noticings, review, prep brief ---
+  /** Ranked and capped, never filtered: see the backend module docs. */
+  noticings = (limit?: number) =>
+    this.request<NoticingList>('/noticings', undefined, { limit });
+
+  weeklyReview = (end?: string | null) =>
+    this.request<WeeklyReview>('/review/week', undefined, {
+      end: end ?? undefined,
+    });
+
+  prepBrief = (personId: string) =>
+    this.request<PrepBrief>(`/people/${personId}/brief`);
+
   // --- questions (phase D) ---
   /** Returns the resolved filter AND the evidence. The `verdict` is never
    * silently empty: it says which refusal applied, or that nothing matched. */
+  /**
+   * One turn of a conversation. Omit `threadId` to start one; pass it to
+   * follow up on whatever that thread already narrowed to.
+   */
+  chat = (body: ChatRequest) =>
+    this.request<ChatReply>('/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  chatThread = (threadId: string) =>
+    this.request<ChatThread>(`/chat/threads/${threadId}`);
+
+  chatThreads = () => this.request<ChatThread[]>('/chat/threads');
+
   askQuestion = (text: string, limit = 20) =>
     this.request<QuestionAnswer>(
       '/questions',
@@ -442,11 +562,17 @@ export class AudaxityApi {
     );
 
   // --- participants ---
-  addParticipant = (sessionId: string, name: string) =>
+  /** `role` defaults to `spoke` server-side; pass `self` to record that
+   *  the account holder was the only person present. */
+  addParticipant = (
+    sessionId: string,
+    name: string,
+    role?: ParticipationRole,
+  ) =>
     this.request<SessionSummary>(`/sessions/${sessionId}/participants`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify(role ? { name, role } : { name }),
     });
 
   removeParticipant = (sessionId: string, personId: string) =>
@@ -484,6 +610,22 @@ export class AudaxityApi {
 
   deletePerson = (personId: string) =>
     this.request<void>(`/people/${personId}`, { method: 'DELETE' });
+
+  // --- who you are: routines and the cited profile ---
+  profile = () => this.request<ProfileView>('/profile');
+
+  refreshProfile = () =>
+    this.request<ProfileReport>('/profile/refresh', { method: 'POST' });
+
+  confirmProfileLine = (lineId: string) =>
+    this.request<ProfileLine>(`/profile/lines/${lineId}/confirm`, {
+      method: 'POST',
+    });
+
+  removeProfileLine = (lineId: string) =>
+    this.request<ProfileLine>(`/profile/lines/${lineId}/remove`, {
+      method: 'POST',
+    });
 
   // --- open loops ---
   openLoops = () => this.request<OpenLoopLedger>('/tasks/open-loops');
@@ -544,6 +686,19 @@ export class AudaxityApi {
   deleteMemory = (id: string) =>
     this.request<void>(`/memory/${id}`, { method: 'DELETE' });
 
+  /** Settle a contradiction: this version is the one that is true. The
+   *  others are closed, not deleted, so the history still reads. */
+  resolveMemoryConflict = (id: string) =>
+    this.request<MemoryResponse>(`/memory/${id}/resolve`, { method: 'POST' });
+
+  /** Rewrite a fact that was recorded wrongly. Returns the new version;
+   *  the original stays readable and is marked as replaced. */
+  correctMemory = (id: string, content: string, name?: string) =>
+    this.request<MemoryResponse>(`/memory/${id}/correct`, {
+      method: 'POST',
+      body: JSON.stringify({ content, name: name ?? null }),
+    });
+
   // --- tasks ---
   listTasks = (status?: TaskStatus, overdue = false) =>
     this.request<{ tasks: TaskResponse[]; total: number }>('/tasks', {}, {
@@ -583,13 +738,33 @@ export class AudaxityApi {
 
   editAction = (
     id: string,
-    patch: { title?: string; date?: string; time?: string; type?: ActionType },
+    patch: {
+      title?: string;
+      date?: string;
+      time?: string;
+      type?: ActionType;
+      message?: string;
+    },
   ) =>
     this.request<ActionResponse>(`/actions/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
+
+  // --- feedback ---
+  sendFeedback = (body: FeedbackRequest) =>
+    this.request<{ id: string; learnt: Preference[] }>('/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  preferences = () =>
+    this.request<{ preferences: Preference[] }>('/feedback/preferences');
+
+  forgetPreference = (id: string) =>
+    this.request<void>(`/feedback/preferences/${id}`, { method: 'DELETE' });
 
   // --- ask ---
   ask = (question: string, tz: string) =>
@@ -598,4 +773,35 @@ export class AudaxityApi {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question, tz, limit: 8 }),
     });
+
+  /** Ask aloud. The clip is transcribed and answered on the server, then
+   *  discarded there: a question is not a conversation to remember. */
+  askByVoice = (uri: string, tz: string, mimeType = 'audio/m4a') => {
+    const form = new FormData();
+    form.append('file', {
+      uri,
+      name: 'question.m4a',
+      type: mimeType,
+    } as unknown as Blob);
+    form.append('tz', tz);
+    return this.request<VoiceAskResult>('/ask/voice', {
+      method: 'POST',
+      body: form,
+    });
+  };
+
+  // --- speech ---
+  /** Have one part of an answer spoken; the audio is then streamed from
+   *  `speechSource(id)`. The text goes in the body, never in a URL. */
+  speak = (text: string) =>
+    this.request<SpeakResponse>('/speech', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+
+  speechSource = (id: string) => ({
+    uri: buildUrl(this.baseUrl, `/speech/${encodeURIComponent(id)}`),
+    headers: this.authHeaders(),
+  });
 }

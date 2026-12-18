@@ -12,19 +12,24 @@ import datetime as dt
 from collections.abc import Sequence
 from zoneinfo import ZoneInfo
 
+from app.core.identity import canonical_description
 from app.core.errors import NotFoundError, ValidationError
 from app.core.logging import get_logger, log_event
 from app.core.text import normalise
 from app.core.time_utils import utc_now
 from app.models.analysis import (
+    OWNER_UNKNOWN,
     ACTIONABLE_ACTS,
     AnalysisItem,
     ConversationAnalysis,
     DateResolution,
 )
 from app.models.domain import Session
+from app.models.people import AttributionQuality, LabelMeans
 from app.models.tasks import Task, TaskStatus
 from app.services.loops import OpenLoopLedger, build_ledger
+from app.services.attribution import OwnerEvidence, resolve_owner
+from app.services.dedupe import dates_agree, same_commitment
 from app.services.people import PersonService
 from app.repositories.base import Repository
 
@@ -35,7 +40,22 @@ MIN_TASK_CONFIDENCE = 0.4
 
 
 def task_dedupe_key(title: str, owner: str, project: str | None) -> str:
-    return f"{normalise(project or '')}|{normalise(title)}|{normalise(owner)}"
+    """The exact-identity key for a task.
+
+    The title uses `canonical_description`, not `normalise`. `normalise`
+    strips punctuation, which is right for matching and wrong for identity:
+    it put "Transfer -50 units" and "Transfer 50 units" in one bucket, so one
+    of two different pieces of work was silently dropped. Owner and project
+    keep `normalise`, because a name or a project is matched, not parsed - and
+    "Investor pitch" and "investor pitch." are one project.
+
+    See `core/identity.py`, and docs/OMI_ADOPTION_PLAN.md §E8.
+    """
+    return (
+        f"{normalise(project or '')}"
+        f"|{canonical_description(title)}"
+        f"|{normalise(owner)}"
+    )
 
 
 class TaskService:
@@ -70,24 +90,84 @@ class TaskService:
             if item.confidence < MIN_TASK_CONFIDENCE:
                 continue
 
+            # "self" is not an owner, it is a question with a known
+            # shape: whoever was speaking. Resolving it here, against who
+            # was in the conversation, is what turns 83% of tasks from
+            # ownerless into attributed - or into a question worth asking.
+            owner, evidence, candidates = resolve_owner(
+                item, analysis, session
+            )
+            item = item.model_copy(update={"owner": owner})
+
             key = task_dedupe_key(item.title, item.owner, item.project)
-            current = by_key.get(key)
+            current = self._same_thing_already_open(item, existing)
+            if current is None:
+                # The exact-title path, kept for titles that reduce to no
+                # content words at all ("remind me tomorrow"), which the
+                # relaxed match deliberately refuses to identify.
+                #
+                # Gated on the date, which it never was: the key is
+                # title+owner+project, so the SAME words on two different
+                # days were one task. "Do work" due Friday and "Do work"
+                # due Monday are two pieces of work, and merging them lost
+                # one of them silently.
+                exact = by_key.get(key)
+                if (
+                    exact is not None
+                    and exact.is_open
+                    and dates_agree(item.due.date, exact.due_date)
+                ):
+                    current = exact
 
             person_id = await self._resolve_owner(session, item)
 
             if current is None:
                 task = self._build(item, session, key)
                 task.owner_person_id = person_id
+                task.owner_evidence = evidence.value
+                task.owner_candidates = candidates
                 await self._tasks.put(task)
                 by_key[key] = task
                 touched.append(task)
                 continue
 
             merged = self._merge(current, item, session)
-            if person_id and current.owner_person_id != person_id:
+            if (
+                not current.edited
+                and current.owner == OWNER_UNKNOWN
+                and owner != OWNER_UNKNOWN
+            ):
+                # A later mention settled who. Same reasoning as a vague
+                # deadline being pinned down later.
+                current.owner = owner
+                current.owner_evidence = evidence.value
+                current.owner_candidates = candidates
+                merged = True
+            elif (
+                current.owner_evidence == OwnerEvidence.UNRESOLVED_SPEAKER
+                and not current.owner_candidates
+            ):
+                current.owner_candidates = candidates
+                merged = True
+
+            if (
+                person_id
+                and current.owner_person_id != person_id
+                and not OwnerEvidence(
+                    current.owner_evidence
+                ).is_authoritative
+            ):
                 # A later conversation named someone we could not identify
                 # the first time. Filling it in is the point of the alias
                 # learning in PersonService.
+                #
+                # Gated on authority, which it was not. `current.edited`
+                # guards the owner *string* above, and this guarded nothing -
+                # so an inference could reassign a task the user had already
+                # settled. The ledger reads `owner_person_id` before
+                # `owner` (`classify_person(person) or classify(...)`), so
+                # that silently moved a user-assigned task into another
+                # person's column while the string they typed stayed put.
                 current.owner_person_id = person_id
                 merged = True
             if merged:
@@ -119,6 +199,34 @@ class TaskService:
             )
         except Exception:  # pragma: no cover - defensive
             return None
+        if person is None:
+            return None
+
+        # The extractor named them. Counted as `auto_named` and never as
+        # `voice_confirmed`: this is a name in a transcript, and a name is
+        # not a voice. See `LabelEvidence`.
+        try:
+            await self._people.record_label(person.id, LabelMeans.AUTO_NAMED)
+        except Exception:  # pragma: no cover - a count is not worth a failure
+            pass
+        return person.id
+
+    async def _resolve_person_named(
+        self, user_id: str, name: str
+    ) -> str | None:
+        """The `Person` a user-typed owner name denotes, creating them if new.
+
+        Separate from `_resolve_owner`, which takes an extracted item and
+        counts the result as `auto_named`. A name the user typed is not an
+        extraction and must not be counted as one; the caller records it as
+        assigned or corrected.
+        """
+        if self._people is None:
+            return None
+        try:
+            person = await self._people.resolve_or_create(user_id, name)
+        except Exception:  # pragma: no cover - defensive, as above
+            return None
         return person.id if person else None
 
     @staticmethod
@@ -138,6 +246,38 @@ class TaskService:
             source_quotes=[item.source_quote],
             dedupe_key=key,
         )
+
+    @staticmethod
+    def _same_thing_already_open(
+        item: AnalysisItem, existing: list[Task]
+    ) -> Task | None:
+        """An open task that is this same commitment, phrased differently.
+
+        The exact-key lookup above catches a word-for-word repeat, which is
+        not how people speak. Over six days of real use the same interview
+        was described five different ways and became five tasks; see
+        `services/dedupe` for what distinguishes a rephrasing from a
+        genuinely different commitment.
+
+        Only OPEN tasks are considered. A task the user has completed must
+        not absorb a new mention: if they ticked off "interview" last week
+        and an interview comes up again, that is a new one, and quietly
+        reopening the old task would hide it.
+
+        The oldest match wins, so repeated mentions converge on one record
+        instead of chaining through a series of near-matches.
+        """
+        for task in sorted(existing, key=lambda t: t.created_at):
+            if not task.is_open:
+                continue
+            if same_commitment(
+                item.title,
+                task.title,
+                left_due=item.due.date,
+                right_due=task.due_date,
+            ):
+                return task
+        return None
 
     @staticmethod
     def _merge(task: Task, item: AnalysisItem, session: Session) -> bool:
@@ -252,6 +392,51 @@ class TaskService:
             now=now,
         )
 
+    async def attribution_quality(self, user_id: str) -> AttributionQuality:
+        """How well we are answering "who said this", from stored rows alone.
+
+        Deliberately not a projection. `resolvable_by_owner_voice` counts the
+        open work where somebody took something on and the only open question
+        was whether that somebody was the user - which an owner voiceprint
+        could have settled. It does not claim enrolment would have answered
+        correctly, only that it would have had the chance.
+        """
+        report = AttributionQuality()
+
+        if self._people is not None:
+            for person in await self._people.list_people(user_id):
+                tally = person.label_evidence
+                for means in LabelMeans:
+                    setattr(
+                        report.totals,
+                        means.value,
+                        getattr(report.totals, means.value)
+                        + getattr(tally, means.value),
+                    )
+                # Majority-human, and enough labels for that to mean
+                # something rather than being one correction out of one.
+                if tally.total >= 3 and tally.human_share > 0.5:
+                    report.people_needing_correction.append(
+                        person.canonical_name
+                    )
+
+        for task in await self._tasks.list(
+            user_id=user_id, status=TaskStatus.PENDING
+        ):
+            if task.owner != OWNER_UNKNOWN:
+                continue
+            report.unattributed_open += 1
+            if OwnerEvidence(task.owner_evidence).should_ask:
+                # `should_ask` is exactly this condition and already carries
+                # the reasoning: a speaker said "I will" and more than one
+                # person could have been speaking. "Unknown" with no
+                # candidates is an absence, not a question, and no
+                # voiceprint would have helped.
+                report.resolvable_by_owner_voice += 1
+
+        report.people_needing_correction.sort()
+        return report
+
     @staticmethod
     def _today(task: Task) -> dt.date:
         """Today in the task's own timezone."""
@@ -279,6 +464,12 @@ class TaskService:
         clear_due: bool = False,
     ) -> Task:
         task = await self.get(task_id)
+        # Read before anything is changed: whether we had given an answer is
+        # what separates a correction from a first assignment.
+        had_answer = (
+            task.owner != OWNER_UNKNOWN
+            and OwnerEvidence(task.owner_evidence).is_attributed
+        )
 
         if owner_person_id is not None:
             # Set by participant labelling, which is certain evidence:
@@ -291,7 +482,51 @@ class TaskService:
                 raise ValidationError("title must not be blank")
             task.title = title.strip()
         if owner is not None:
-            task.owner = owner.strip() or "unknown"
+            task.owner = owner.strip() or OWNER_UNKNOWN
+            # A person has now said who it was, and that outranks everything
+            # the pipeline inferred. The same method two blocks below marks a
+            # date the user sets as CONFIDENT "by definition"; an owner they
+            # set was leaving the evidence reading `unresolved_speaker`, so
+            # the task still answered `should_ask` and the app would keep
+            # asking a question that had been answered.
+            if task.owner == OWNER_UNKNOWN:
+                # Clearing it is an answer too - "I do not know either" - but
+                # not an attribution, so it must not claim to be one.
+                task.owner_evidence = OwnerEvidence.UNKNOWN.value
+            else:
+                task.owner_evidence = OwnerEvidence.USER_ASSIGNED.value
+            # The question is settled, so the candidates go. Leaving them
+            # would let a later card re-offer the alternatives to somebody
+            # who has already chosen between them.
+            task.owner_candidates = []
+
+            # The person link must follow the name, or it contradicts it.
+            #
+            # This was the worst of the three: correcting the owner set the
+            # string and left `owner_person_id` pointing at whoever it named
+            # before. `services/loops.py` reads the link first
+            # (`classify_person(person) or classify(...)`), so a correction
+            # looked right in the task list and did nothing at all in the
+            # ledger - the one screen the correction was made for.
+            if self._people is not None:
+                if task.owner == OWNER_UNKNOWN:
+                    task.owner_person_id = None
+                else:
+                    task.owner_person_id = await self._resolve_person_named(
+                        task.user_id, task.owner
+                    )
+
+            # Counted by how it was earned, and the two are different
+            # questions: assigning where we had nothing is the correction
+            # flow working, correcting an answer we gave is the pipeline
+            # being wrong.
+            if task.owner_person_id and self._people is not None:
+                await self._people.record_label(
+                    task.owner_person_id,
+                    LabelMeans.USER_CORRECTED
+                    if had_answer
+                    else LabelMeans.USER_ASSIGNED,
+                )
         if project is not None:
             task.project = project.strip() or None
 

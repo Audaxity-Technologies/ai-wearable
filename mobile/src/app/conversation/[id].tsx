@@ -7,7 +7,8 @@
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import {
   useAnalysis,
@@ -36,12 +37,15 @@ import { UtteranceTimeline } from '@/ui/UtteranceTimeline';
 import {
   colors,
   formatDate,
+  formatDue,
   formatDuration,
   formatTime,
   space,
   statusLabel,
   type,
+  themed
 } from '@/ui/theme';
+import { useIsMe } from '@/store/useIsMe';
 
 export default function ConversationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -49,6 +53,7 @@ export default function ConversationScreen() {
   const router = useRouter();
 
   const session = useSession(sessionId);
+  const isMe = useIsMe();
   const analysis = useAnalysis(sessionId, session.data?.status);
   const transcript = useTranscript(sessionId);
   const receipt = useReceipt(sessionId);
@@ -111,8 +116,7 @@ export default function ConversationScreen() {
             {analysis.data?.title || data.title || 'Untitled conversation'}
           </Text>
           <Text style={[type.dim, { marginTop: space.xs }]}>
-            {formatDuration(data.duration_s)} · {data.segment_count} segment
-            {data.segment_count === 1 ? '' : 's'}
+            {formatDuration(data.duration_s)}
           </Text>
 
           {/* Names only. Coordinates are an index, not an answer - nobody
@@ -139,6 +143,7 @@ export default function ConversationScreen() {
         <ParticipantsCard
           sessionId={sessionId}
           participants={data.participants ?? []}
+          heard={(analysis.data?.participants ?? []).filter((p) => p.speaking).map((p) => p.name)}
         />
 
         {/* Placed above the summary deliberately: whether to believe the
@@ -200,9 +205,11 @@ export default function ConversationScreen() {
                     ? 'Nobody clearly took this on'
                     : item.owner === 'group'
                       ? 'Agreed between the speakers'
-                      : item.owner}
+                      : isMe(item.owner)
+                        ? 'You'
+                        : item.owner}
                   {item.due.date
-                    ? ` · due ${item.due.date}${item.due.time ? ` at ${item.due.time}` : ''}`
+                    ? ` · due ${formatDue(item.due.date, item.due.resolution === 'ambiguous' ? null : item.due.time)}`
                     : item.due.raw
                       ? ` · “${item.due.raw}”`
                       : ''}
@@ -263,7 +270,7 @@ export default function ConversationScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
   sectionHeading: { marginTop: space.lg, marginBottom: space.sm },
-});
+}));

@@ -1,0 +1,95 @@
+Third-party notices
+===================
+
+Portions of this project are derived from other open-source work. Each file
+that carries derived code names its source in its module docstring; this file
+records the licences those sources are offered under.
+
+
+Omi — https://github.com/BasedHardware/omi
+------------------------------------------
+MIT Licence. Copyright (c) 2024 Based Hardware.
+
+Derived from, in whole or in part:
+
+- backend/app/core/ranking.py
+  The Okapi BM25 formulation and the Reciprocal Rank Fusion constant are taken
+  from `backend/utils/retrieval/hybrid.py`. The field-weighted scorer, the
+  concept grouping, the ordinal-rank tie handling and the tests are ours.
+
+- backend/app/services/rejections.py
+  The bounds on the negative-example set — eight examples, thirty days, 180
+  characters each and 1,600 in total, a five-minute cache invalidated on
+  mutation — are taken from `backend/utils/memory/rejected_memory_feedback.py`.
+  The code, the prompt block and the split between a correction and a private
+  deletion are ours.
+
+Adopted as design, with no code copied: the `basis` vocabulary
+(decided / observed / proposed) and the requirement that owner attribution rest
+on evidence rather than a model's answer, from `utils/memory/ARCHITECTURE.md`
+and `utils/conversations/owner_attribution.py`.
+
+The open-loop lifecycle thresholds in `backend/app/services/review.py`
+(expiry windows by owner, the re-ask cooldown, the re-mention cooling-off
+period, the daily slot budget and the self-contained card rule) are taken from
+`backend/utils/open_loops/README.md`. The code is our own.
+
+`backend/app/core/lineage.py` follows the structure of
+`backend/utils/memory/canonical_lineage.py`: walking a supersession chain while
+tracking visited positions, and returning the smallest id in a detected cycle so
+that every entry point resolves alike. The memory-layer vocabulary
+(short-term / long-term / archive, the adjudication deadline, and the rule that
+one route alone may promote) comes from `docs/memory/domain_model.md`.
+
+The two-threshold speech gate in
+`mobile/modules/wake-lock/android/src/main/java/com/audaxity/wakelock/CaptureService.kt`
+and the minimum-speech-duration rule in
+`backend/app/services/transcription/gate.py` follow the reasoning of
+`backend/utils/stt/local_vad.py` and Silero VAD's own thresholds. No model, and
+no code, is taken from either.
+
+The per-person attribution tally in `backend/app/models/people.py`
+(`LabelEvidence`) follows `backend/utils/person_evidence.py`: counting how each
+label was earned, and keeping a name match distinct from voice evidence. The
+rule that manual assignment is authority comes from
+`backend/utils/speakers/evidence.py` and their storage documentation.
+
+The entity graph in `backend/app/models/graph.py` and
+`backend/app/services/graph.py` follows `backend/utils/memory/graph_enrichment.py`:
+typed edge plans, a predicate pattern, and the rule that graph rows are never
+written from model output. The traversal bounds in
+`backend/app/core/traversal.py` (2 hops, 25 edges per node, 60 triples) and the
+entity-page caps come from `backend/utils/memory/kg_graph_traversal.py` and
+`backend/utils/entity_pages.py`.
+
+The canonical description form in `backend/app/core/identity.py` follows
+`backend/utils/conversations/action_item_identity.py`: a non-fuzzy identity key
+that normalises presentation while retaining numeric signs, internal
+punctuation and case in code-bearing text.
+
+The per-user key derivation in `backend/app/core/crypto.py` follows
+`backend/utils/encryption.py`: HKDF-SHA256 over a master secret with the user id
+as salt and a domain-separating info string, with derived keys cached behind a
+lock.
+
+Design decisions adopted without copying code are recorded, with their source
+files, in docs/OMI_ADOPTION_PLAN.md. Ideas carry no licence obligation; they
+are cited so a future reader knows where a rule came from.
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.

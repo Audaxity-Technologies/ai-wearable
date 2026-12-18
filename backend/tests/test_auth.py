@@ -10,6 +10,8 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import Settings
+
+from tests.conftest import _store_settings
 from app.container import build_container
 from app.core.errors import ConflictError
 from app.core.security import AuthError, create_access_token, decode_access_token
@@ -35,6 +37,8 @@ def auth_settings(tmp_path) -> Settings:
         auth_required=True,
         pipeline_workers=1,
         job_retry_backoff_s=0.0,
+        # Never the developer's .env store: that is the live database.
+        **_store_settings(),
     )
 
 
@@ -48,6 +52,8 @@ async def auth_container(auth_settings):
         yield built
     finally:
         await built.pipeline.stop()
+        if built.postgres is not None:
+            await built.postgres.close()
 
 
 @pytest.fixture

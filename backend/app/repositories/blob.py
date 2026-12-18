@@ -8,8 +8,10 @@ time without touching callers.
 from __future__ import annotations
 
 import asyncio
+import re
 from pathlib import Path
 
+from app.core.crypto import Cipher, NullCipher
 from app.core.errors import NotFoundError
 
 #: Accepted upload types, mapped to the extension used on disk. Groq accepts
@@ -35,14 +37,52 @@ def extension_for(mime_type: str) -> str | None:
     return MIME_EXTENSIONS.get(mime_type.split(";")[0].strip().lower())
 
 
-def blob_key(session_id: str, segment_id: str, extension: str) -> str:
-    return f"{session_id}/{segment_id}.{extension}"
+#: A user id that is safe to use as a directory name. Deliberately strict:
+#: the path guard in `_path` would catch an escape anyway, but a key is also
+#: the thing a per-user encryption key is derived from, so an id that can be
+#: spelled two ways is an id whose audio can be sealed two ways.
+_SAFE_USER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@-]*$")
+
+
+def blob_key(
+    user_id: str, session_id: str, segment_id: str, extension: str
+) -> str:
+    """Where a segment's audio lives, with the owner first.
+
+    The user id leads the key so the store can derive that user's encryption
+    key without the caller passing it to every read - and so one user's audio
+    is one subtree, which is what makes it possible to hand a single user's
+    recordings to a backup or a bucket later.
+
+    Keys already stored on existing segments have the older two-part shape
+    and keep working: `Segment.blob_key` is persisted, never recomputed, so
+    nothing needs rewriting. See `LocalBlobStore._cipher_for`.
+    """
+    if not _SAFE_USER.fullmatch(user_id):
+        raise ValueError(f"Unsafe user id for a blob key: {user_id!r}")
+    return f"{user_id}/{session_id}/{segment_id}.{extension}"
 
 
 class LocalBlobStore:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, *, cipher: Cipher | None = None) -> None:
         self._root = root
         self._root.mkdir(parents=True, exist_ok=True)
+        self._cipher = cipher or NullCipher()
+
+    def _cipher_for(self, key: str) -> Cipher:
+        """The cipher this blob is sealed with.
+
+        Three-part keys are user-scoped and get a derived key. Two-part keys
+        were written before that and are sealed with the master key; reading
+        them with a derived one would fail, so the shape of the key decides.
+        This is the same migration posture as the `AUDX1` prefix itself:
+        old data stays readable, new data is better protected, and nothing
+        has to be rewritten in one risky pass.
+        """
+        parts = key.split("/")
+        if len(parts) < 3:
+            return self._cipher
+        return self._cipher.for_user(parts[0])
 
     def _path(self, key: str) -> Path:
         path = (self._root / key).resolve()
@@ -54,11 +94,12 @@ class LocalBlobStore:
 
     async def put(self, key: str, data: bytes) -> str:
         path = self._path(key)
+        cipher = self._cipher_for(key)
 
         def _write() -> None:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_bytes(data)
+            tmp.write_bytes(cipher.seal(data))
             tmp.replace(path)
 
         await asyncio.to_thread(_write)
@@ -68,7 +109,8 @@ class LocalBlobStore:
         path = self._path(key)
         if not path.exists():
             raise NotFoundError(f"Audio blob not found: {key}")
-        return await asyncio.to_thread(path.read_bytes)
+        stored = await asyncio.to_thread(path.read_bytes)
+        return self._cipher_for(key).open(stored)
 
     async def delete(self, key: str) -> bool:
         path = self._path(key)
@@ -79,3 +121,20 @@ class LocalBlobStore:
 
     async def exists(self, key: str) -> bool:
         return self._path(key).exists()
+
+    async def size(self, key: str) -> int:
+        """Bytes on disk, or 0 when the blob is already gone.
+
+        Zero rather than raising: the caller is adding up what storage
+        holds, and one missing file is not a failure of the total. It also
+        makes the sum self-correcting if a blob is removed by hand.
+        """
+        path = self._path(key)
+
+        def _measure() -> int:
+            try:
+                return path.stat().st_size
+            except OSError:
+                return 0
+
+        return await asyncio.to_thread(_measure)

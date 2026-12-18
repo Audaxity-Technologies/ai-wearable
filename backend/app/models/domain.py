@@ -36,11 +36,21 @@ class StoredModel(BaseModel):
 
 
 class TranscriptSpan(BaseModel):
-    """One timestamped span of transcribed speech, relative to its segment."""
+    """One timestamped span of transcribed speech, relative to its segment.
+
+    `no_speech_prob`, `avg_logprob` and `compression_ratio` are what the model
+    reported about the decode window this span came from, carried through so
+    `transcription/confidence.py` can judge it. They describe the window, not
+    the span, so neighbouring spans often share one set of values. A driver
+    that does not publish them leaves them None, which means no judgement.
+    """
 
     start_s: float
     end_s: float
     text: str
+    no_speech_prob: float | None = None
+    avg_logprob: float | None = None
+    compression_ratio: float | None = None
 
 
 class ParticipationRole(StrEnum):
@@ -83,11 +93,47 @@ class Segment(StoredModel):
     blob_key: str
     source: str = "phone"  # phone | band | upload
 
+    # --- what the recorder measured ---
+    #
+    # Reported by the device, not derived here. Both are optional because
+    # absent evidence must never read as evidence of silence: an older build,
+    # a platform without native capture, and a metering failure all arrive
+    # with nothing, and all are transcribed.
+
+    #: Loudest sample in the segment, linear 0..32767. The Android capture
+    #: service has recorded this on every receipt since native capture
+    #: shipped, with a comment saying it is stored "so the threshold can be
+    #: raised once there are real numbers" - and then never uploaded it, so
+    #: those numbers could not exist. Now they can.
+    peak: int | None = None
+
+    #: Milliseconds of the segment the recorder measured as sound. The
+    #: duration measure a peak cannot give: one door slam and a sentence
+    #: have the same peak and nothing else in common.
+    speech_ms: int | None = None
+
     status: SegmentStatus = SegmentStatus.UPLOADED
     text: str | None = None
     language: str | None = None
     spans: list[TranscriptSpan] = Field(default_factory=list)
     error: str | None = None
+
+    #: When the audio file was removed, leaving everything derived from it
+    #: in place.
+    #:
+    #: The segment is NOT deleted with its audio. The transcript, the
+    #: utterances and the analysis are all still true, and a record saying
+    #: "there was 45 seconds here and the audio is gone" is honest; one
+    #: that vanished would make the day look like it had never been
+    #: recorded, which is the single thing the capture receipt exists to
+    #: prevent.
+    audio_deleted_at: datetime | None = None
+
+    #: Why transcription was never attempted, from `transcription/gate.py`.
+    #: Set only on `SKIPPED` segments, and shown to the user on the capture
+    #: receipt: a skip they can read and judge beats a silent absence.
+    skip_reason: str = ""
+    skip_detail: str = ""
 
     #: Roughly where this chunk was recorded. `None` whenever the user has not
     #: opted in, or the device had no fix - and `None` stays `None`: a place

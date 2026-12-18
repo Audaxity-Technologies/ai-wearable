@@ -10,7 +10,18 @@ from app.container import Container
 from app.core.time_utils import utc_now
 
 
-async def _record(client: AsyncClient, user_id: str = "dev-user") -> str:
+async def _record(
+    client: AsyncClient,
+    container: Container | None = None,
+    user_id: str = "dev-user",
+) -> str:
+    """Record one conversation.
+
+    `container` drains the pipeline before returning. Any test that asserts
+    on what the pipeline produced MUST pass it: closing a session only queues
+    the work, so without the drain the assertion races the worker. Two tests
+    here failed intermittently for exactly that reason.
+    """
     params = {"user_id": user_id}
     session_id = (
         await client.post(
@@ -33,6 +44,8 @@ async def _record(client: AsyncClient, user_id: str = "dev-user") -> str:
         params=params,
     )
     await client.post(f"/v1/sessions/{session_id}/close", params=params)
+    if container is not None:
+        await container.pipeline.drain()
     return session_id
 
 
@@ -40,7 +53,7 @@ async def test_the_pipeline_builds_the_index(
     client: AsyncClient, container: Container
 ) -> None:
     """The index must exist without anyone asking for it."""
-    session_id = await _record(client)
+    session_id = await _record(client, container)
 
     body = (
         await client.get(
@@ -62,7 +75,7 @@ async def test_the_pipeline_builds_the_index(
 async def test_the_response_carries_no_coordinates(
     client: AsyncClient, container: Container
 ) -> None:
-    session_id = await _record(client)
+    session_id = await _record(client, container)
     raw = (
         await client.get(
             f"/v1/utterances/by-session/{session_id}",
@@ -76,7 +89,7 @@ async def test_the_response_carries_no_coordinates(
 async def test_filtering_by_place_and_text(
     client: AsyncClient, container: Container
 ) -> None:
-    await _record(client)
+    await _record(client, container)
     hit = (
         await client.get(
             "/v1/utterances",
@@ -98,7 +111,7 @@ async def test_another_users_session_is_reported_as_missing(
     client: AsyncClient, container: Container
 ) -> None:
     """404, not 403: a 403 would confirm the id exists."""
-    session_id = await _record(client, user_id="pulkit")
+    session_id = await _record(client, container, user_id="pulkit")
     response = await client.get(
         f"/v1/utterances/by-session/{session_id}",
         params={"user_id": "manan"},
@@ -109,7 +122,7 @@ async def test_another_users_session_is_reported_as_missing(
 async def test_the_index_is_scoped_to_the_acting_user(
     client: AsyncClient, container: Container
 ) -> None:
-    await _record(client, user_id="pulkit")
+    await _record(client, container, user_id="pulkit")
     body = (
         await client.get("/v1/utterances", params={"user_id": "manan"})
     ).json()
@@ -120,7 +133,7 @@ async def test_deleting_a_session_drops_its_utterances(
     client: AsyncClient, container: Container
 ) -> None:
     """A derived index must not outlive the audio it describes."""
-    session_id = await _record(client)
+    session_id = await _record(client, container)
     before = (
         await client.get(
             f"/v1/utterances/by-session/{session_id}",

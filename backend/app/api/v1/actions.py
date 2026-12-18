@@ -59,9 +59,9 @@ async def list_actions(
 
 @router.get("/{action_id}", response_model=ActionResponse)
 async def get_action(
-    action_id: str, service: ApprovalServiceDep
+    action_id: str, user_id: CurrentUserId, service: ApprovalServiceDep
 ) -> ActionResponse:
-    return ActionResponse.from_domain(await service.get(action_id))
+    return ActionResponse.from_domain(await service.get(action_id, user_id=user_id))
 
 
 @router.patch(
@@ -70,7 +70,10 @@ async def get_action(
     summary="Edit a proposed action before deciding on it",
 )
 async def edit_action(
-    action_id: str, body: UpdateActionRequest, service: ApprovalServiceDep
+    action_id: str,
+    body: UpdateActionRequest,
+    user_id: CurrentUserId,
+    service: ApprovalServiceDep,
 ) -> ActionResponse:
     action = await service.edit(
         action_id,
@@ -78,6 +81,8 @@ async def edit_action(
         date=body.date,
         time=body.time,
         action_type=body.type,
+        message=body.message,
+        user_id=user_id,
     )
     return ActionResponse.from_domain(action)
 
@@ -88,9 +93,9 @@ async def edit_action(
     summary="Approve and execute. Idempotent: safe to retry.",
 )
 async def approve_action(
-    action_id: str, service: ApprovalServiceDep
+    action_id: str, user_id: CurrentUserId, service: ApprovalServiceDep
 ) -> ActionResponse:
-    return ActionResponse.from_domain(await service.approve(action_id))
+    return ActionResponse.from_domain(await service.approve(action_id, user_id=user_id))
 
 
 @router.post(
@@ -101,8 +106,9 @@ async def approve_action(
 async def reject_action(
     action_id: str,
     body: RejectActionRequest,
+    user_id: CurrentUserId,
     service: ApprovalServiceDep,
 ) -> ActionResponse:
     return ActionResponse.from_domain(
-        await service.reject(action_id, reason=body.reason)
+        await service.reject(action_id, reason=body.reason, user_id=user_id)
     )

@@ -334,7 +334,7 @@ async def test_llm_failure_still_returns_the_sources(
     assert result.degraded is True
     assert result.grounded is False
     assert result.sources, "matched sources are still useful to the user"
-    assert "could not generate an answer" in result.answer
+    assert "could not write the answer" in result.answer
 
 
 async def test_malformed_answer_degrades_gracefully(
@@ -364,3 +364,138 @@ async def test_prompt_contains_the_sources_and_today(
     assert "Asia/Kolkata" in user
     assert "[1]" in user
     assert "microphone" in user.lower()
+
+
+# --- how a match is weighted ----------------------------------------------
+
+
+CROWD = 20
+
+
+def presence_score(item) -> float:
+    """What the scorer did before: term present in a field × that field's weight.
+
+    Reimplemented here rather than imported, so these tests pin the *defect*
+    and would keep failing if someone reintroduced it under another name.
+    """
+    from app.core.text import normalise
+    from app.services.retrieval import WEIGHT_CONTENT, WEIGHT_TITLE
+
+    total = 0.0
+    for text, weight in (
+        (item.title, WEIGHT_TITLE),
+        (item.content, WEIGHT_CONTENT),
+    ):
+        haystack = normalise(text)
+        total += weight * sum(
+            1 for term in ("supplier", "enclosure") if term in haystack
+        )
+    return total
+
+
+async def seed_crowd(repos, *, user_id: str = "manan") -> str:
+    """A crowd of near-identical standups, and one conversation that answers.
+
+    Every standup has "supplier" in its title and summary, so the word cannot
+    distinguish them. The answer mentions the supplier only in passing, in the
+    transcript, and is the only conversation anywhere that says "enclosure".
+
+    Returns the id of the conversation that should be found.
+    """
+    for index in range(CROWD):
+        session = Session(
+            user_id=user_id,
+            tz="Asia/Kolkata",
+            started_at=datetime(2026, 11, 1 + index, 9, 0, tzinfo=UTC),
+            transcript="Supplier standup. Nothing decided about the supplier.",
+            title=f"Supplier standup {index}",
+        )
+        await repos["sessions"].put(session)
+        await repos["analyses"].put(
+            ConversationAnalysis(
+                id=session.id,
+                session_id=session.id,
+                title=f"Supplier standup {index}",
+                summary="Supplier standup, no supplier decision taken.",
+                participants=[Participant(name="Manan")],
+                projects=["Supplier review"],
+                items=[],
+            )
+        )
+
+    answer = Session(
+        user_id=user_id,
+        tz="Asia/Kolkata",
+        started_at=datetime(2026, 11, 2, 15, 0, tzinfo=UTC),
+        transcript=(
+            "We agreed the enclosure gets ordered from the Pune supplier."
+        ),
+        title="Thursday call",
+    )
+    await repos["sessions"].put(answer)
+    await repos["analyses"].put(
+        ConversationAnalysis(
+            id=answer.id,
+            session_id=answer.id,
+            title="Thursday call",
+            summary="A short call.",
+            participants=[Participant(name="Manan")],
+            projects=[],
+            items=[],
+        )
+    )
+    return answer.id
+
+
+async def test_a_rare_term_beats_a_crowd_sharing_a_common_one(
+    repos, retrieval: RetrievalService
+) -> None:
+    answer_id = await seed_crowd(repos)
+    result = await retrieval.retrieve("supplier enclosure", limit=8)
+    assert result.items[0].id == answer_id
+
+
+async def test_presence_scoring_would_have_buried_it(
+    repos, retrieval: RetrievalService
+) -> None:
+    """The premise, falsified rather than restated.
+
+    Ranked by term presence × field weight, the twenty standups all outrank
+    the one conversation that answers the question, which falls outside a
+    window of eight and never reaches the model.
+    """
+    answer_id = await seed_crowd(repos)
+    result = await retrieval.retrieve("supplier enclosure", limit=CROWD + 1)
+    by_presence = sorted(result.items, key=presence_score, reverse=True)
+    assert answer_id not in [item.id for item in by_presence[:8]]
+
+
+async def test_a_term_in_every_candidate_cannot_decide_the_order(
+    repos, retrieval: RetrievalService
+) -> None:
+    """With nothing to discriminate on, scores collapse to the priors."""
+    await seed_crowd(repos)
+    scores = [
+        item.score
+        for item in (await retrieval.retrieve("supplier", limit=CROWD + 1)).items
+    ]
+    assert max(scores) - min(scores) < 1.0
+
+
+async def test_the_matched_forms_are_reported(
+    repos, retrieval: RetrievalService
+) -> None:
+    """Debuggability is why this was chosen over a black box."""
+    await seed(repos)
+    top = (await retrieval.retrieve("wearable prototype microphone")).items[0]
+    assert top.score > 0
+    assert "microphone" in top.matched_terms
+
+
+async def test_ordering_does_not_depend_on_row_order(
+    repos, retrieval: RetrievalService
+) -> None:
+    await seed_crowd(repos)
+    first = [item.id for item in (await retrieval.retrieve("supplier")).items]
+    again = [item.id for item in (await retrieval.retrieve("supplier")).items]
+    assert first == again

@@ -31,10 +31,17 @@ class LocalWhisperDriver:
         model_size: str = "base",
         device: str = "cpu",
         compute_type: str = "int8",
+        language: str = "en",
     ) -> None:
         self._model_size = model_size
         self._device = device
         self._compute_type = compute_type
+        # The language to assume when the caller names none. faster-whisper
+        # treats `language=None` as auto-detect, which is the behaviour that
+        # read this project's Hindi recordings as Urdu; see `TranscriptionMode`
+        # in config.py. This driver has no translation task to offer, so it
+        # always transcribes, and it always does so in a stated language.
+        self._language = language
         self._model: Any | None = None
         self._load_lock = asyncio.Lock()
 
@@ -74,7 +81,9 @@ class LocalWhisperDriver:
                 tmp.write(audio)
                 tmp.close()
                 segments, info = model.transcribe(
-                    tmp.name, language=language, vad_filter=True
+                    tmp.name,
+                    language=language or self._language,
+                    vad_filter=True,
                 )
                 spans: list[TranscriptSpan] = []
                 parts: list[str] = []

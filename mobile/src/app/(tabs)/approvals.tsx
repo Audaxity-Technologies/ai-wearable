@@ -14,48 +14,40 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import {
   useApproveAction,
-  useEditAction,
   usePendingActions,
   useRejectAction,
+  useGoogleStatus,
 } from '@/api/hooks';
 import type { ActionResponse } from '@/api/types';
 import {
-  Badge,
-  Button,
-  Card,
   EmptyState,
   ErrorBanner,
   Loading,
-  Quote,
-  Row,
   Screen,
 } from '@/ui/components';
-import { DatePrompt } from '@/ui/DatePrompt';
-import { colors, space, type } from '@/ui/theme';
-
-const TYPE_LABEL: Record<string, string> = {
-  reminder: 'Reminder',
-  calendar_event: 'Calendar event',
-  task: 'Task',
-  email_draft: 'Email draft',
-};
+import { carryOut } from '@/actions/carryOut';
+import { MessageCard } from '@/ui/MessageCard';
+import { ReminderCard } from '@/ui/ReminderCard';
+import { colors, space, type, themed } from '@/ui/theme';
 
 export default function ApprovalsScreen() {
   const pending = usePendingActions();
+  const google = useGoogleStatus();
   const approve = useApproveAction();
   const reject = useRejectAction();
-  const edit = useEditAction();
-  const [clarifying, setClarifying] = useState<string | null>(null);
   const router = useRouter();
   const [working, setWorking] = useState<string | null>(null);
 
-  async function onApprove(action: ActionResponse) {
+  async function onApprove(
+    action: ActionResponse,
+    want?: { alarm: boolean; calendar: boolean },
+  ) {
     setWorking(action.id);
     try {
       const result = await approve.mutateAsync(action.id);
@@ -64,6 +56,11 @@ export default function ApprovalsScreen() {
           'Could not complete',
           result.execution_result ?? 'The action failed.',
         );
+        return;
+      }
+      if (want) {
+        const done = await carryOut(result, want);
+        if (done.length > 0) Alert.alert(action.title, done.join('\n\n'));
       }
     } catch (error) {
       Alert.alert('Approval failed', String(error));
@@ -116,7 +113,7 @@ export default function ApprovalsScreen() {
         {actions.length === 0 ? (
           <EmptyState
             title="Nothing waiting"
-            detail="Proposed reminders, calendar events and tasks appear here after a conversation is processed. Nothing is ever carried out without your approval."
+            detail="Drafted messages, reminders, calendar events and tasks appear here after a conversation is processed. Nothing is ever carried out without your approval."
           />
         ) : (
           <>
@@ -127,96 +124,36 @@ export default function ApprovalsScreen() {
                 : ''}
             </Text>
 
-            {actions.map((action) => (
-              <Card key={action.id}>
-                <Row style={{ justifyContent: 'space-between' }}>
-                  <Badge
-                    label={TYPE_LABEL[action.type] ?? action.type}
-                    color={colors.accent}
-                  />
-                  {action.needs_clarification ? (
-                    <Badge label="date unclear" color={colors.warning} />
-                  ) : null}
-                </Row>
-
-                <Text style={[type.heading, { marginTop: space.sm }]}>
-                  {action.title}
-                </Text>
-
-                {action.payload.date ? (
-                  <Text style={[type.body, { marginTop: space.xs }]}>
-                    {action.payload.date}
-                    {action.payload.time ? ` at ${action.payload.time}` : ''}
-                  </Text>
-                ) : action.payload.due_raw ? (
-                  <Text style={[type.body, { marginTop: space.xs }]}>
-                    &ldquo;{action.payload.due_raw}&rdquo; — needs a real date
-                  </Text>
-                ) : null}
-
-                {clarifying === action.id ? (
-                  <DatePrompt
-                    raw={action.payload.due_raw}
-                    busy={edit.isPending}
-                    onCancel={() => setClarifying(null)}
-                    onConfirm={async (date, time) => {
-                      await edit.mutateAsync({
-                        id: action.id,
-                        patch: { date, time },
-                      });
-                      setClarifying(null);
-                    }}
-                  />
-                ) : null}
-
-                {/* Why this exists. The brief requires every proposal to
-                    carry its justification. */}
-                <Text style={[type.dim, { marginTop: space.sm }]}>
-                  {action.reason}
-                </Text>
-
-                <Quote text={action.source_quote} />
-
-                {action.needs_clarification && clarifying !== action.id ? (
-                  <Button
-                    title="Set a date"
-                    variant="secondary"
-                    onPress={() => setClarifying(action.id)}
-                    style={{ marginTop: space.md }}
-                  />
-                ) : null}
-
-                <Row style={{ marginTop: space.lg, gap: space.sm }}>
-                  <Button
-                    title="Approve"
-                    onPress={() => void onApprove(action)}
-                    loading={working === action.id && approve.isPending}
-                    style={{ flex: 1 }}
-                  />
-                  <Button
-                    title="Reject"
-                    variant="danger"
-                    onPress={() => onReject(action)}
-                    loading={working === action.id && reject.isPending}
-                    style={{ flex: 1 }}
-                  />
-                </Row>
-                <Button
-                  title="See the conversation"
-                  variant="ghost"
-                  onPress={() =>
-                    router.push(`/conversation/${action.source_session_id}`)
-                  }
-                  style={{ marginTop: space.xs }}
-                />
-              </Card>
+            {actions.map((action) => action.type === 'message' ? (
+              <MessageCard
+                key={action.id}
+                action={action}
+                busy={working === action.id}
+                onSent={() => void onApprove(action)}
+                onSkip={() => onReject(action)}
+                onOpen={() =>
+                  router.push(`/conversation/${action.source_session_id}`)
+                }
+              />
+            ) : (
+              <ReminderCard
+                key={action.id}
+                action={action}
+                busy={working === action.id}
+                calendarIsGoogle={google.data?.connected ?? false}
+                onApprove={(want) => void onApprove(action, want)}
+                onReject={() => onReject(action)}
+                onOpen={() =>
+                  router.push(`/conversation/${action.source_session_id}`)
+                }
+              />
             ))}
 
             <View style={{ padding: space.md }}>
               <Text style={type.tiny}>
-                Approving records the action locally. Calendar and email
-                integrations are not connected yet, so nothing leaves this
-                network.
+                {google.data?.connected
+                  ? 'Events go to your connected Google Calendar. Alarms are set on this phone.'
+                  : 'Approving sets the alarm and calendar entry on this phone. Messages are only ever sent by you.'}
               </Text>
             </View>
           </>
@@ -226,6 +163,6 @@ export default function ApprovalsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
-});
+}));

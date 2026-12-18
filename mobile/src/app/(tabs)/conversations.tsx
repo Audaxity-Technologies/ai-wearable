@@ -1,11 +1,11 @@
 import { useRouter } from 'expo-router';
+import { Appear, Tap } from '@/ui/motion';
 import {
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
 } from 'react-native';
+import { Text } from '@/ui/Text';
 
 import { useSessions } from '@/api/hooks';
 import type { SessionSummary } from '@/api/types';
@@ -23,9 +23,11 @@ import {
   formatDate,
   formatDuration,
   formatTime,
+  languageName,
   space,
   statusLabel,
   type,
+  themed
 } from '@/ui/theme';
 
 function statusColor(status: string): string {
@@ -74,7 +76,7 @@ export default function ConversationsScreen() {
         {data.length === 0 ? (
           <EmptyState
             title="No conversations yet"
-            detail="Record one from the Record tab and it will appear here once it has been transcribed."
+            detail="Tap the record button on Home. Each conversation appears here once it has been transcribed."
           />
         ) : (
           groupByDay(data).map(([day, items]) => (
@@ -98,11 +100,10 @@ function Fragment({
   return (
     <>
       <Text style={[type.dim, styles.dayHeading]}>{day}</Text>
-      {items.map((session) => (
-        <Pressable
-          key={session.id}
+      {items.map((session, i) => (
+        <Appear key={session.id} index={i}>
+        <Tap
           onPress={() => router.push(`/conversation/${session.id}`)}
-          accessibilityRole="button"
         >
           <Card>
             <Row style={{ justifyContent: 'space-between' }}>
@@ -116,9 +117,8 @@ function Fragment({
               {session.title ?? 'Untitled conversation'}
             </Text>
             <Text style={[type.dim, { marginTop: space.xs }]}>
-              {formatDuration(session.duration_s)} · {session.segment_count}{' '}
-              segment{session.segment_count === 1 ? '' : 's'}
-              {session.language ? ` · ${session.language}` : ''}
+              {formatDuration(session.duration_s)}
+              {session.language ? ` · ${languageName(session.language)}` : ''}
             </Text>
             {session.status === 'failed' && session.error ? (
               <Text style={[type.dim, { marginTop: space.xs, color: colors.danger }]}>
@@ -126,13 +126,14 @@ function Fragment({
               </Text>
             ) : null}
           </Card>
-        </Pressable>
+        </Tap>
+        </Appear>
       ))}
     </>
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
   dayHeading: {
     textTransform: 'uppercase',
@@ -140,4 +141,4 @@ const styles = StyleSheet.create({
     marginBottom: space.sm,
     marginTop: space.sm,
   },
-});
+}));

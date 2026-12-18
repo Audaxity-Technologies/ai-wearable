@@ -15,6 +15,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.config import Settings
+from tests.conftest import _store_settings
 from app.container import build_container
 from app.core.security import create_access_token, create_purpose_token
 from app.core.time_utils import utc_now
@@ -42,6 +43,8 @@ async def google_client(tmp_path):
         jwt_secret=SECRET,
         google_client_id="cid.apps.googleusercontent.com",
         google_client_secret="shh",
+        # Never the developer's .env store: that is the live database.
+        **_store_settings(),
     )
     container = build_container(settings)
     app = create_app(settings, container=container)

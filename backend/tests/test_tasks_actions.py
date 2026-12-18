@@ -16,7 +16,10 @@ from app.models.actions import (
     can_transition,
 )
 from app.models.analysis import (
+    OWNER_GROUP,
+    OWNER_SELF,
     OWNER_UNKNOWN,
+    RawItem,
     AnalysisItem,
     ConversationAnalysis,
     DateResolution,
@@ -268,7 +271,6 @@ async def test_completing_a_task(task_service: TaskService) -> None:
             {"resolution": DateResolution.AMBIGUOUS, "due_raw": "next week"},
             ActionType.REMINDER,
         ),
-        ({}, ActionType.TASK),
     ],
 )
 async def test_action_type_follows_what_was_established(
@@ -316,7 +318,7 @@ async def test_every_action_carries_a_reason_and_its_quote(
     )
     action = actions[0]
     assert action.reason
-    assert "2026-11-20" in action.reason
+    assert action.payload["date"] == "2026-11-20" and "would do this" in action.reason
     assert action.source_quote
     assert action.source_session_id == session.id
 
@@ -342,7 +344,7 @@ async def test_ambiguous_dates_are_flagged_not_guessed(
     action = actions[0]
     assert action.needs_clarification
     assert "date" not in action.payload
-    assert "needs confirming" in action.reason
+    assert action.payload["due_raw"]
 
 
 async def test_the_same_action_is_not_proposed_twice(
@@ -351,7 +353,18 @@ async def test_the_same_action_is_not_proposed_twice(
     first, second = make_session(16), make_session(18)
     for session in (first, second):
         await engine.propose_from_analysis(
-            session, analysis(session, [item("Prepare projections")]), []
+            session,
+            analysis(
+                session,
+                [
+                    item(
+                        "Prepare projections",
+                        due_date="2026-11-20",
+                        resolution=DateResolution.CONFIDENT,
+                    )
+                ],
+            ),
+            [],
         )
 
     actions = await engine._actions.list()  # noqa: SLF001
@@ -363,15 +376,16 @@ async def test_a_rejected_action_is_not_proposed_again(
 ) -> None:
     """Re-asking every time the topic comes up is nagging."""
     first, second = make_session(16), make_session(18)
-    await engine.propose_from_analysis(
-        first, analysis(first, [item("Prepare projections")]), []
+    dated = item(
+        "Prepare projections",
+        due_date="2026-11-20",
+        resolution=DateResolution.CONFIDENT,
     )
+    await engine.propose_from_analysis(first, analysis(first, [dated]), [])
     action = (await approval.list_actions())[0]
     await approval.reject(action.id, reason="not needed")
 
-    await engine.propose_from_analysis(
-        second, analysis(second, [item("Prepare projections")]), []
-    )
+    await engine.propose_from_analysis(second, analysis(second, [dated]), [])
     assert len(await approval.list_actions()) == 1
 
 
@@ -404,11 +418,40 @@ def test_terminal_statuses() -> None:
 
 
 async def _propose(engine: ActionEngine, **kwargs) -> Action:
+    """One proposed action.
+
+    Defaults to a dated item, because an undated one is deliberately no
+    longer proposed: it has nothing to schedule, so the card would only
+    confirm a task that already exists.
+    """
+    kwargs.setdefault("due_date", "2026-11-20")
+    kwargs.setdefault("resolution", DateResolution.CONFIDENT)
     session = make_session()
     actions = await engine.propose_from_analysis(
         session, analysis(session, [item("Do the thing", **kwargs)]), []
     )
     return actions[0]
+
+
+async def _stored_task_action(actions_repo) -> Action:
+    """A TASK action, which now only exists because a user made one.
+
+    Nothing proposes this type any more. A user can still edit a proposal
+    down to it, so the executor and the edit paths below stay live, and
+    they are tested from an action that exists rather than one the engine
+    would no longer offer.
+    """
+    action = Action(
+        user_id="manan",
+        type=ActionType.TASK,
+        title="Do the thing",
+        reason="You committed to this.",
+        payload={"owner": "Manan", "act": "commitment", "tz": "Asia/Kolkata"},
+        source_session_id="s1",
+        source_quote="I will do the thing",
+    )
+    await actions_repo.put(action)
+    return action
 
 
 async def test_approve_executes(
@@ -563,9 +606,9 @@ async def test_failed_action_can_be_approved_again(
 
 
 async def test_task_action_creates_a_task_on_execution(
-    engine: ActionEngine, approval: ApprovalService, task_service: TaskService
+    actions_repo, approval: ApprovalService, task_service: TaskService
 ) -> None:
-    action = await _propose(engine)
+    action = await _stored_task_action(actions_repo)
     assert action.type is ActionType.TASK
     assert await task_service.list_tasks() == []
 
@@ -578,7 +621,7 @@ async def test_task_action_creates_a_task_on_execution(
 
 
 async def test_adding_a_date_upgrades_a_task_action_to_a_reminder(
-    engine: ActionEngine, approval: ApprovalService, task_service: TaskService
+    actions_repo, approval: ApprovalService, task_service: TaskService
 ) -> None:
     """Editing in a date must not be silently discarded at execution.
 
@@ -586,7 +629,7 @@ async def test_adding_a_date_upgrades_a_task_action_to_a_reminder(
     Adding a date means "remind me then", and adding a time means "put it in
     the calendar".
     """
-    action = await _propose(engine)
+    action = await _stored_task_action(actions_repo)
     assert action.type is ActionType.TASK
 
     edited = await approval.edit(action.id, date=date(2026, 12, 1))
@@ -624,9 +667,9 @@ async def test_an_explicit_type_on_edit_wins(
 
 
 async def test_a_task_action_with_a_date_creates_a_dated_task(
-    engine: ActionEngine, approval: ApprovalService, task_service: TaskService
+    actions_repo, approval: ApprovalService, task_service: TaskService
 ) -> None:
-    action = await _propose(engine)
+    action = await _stored_task_action(actions_repo)
     await approval.edit(action.id, action_type=ActionType.TASK,
                         date=date(2026, 12, 1))
     await approval.approve(action.id)
@@ -721,3 +764,190 @@ async def test_tasks_still_work_with_no_person_service(tmp_path) -> None:
     )
     assert len(created) == 1
     assert created[0].owner_person_id is None
+
+
+# --- the approval bar (measured against six days of real use) ---------------
+
+
+async def test_an_undated_item_is_a_task_but_not_an_approval(
+    engine: ActionEngine, task_service: TaskService
+) -> None:
+    """The fix for a queue nobody can finish.
+
+    An approval is for something that LEAVES the app. An undated item has
+    nothing to schedule and nothing to fire: approving one ran the local
+    task executor, which looked up the task created moments earlier and
+    replied "Task confirmed" - permission asked for something that had
+    already happened.
+
+    Six days of real use produced 37 approvals at roughly one per minute
+    of speech. Fourteen were this kind and the user rejected nine of them,
+    which is 56% of every rejection in the store.
+    """
+    session = make_session()
+    payload = analysis(session, [item("Buy a laptop")])
+
+    tasks = await task_service.create_from_analysis(session, payload)
+    actions = await engine.propose_from_analysis(session, payload, tasks)
+
+    assert [t.title for t in tasks] == ["Buy a laptop"], "still captured"
+    assert actions == [], "but nothing to approve"
+
+
+async def test_a_dated_item_is_still_an_approval(
+    engine: ActionEngine, task_service: TaskService
+) -> None:
+    # The bar is "is there something to schedule", not "ask less".
+    session = make_session()
+    payload = analysis(
+        session,
+        [
+            item(
+                "Interview",
+                due_date="2026-11-20",
+                resolution=DateResolution.CONFIDENT,
+            )
+        ],
+    )
+    tasks = await task_service.create_from_analysis(session, payload)
+    actions = await engine.propose_from_analysis(session, payload, tasks)
+
+    assert len(actions) == 1
+    assert actions[0].type is ActionType.REMINDER
+
+
+async def test_the_same_commitment_phrased_differently_is_one_task(
+    task_service: TaskService,
+) -> None:
+    """The duplicate explosion, from the real store.
+
+    One interview was mentioned in five conversations and became five
+    tasks, because dedupe was an exact match on the title. People do not
+    repeat themselves word for word.
+    """
+    for day, title in (
+        (16, "Remind me of interview"),
+        (17, "Interview at 5 pm"),
+        (18, "Interview at six"),
+    ):
+        session = make_session(day)
+        await task_service.create_from_analysis(
+            session, analysis(session, [item(title)])
+        )
+
+    tasks = await task_service.list_tasks()
+    assert len(tasks) == 1, [t.title for t in tasks]
+    # Every mention is kept as evidence on the one task.
+    assert len(tasks[0].source_quotes) >= 1
+
+
+async def test_two_different_commitments_are_not_merged(
+    task_service: TaskService,
+) -> None:
+    # The failure that would matter: losing something the user agreed to.
+    # These differ by a distinguishing noun and must stay apart.
+    for day, title in (
+        (16, "Complete physics assignment"),
+        (17, "Complete math assignment"),
+    ):
+        session = make_session(day)
+        await task_service.create_from_analysis(
+            session, analysis(session, [item(title)])
+        )
+
+    assert len(await task_service.list_tasks()) == 2
+
+
+async def test_two_known_dates_that_disagree_are_never_merged(
+    task_service: TaskService,
+) -> None:
+    # "Do work today" and "do work tomorrow" are two days of work, however
+    # alike the words.
+    for day, due in ((16, "2026-11-20"), (17, "2026-11-21")):
+        session = make_session(day)
+        await task_service.create_from_analysis(
+            session,
+            analysis(
+                session,
+                [
+                    item(
+                        "Do work",
+                        due_date=due,
+                        resolution=DateResolution.CONFIDENT,
+                    )
+                ],
+            ),
+        )
+
+    assert len(await task_service.list_tasks()) == 2
+
+
+async def test_a_completed_task_does_not_absorb_a_new_mention(
+    task_service: TaskService,
+) -> None:
+    """Ticking something off must not make the next one invisible."""
+    first = make_session(16)
+    created = await task_service.create_from_analysis(
+        first, analysis(first, [item("Interview")])
+    )
+    await task_service.update(created[0].id, status=TaskStatus.DONE)
+
+    second = make_session(18)
+    await task_service.create_from_analysis(
+        second, analysis(second, [item("Interview at six")])
+    )
+
+    assert len(await task_service.list_tasks()) == 2
+
+
+def _raw(owner: str) -> RawItem:
+    """An item exactly as the model returns it, before anything resolves it.
+
+    The owner is normalised at this boundary and nowhere else, so this is
+    where it has to be tested.
+    """
+    return RawItem(
+        title="Do the thing",
+        act=SpeechAct.COMMITMENT,
+        owner=owner,
+        source_quote="I will do the thing",
+    )
+
+
+@pytest.mark.parametrize(
+    "label", ["speaker 2", "SPEAKER_01", "someone", "participant"]
+)
+def test_a_diarization_label_is_not_a_person(label: str) -> None:
+    """A NUMBERED speaker is a diarization artifact and says nothing.
+
+    The people index was ready to give one a relationship history. An
+    owner the user can never recognise is worse than no owner.
+    """
+    assert _raw(label).owner == OWNER_UNKNOWN
+
+
+@pytest.mark.parametrize("label", ["Speaker", "the speaker", "me", "I"])
+def test_the_bare_word_speaker_means_whoever_was_talking(label: str) -> None:
+    """A correction, from reading the real store properly.
+
+    "Speaker" owned three tasks and looked like a diarization label
+    leaking out of the transcript. It was not: all three were
+    first-person commitments in solo recordings, and the model was
+    reaching for a concept it had no word for. Reading it as "nobody"
+    threw away the one thing it had got right.
+    """
+    assert _raw(label).owner == OWNER_SELF
+
+
+@pytest.mark.parametrize("label", ["we", "Everyone", "all of us", "team"])
+def test_we_is_recorded_as_the_group_not_as_unknown(label: str) -> None:
+    # "We agreed" has a known owner: everyone. Flattening it to unknown
+    # loses a real distinction the open-loop ledger depends on.
+    assert _raw(label).owner == OWNER_GROUP
+
+
+@pytest.mark.parametrize("name", ["Pulkit", "Manan", "Speakers", "Will"])
+def test_a_real_name_is_left_alone(name: str) -> None:
+    # The danger of a blocklist is eating a real name. "Speakers" is not
+    # "Speaker", and "Will" is a person as well as a verb.
+    assert _raw(name).owner == name

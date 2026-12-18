@@ -1,4 +1,4 @@
-"""Memory routes: browse, search, inspect conflicts, delete."""
+"""Memory routes: browse, search, inspect conflicts, correct, delete."""
 
 from __future__ import annotations
 
@@ -7,14 +7,21 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, Response, status
 
-from app.api.deps import CurrentUserId, MemoryServiceDep
+from app.api.deps import (
+    CurrentUserId,
+    MemoryServiceDep,
+    RejectionServiceDep,
+)
 from app.models.dto import (
     MemoryChange,
+    MemoryCorrection,
     MemoryList,
     MemoryResponse,
     MemorySearchResponse,
+    RejectionList,
+    RejectionResponse,
 )
-from app.models.memory import MemoryKind
+from app.models.memory import AdjudicationResult, MemoryKind
 
 router = APIRouter(prefix="/memory", tags=["memory"])
 
@@ -141,6 +148,52 @@ async def memory_history(
     )
 
 
+@router.get(
+    "/rejections",
+    response_model=RejectionList,
+    summary="Facts you deleted, and which of them extraction still sees",
+)
+async def list_rejections(
+    service: RejectionServiceDep,
+    user_id: CurrentUserId,
+) -> RejectionList:
+    """Declared before `/{memory_id}`, or that route would swallow it.
+
+    `in_use` is the honest part: every rejection is kept, but only the newest
+    handful inside the age and character budget reach a prompt. Showing the
+    whole list without saying which ones are active would imply the system is
+    still being taught by a correction it has aged out of.
+    """
+    rows = await service.list_for(user_id)
+    active = await service.active_ids(user_id)
+    responses = [
+        RejectionResponse.from_domain(row, in_use=row.id in active)
+        for row in rows
+    ]
+    return RejectionList(
+        rejections=responses,
+        total=len(responses),
+        in_use=sum(1 for row in responses if row.in_use),
+    )
+
+
+@router.post(
+    "/adjudicate",
+    response_model=AdjudicationResult,
+    summary="Decide what the short-term layer has been holding",
+)
+async def adjudicate(
+    service: MemoryServiceDep,
+    user_id: CurrentUserId,
+) -> AdjudicationResult:
+    """Promote what the rules justify; hold the rest, and count what is overdue.
+
+    Nothing here deletes, hides or demotes a memory. Declared before
+    `/{memory_id}` so the path is not read as a memory id.
+    """
+    return await service.adjudicate(user_id)
+
+
 @router.get("/{memory_id}", response_model=MemoryResponse)
 async def get_memory(
     memory_id: str, service: MemoryServiceDep
@@ -154,7 +207,54 @@ async def get_memory(
     summary="Delete a memory (user correction)",
 )
 async def delete_memory(
-    memory_id: str, service: MemoryServiceDep
+    memory_id: str,
+    service: MemoryServiceDep,
+    feedback: Annotated[
+        bool,
+        Query(
+            description=(
+                "Keep the wording as a negative example for future "
+                "extraction. Pass false when deleting because the content "
+                "should not exist anywhere."
+            )
+        ),
+    ] = True,
 ) -> Response:
-    await service.delete(memory_id)
+    await service.delete(memory_id, remember_as_example=feedback)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/{memory_id}/resolve",
+    response_model=MemoryResponse,
+    summary="Settle a contradiction: this version is the right one",
+)
+async def resolve_conflict(
+    memory_id: str, service: MemoryServiceDep
+) -> MemoryResponse:
+    """Keep this version and close the ones it contradicts.
+
+    Nothing is deleted, so "what did we believe in February" still answers
+    correctly. The difference from an automatic supersede is that a person
+    decided, and the rows say so.
+    """
+    return MemoryResponse.from_domain(await service.resolve_conflict(memory_id))
+
+
+@router.post(
+    "/{memory_id}/correct",
+    response_model=MemoryResponse,
+    summary="Rewrite a fact that was recorded wrongly",
+)
+async def correct_memory(
+    memory_id: str, body: MemoryCorrection, service: MemoryServiceDep
+) -> MemoryResponse:
+    """Write a corrected version, keeping the original as history.
+
+    Returns the new version. The original stays readable and is marked as
+    replaced, because an app that can silently rewrite its own past is one
+    you cannot check.
+    """
+    return MemoryResponse.from_domain(
+        await service.correct(memory_id, content=body.content, name=body.name)
+    )

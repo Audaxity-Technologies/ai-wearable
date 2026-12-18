@@ -55,11 +55,12 @@ called "unknown" would quietly turn an absence into an identity.
 from __future__ import annotations
 
 import datetime as dt
+from enum import StrEnum
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.text import normalise, quote_similarity
-from app.models.analysis import OWNER_GROUP, OWNER_UNKNOWN
+from app.models.analysis import OWNER_GROUP, OWNER_SELF, OWNER_UNKNOWN
 from app.models.domain import StoredModel
 
 #: Similarity at or above which two names are offered as a possible merge.
@@ -71,6 +72,11 @@ NON_NAMES = frozenset(
     {
         OWNER_UNKNOWN,
         OWNER_GROUP,
+        # "self" is an attribution, not a contact. It means the account
+        # holder, who is already the owner of everything here, and making
+        # them a Person would give the user a relationship history with
+        # themselves - and a "Self" entry in their contacts list.
+        OWNER_SELF,
         "",
         "none",
         "null",
@@ -135,6 +141,88 @@ def is_name(value: str) -> bool:
     return any(character.isalpha() for character in cleaned)
 
 
+class LabelMeans(StrEnum):
+    """How one attribution was earned. The field names of `LabelEvidence`,
+    as an enum, so a caller cannot invent a counter by typo."""
+
+    AUTO_NAMED = "auto_named"
+    AUTO_MATCHED = "auto_matched"
+    USER_ASSIGNED = "user_assigned"
+    USER_CORRECTED = "user_corrected"
+    VOICE_CONFIRMED = "voice_confirmed"
+
+
+class LabelEvidence(BaseModel):
+    """How this person's attributions were earned, counted by means.
+
+    Adopted from Omi's `person_evidence.py`, which keeps weighted
+    `label_evidence` tallies per person with counters for auto-confirmed,
+    auto-corrected, card-confirms and card-picks.
+
+    ## Why this is not bookkeeping
+
+    [ROADMAP.md](../../../docs/ROADMAP.md) argues that building the open-loops
+    ledger before voice enrolment "makes the value of enrolment measurable
+    rather than assumed", and `services/loops.py` repeats it: most loops land
+    in `unattributed` today, and enrolment is what should fix that. Nothing
+    measured it. "Enrolment would resolve N of your unattributed loops" was a
+    claim with no number behind it, and so was "we keep getting Pulkit wrong".
+    These counters are that number.
+
+    ## The rule about voices
+
+    `voice_confirmed` is incremented only by an enrolled voiceprint matching,
+    which today means the account holder alone. Their storage doc states the
+    companion rule and it holds for us exactly: "Speaker names require
+    identity evidence or a manual correction: **a contact name or meeting
+    roster alone does not identify a voice**." A name match is
+    `auto_matched`, never `voice_confirmed`, however certain the name is -
+    knowing Pulkit was in the room is not knowing which sentences he said.
+    """
+
+    #: The extractor named them outright ("Pulkit will send it").
+    auto_named: int = 0
+
+    #: A name or alias matched them to work whose owner was already known by
+    #: string. Identity evidence about the *person*, not about the voice.
+    auto_matched: int = 0
+
+    #: A person chose them, where we had no answer.
+    user_assigned: int = 0
+
+    #: A person chose them over a different answer we had given. The counter
+    #: worth watching: corrections are where the pipeline is wrong, and they
+    #: are what a prompt or threshold change should move.
+    user_corrected: int = 0
+
+    #: An enrolled voiceprint matched. See the rule above.
+    voice_confirmed: int = 0
+
+    @property
+    def total(self) -> int:
+        return (
+            self.auto_named
+            + self.auto_matched
+            + self.user_assigned
+            + self.user_corrected
+            + self.voice_confirmed
+        )
+
+    @property
+    def human_share(self) -> float:
+        """What fraction of this person's labels a human had to supply.
+
+        High is not automatically bad - a well-used correction flow is a
+        working one - but high *and* rising while nothing else changes means
+        the inference is getting worse for this person specifically.
+        """
+        if not self.total:
+            return 0.0
+        return round(
+            (self.user_assigned + self.user_corrected) / self.total, 3
+        )
+
+
 class Person(StoredModel):
     """One human, with every string we have ever seen them called."""
 
@@ -145,9 +233,12 @@ class Person(StoredModel):
     #: is not duplicated here.
     aliases: list[str] = Field(default_factory=list)
 
-    #: True for the account holder. Set by the user, never inferred: guessing
-    #: would mean deciding whose commitments these are on a name match.
+    #: True for the account holder, as stored: set by the user. With nobody
+    #: set, `PersonService` reads the person carrying the account's own name
+    #: as them - never a similar name, and never if two people share it.
     is_self: bool = False
+    #: They said this is NOT them, so a matching name must not say otherwise.
+    not_self: bool = False
 
     #: Links to an enrolled voiceprint, when there is one. Only ever set for
     #: `is_self`, because only the owner is enrolled - see `models/voice.py`.
@@ -162,6 +253,9 @@ class Person(StoredModel):
     #: Ids absorbed by a merge. Kept so that a merged-away id still resolves
     #: and old references do not dangle.
     merged_from: list[str] = Field(default_factory=list)
+
+    #: How this person's attributions were earned. See `LabelEvidence`.
+    label_evidence: LabelEvidence = Field(default_factory=LabelEvidence)
 
     notes: str = ""
 
@@ -246,6 +340,11 @@ class PersonSummary(BaseModel):
     last_seen: dt.datetime | None = None
     has_voiceprint: bool = False
 
+    #: How this person's attributions were earned.
+    label_evidence: LabelEvidence = Field(default_factory=LabelEvidence)
+    #: Share of them a human had to supply. See `LabelEvidence.human_share`.
+    human_share: float = 0.0
+
     @classmethod
     def from_domain(cls, person: Person) -> PersonSummary:
         return cls(
@@ -258,7 +357,43 @@ class PersonSummary(BaseModel):
             first_seen=person.first_seen,
             last_seen=person.last_seen,
             has_voiceprint=person.voice_profile_id is not None,
+            label_evidence=person.label_evidence,
+            human_share=person.label_evidence.human_share,
         )
+
+
+class AttributionQuality(BaseModel):
+    """How well the product is answering "who said this", in one object.
+
+    The number [ROADMAP.md](../../../docs/ROADMAP.md) promised and nothing
+    produced. Building the open-loops ledger before voice enrolment was
+    justified on the grounds that it "makes the value of enrolment measurable
+    rather than assumed" - and until now there was no measurement, so the
+    case for enrolment rested on the same intuition it was supposed to test.
+
+    Every figure is a count of stored rows. Nothing here is projected: this
+    says what enrolment *would have had the chance to* resolve, not what it
+    would have got right.
+    """
+
+    #: Attributions by how they were earned, summed across people.
+    totals: LabelEvidence = Field(default_factory=LabelEvidence)
+
+    #: Open work nobody owns. The population enrolment is meant to shrink.
+    unattributed_open: int = 0
+
+    #: Open work where a speaker was taking something on and we could not
+    #: tell who. The honest subset of the above: these are the ones an owner
+    #: voiceprint could have settled, because somebody said "I will" and the
+    #: only question was whether that somebody was the user.
+    resolvable_by_owner_voice: int = 0
+
+    #: People whose labels come mostly from human correction.
+    people_needing_correction: list[str] = Field(default_factory=list)
+
+    @property
+    def human_share(self) -> float:
+        return self.totals.human_share
 
 
 class PeopleList(BaseModel):

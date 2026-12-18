@@ -82,11 +82,25 @@ class SegmentStatus(StrEnum):
     TRANSCRIBED = "transcribed"
     FAILED = "failed"
 
+    #: Held, measured, and judged not worth a transcription request. Distinct
+    #: from both FAILED and an empty TRANSCRIBED, and the distinction is the
+    #: capture receipt's entire job:
+    #:
+    #:     FAILED       we hold audio and cannot say what is in it
+    #:     TRANSCRIBED  we asked, and the answer was empty - *silent*
+    #:     SKIPPED      we never asked, because the recorder measured too
+    #:                  little sound to be worth paying for
+    #:
+    #: Reporting a skip as silence would claim we know the audio held no
+    #: speech. We do not; we know we chose not to look.
+    SKIPPED = "skipped"
+
 
 class JobType(StrEnum):
     TRANSCRIBE_SEGMENT = "transcribe_segment"
     FINALIZE_SESSION = "finalize_session"
     ANALYZE_SESSION = "analyze_session"
+    DRAFT_FOLLOW_UPS = "draft_follow_ups"
 
 
 class JobStatus(StrEnum):

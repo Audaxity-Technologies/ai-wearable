@@ -8,6 +8,7 @@ from datetime import date, datetime, time
 from pydantic import BaseModel, Field
 
 from app.models.actions import Action, ActionEvent, ActionStatus, ActionType
+from app.models.ask import AskMode
 from app.models.analysis import (
     AnalysisItem,
     ConversationAnalysis,
@@ -17,7 +18,14 @@ from app.models.analysis import (
     SpeechAct,
 )
 from app.models.domain import Segment, Session, TranscriptSpan
-from app.models.memory import Memory, MemoryKind
+from app.models.memory import (
+    Memory,
+    MemoryBasis,
+    MemoryKind,
+    MemoryLayer,
+    Rejection,
+)
+from app.models.review import ReviewAnswer
 from app.models.tasks import Task, TaskStatus
 from app.models.domain import Participation
 from app.models.places import CoarsePlace, SessionPlace
@@ -182,6 +190,28 @@ class MemoryResponse(BaseModel):
     kind: MemoryKind
     name: str
     content: str
+    #: How settled this is: `decided` was settled on tape, `observed` was
+    #: stated but not agreed. A client can say "you decided" for one and
+    #: "it was mentioned that" for the other, which is the difference
+    #: between a record and a claim.
+    basis: MemoryBasis
+    #: Whether this has been adjudicated: `short_term` is heard and recorded,
+    #: `long_term` is corroborated, `archive` is settled as no longer live. A
+    #: client that says "you decided" should be reading long-term rows.
+    layer: MemoryLayer
+    #: When a judgement is due on a short-term row. Past it, the row is
+    #: unchanged and `needs_adjudication` is true - never hidden.
+    adjudicate_by: datetime | None = None
+    #: Which rule promoted it, and when. Empty while short-term.
+    promotion_basis: str = ""
+    promoted_at: datetime | None = None
+    #: Why it is no longer current. Empty while live.
+    retired_reason: str = ""
+    #: What it is about: a project, a person, or the work itself.
+    subject: str = ""
+    #: How the owner in `attributes` was established. An owner nobody can
+    #: evidence reads identically to one the user stated without this.
+    owner_evidence: str = ""
     attributes: dict[str, str]
     confidence: float
     mention_count: int
@@ -199,6 +229,10 @@ class MemoryResponse(BaseModel):
     valid_to: datetime | None = None
     superseded_by: str | None = None
     is_current: bool = True
+    #: Set when a person corrected this row, so the app can say so rather
+    #: than presenting a human decision as the pipeline's conclusion.
+    corrected_at: datetime | None = None
+    correction: str | None = None
     #: Only set on search results.
     score: float | None = None
     matched_terms: list[str] | None = None
@@ -216,6 +250,14 @@ class MemoryResponse(BaseModel):
             kind=memory.kind,
             name=memory.name,
             content=memory.content,
+            basis=memory.basis,
+            layer=memory.layer,
+            adjudicate_by=memory.adjudicate_by,
+            promotion_basis=memory.promotion_basis,
+            promoted_at=memory.promoted_at,
+            retired_reason=memory.retired_reason,
+            subject=memory.subject,
+            owner_evidence=memory.owner_evidence,
             attributes=memory.attributes,
             confidence=memory.confidence,
             mention_count=memory.mention_count,
@@ -231,14 +273,68 @@ class MemoryResponse(BaseModel):
             valid_to=memory.valid_to,
             superseded_by=memory.superseded_by,
             is_current=memory.is_current,
+            corrected_at=memory.corrected_at,
+            correction=memory.correction,
             score=score,
             matched_terms=matched_terms,
         )
 
 
+class ReviewAnswerRequest(BaseModel):
+    """What the user said to a loop review card. One field, three values."""
+
+    answer: ReviewAnswer
+
+
+class MemoryCorrection(BaseModel):
+    """A fact rewritten by the person it belongs to."""
+
+    content: str = Field(min_length=1, max_length=2000)
+    #: Optional: the short label as well, when the name itself was wrong.
+    name: str | None = Field(default=None, max_length=200)
+
+
 class MemoryList(BaseModel):
     memories: list[MemoryResponse]
     total: int
+
+
+class RejectionResponse(BaseModel):
+    """A fact the owner deleted, as it is shown back to them.
+
+    Readable on purpose: "why has it stopped recording X" and "why is it still
+    recording Y" are both questions this list answers, and a feature that
+    changes extraction invisibly is one nobody can debug.
+    """
+
+    id: str
+    content: str
+    name: str = ""
+    kind: str | None = None
+    rejected_at: datetime
+    #: Whether this one is inside the window and budget that extraction sees.
+    #: The record is kept either way; only the newest few are ever shown.
+    in_use: bool = False
+
+    @classmethod
+    def from_domain(
+        cls, rejection: "Rejection", *, in_use: bool
+    ) -> "RejectionResponse":
+        return cls(
+            id=rejection.id,
+            content=rejection.content,
+            name=rejection.name,
+            kind=rejection.kind.value if rejection.kind else None,
+            rejected_at=rejection.created_at,
+            in_use=in_use,
+        )
+
+
+class RejectionList(BaseModel):
+    rejections: list[RejectionResponse]
+    total: int
+    #: How many are actually reaching the model right now.
+    in_use: int
 
 
 class MemorySearchResponse(BaseModel):
@@ -266,6 +362,13 @@ class TaskResponse(BaseModel):
     edited: bool
     completed_at: datetime | None
 
+    #: Why we believe the owner, and who else it could have been. Sent to
+    #: the client rather than kept server-side: an attribution the user
+    #: cannot interrogate is one they have to take on trust, and this is
+    #: the claim the whole product rests on.
+    owner_evidence: str = "unknown"
+    owner_candidates: list[str] = Field(default_factory=list)
+
     @classmethod
     def from_domain(cls, task: Task, *, overdue: bool = False) -> TaskResponse:
         return cls(
@@ -282,6 +385,8 @@ class TaskResponse(BaseModel):
             due_resolution=task.due_resolution,
             needs_clarification=task.needs_clarification,
             is_overdue=overdue,
+            owner_evidence=task.owner_evidence,
+            owner_candidates=list(task.owner_candidates),
             source_session_ids=task.source_session_ids,
             source_quotes=task.source_quotes,
             edited=task.edited,
@@ -361,6 +466,8 @@ class UpdateActionRequest(BaseModel):
     date: dt.date | None = None
     time: dt.time | None = None
     type: ActionType | None = None
+    #: The text of a drafted message.
+    message: str | None = Field(default=None, max_length=2000)
 
 
 class RejectActionRequest(BaseModel):
@@ -372,6 +479,9 @@ class AskRequest(BaseModel):
     #: Used to resolve "today" when the answer involves dates.
     tz: str = "UTC"
     limit: int = Field(default=8, ge=1, le=20)
+    #: auto: advice when the question asks what to do ("should I ...?",
+    #: "kya karna chahiye"), an answer otherwise.
+    mode: AskMode = AskMode.AUTO
 
 
 class HealthResponse(BaseModel):
@@ -384,6 +494,23 @@ class HealthResponse(BaseModel):
     llm_ready: bool
     llm_detail: str
     pipeline_pending_jobs: int
+    #: Semantic retrieval. Not part of `status`: without it questions are
+    #: still answered, on keywords, with worse recall for paraphrase.
+    embedding_provider: str = "none"
+    embedding_ready: bool = False
+    embedding_detail: str = "keyword retrieval only"
+    speech_provider: str = "none"
+    speech_ready: bool = False
+    speech_detail: str = "speech is turned off"
+    #: "json" or "postgres", with vectors' home: "file" or "pgvector".
+    storage: str = "json"
+    storage_ready: bool = True
+    storage_detail: str = "json files"
+
+    #: Whether data at rest is encrypted, and with what. Reported because
+    #: "is my data protected" should be answerable without reading the
+    #: config, and never says anything about the key itself.
+    encryption: str = "off: data is stored unencrypted"
 
 
 class ErrorResponse(BaseModel):

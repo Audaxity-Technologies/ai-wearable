@@ -6,10 +6,36 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-TranscriptionProvider = Literal["groq", "local", "fake"]
-LLMProvider = Literal["groq", "gemini", "fake"]
+TranscriptionProvider = Literal["groq", "gemini", "local", "fake"]
+
+#: What we ask the model to produce from speech that is not English.
+#:
+#: Measured on this project's own recordings (three real Hinglish segments,
+#: `docs/STT_LANGUAGE_DECISION.md`), these are not close:
+#:
+#: - "translate" sends audio to Whisper's translation task, which renders any
+#:   language as English. It is the only setting that produced coherent text
+#:   from code-switched Hindi-English speech, and it recovered a real
+#:   commitment ("set an alarm for tomorrow at 6") that every other setting
+#:   returned as noise.
+#: - "transcribe" keeps the spoken language, using `transcription_language`.
+#:   Verbatim, worse, and the right choice only when the original wording
+#:   matters more than understanding it.
+#:
+#: There is deliberately no "auto" value. Whisper's own language detection
+#: identified Hindi speech as **Urdu** on two of three recordings and returned
+#: Arabic script, and it disagreed with itself *within a single session* -
+#: that is the bug this setting exists to close, not an option to offer.
+TranscriptionMode = Literal["translate", "transcribe"]
+#: `groq_small` is Groq with `groq_small_llm_model`: a second Groq model,
+#: whose daily allowance is separate from the first's.
+LLMProvider = Literal["groq", "groq_small", "gemini", "fake"]
+SpeechProvider = Literal["gemini", "groq", "fake", "none"]
+#: "none" is a supported mode, not a failure: retrieval runs on keywords alone.
+EmbeddingProvider = Literal["local", "fake", "none"]
 PushProvider = Literal["expo", "none"]
 
 
@@ -26,17 +52,102 @@ class Settings(BaseSettings):
     data_dir: Path = Path("./data")
 
     # Transcription
-    transcription_provider: TranscriptionProvider = "groq"
+    #: First choice for speech to text; `transcription_fallbacks` are tried in
+    #: order when it cannot answer (no key, rate limited, down). Gemini first:
+    #: it keeps Hindi and English as spoken; Groq translates to English.
+    transcription_provider: TranscriptionProvider = "gemini"
+    transcription_fallbacks: tuple[TranscriptionProvider, ...] = ("groq",)
+    #: See `TranscriptionMode`. Translation is the default because it is the
+    #: only mode that was legible on this product's actual audio.
+    transcription_mode: TranscriptionMode = "translate"
+    #: The language spoken, for "transcribe" mode only; ignored when
+    #: translating. Never empty: see `TranscriptionMode` on why auto-detection
+    #: is not offered.
+    transcription_language: str = "en"
+    #: Where records live. "postgres" needs `database_url`; move existing
+    #: JSON data first with `python -m scripts.migrate_to_postgres`.
+    storage_backend: Literal["json", "postgres"] = "json"
+    #: "pgvector" keeps vectors in Postgres, ranked in SQL. They are stored
+    #: in the clear there (pgvector cannot search sealed vectors), unlike
+    #: the file index - see services/embeddings/pg_index.py.
+    vector_backend: Literal["file", "pgvector"] = "file"
+    #: postgresql://user:password@host:5432/dbname
+    database_url: str = ""
     groq_api_key: str = ""
-    groq_transcription_model: str = "whisper-large-v3-turbo"
+    #: `whisper-large-v3`, not `-turbo`. Turbo is the distilled variant and
+    #: was pruned hardest on multilingual decoding; on this project's
+    #: recordings it looped on a fixed two-second clock and produced word
+    #: salad where large-v3 stayed coherent. Turbo costs $0.04/hour against
+    #: $0.111, and that saving bought unusable transcripts.
+    groq_transcription_model: str = "whisper-large-v3"
     groq_base_url: str = "https://api.groq.com/openai/v1"
     groq_timeout_s: float = 120.0
+    #: Gemini Transcribe 1. Costs about $0.19/audio-hour against $0.111 for
+    #: whisper-large-v3, and is the only option that transcribes code-switched
+    #: speech as the two languages it is, rather than choosing one.
+    gemini_transcription_model: str = "gemini-transcribe-1"
+    gemini_transcription_timeout_s: float = 180.0
+    #: Languages to expect, as BCP-47. Empty means let the model detect and
+    #: code-switch, which is the whole reason to use it; set this only to
+    #: constrain a known-monolingual deployment.
+    gemini_language_codes: tuple[str, ...] = ()
+
+    # Semantic retrieval (docs/PERSONAL_ASSISTANT_MEMORY.md, P1)
+    embedding_provider: EmbeddingProvider = "local"
+    #: The memory bench's winner. Changing it re-embeds everything on the
+    #: next query per user, because vectors from two models do not compare.
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    #: What bge was trained to see in front of a question (and nothing in
+    #: front of a passage). Blank it for models trained without one.
+    embedding_query_prefix: str = (
+        "Represent this sentence for searching relevant passages: "
+    )
+    #: Off: the model is fetched once, deliberately, never on a first query.
+    embedding_allow_download: bool = False
+
+    # Speaking answers aloud (P5). Gemini first - it speaks Hindi and
+    # Hinglish and takes the accent as a setting; Orpheus on Groq after it,
+    # English only. With neither, the app shows the answer without a voice.
+    speech_provider: SpeechProvider = "gemini"
+    speech_fallbacks: tuple[SpeechProvider, ...] = ("groq",)
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_tts_voice: str = "Sulafat"
+    #: Live conversation: audio both ways on one connection. The model the
+    #: Minutes tutor talks with.
+    gemini_live_model: str = "gemini-3.8-live"
+    gemini_live_url: str = (
+        "wss://generativelanguage.googleapis.com/ws/"
+        "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    )
+    speech_language: str = "en-IN"
+    groq_tts_model: str = "canopylabs/orpheus-v1-english"
+    groq_tts_voice: str = "hannah"
+    speech_timeout_s: float = 60.0
+
+    # Consolidation into experiences (P3). One LLM call per conversation not
+    # read before, at this local hour, once a night per user.
+    consolidation_enabled: bool = True
+    consolidation_hour: int = Field(default=2, ge=0, le=23)
+    consolidation_check_seconds: float = 600.0
 
     # Conversation analysis (phase 3)
-    llm_provider: LLMProvider = "groq"
+    #: Gemini first, Groq when Gemini cannot answer - the Minutes backend's
+    #: chain. A provider with no key is skipped, so with no GEMINI_API_KEY
+    #: this is Groq alone.
+    llm_provider: LLMProvider = "gemini"
+    llm_fallbacks: tuple[LLMProvider, ...] = ("groq", "groq_small")
+    #: Last resort. Measured 2026-12-16: gpt-oss-120b's free tier allows 100
+    #: requests a day; the 20b model has its own allowance and, on the
+    #: advice bench, cited the right precedent 8/8 and agreed with the
+    #: person's history 8/8.
+    groq_small_llm_model: str = "openai/gpt-oss-20b"
+    #: The last fallback answers briefly rather than not at all: at its
+    #: default effort gpt-oss-20b ran out of tokens mid-JSON on long prompts.
+    groq_small_reasoning_effort: str | None = "low"
     groq_llm_model: str = "openai/gpt-oss-120b"
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    #: The model the Minutes backend runs on.
+    gemini_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
     llm_timeout_s: float = 90.0
 
@@ -53,6 +164,34 @@ class Settings(BaseSettings):
     #: Change this in production. The app refuses to start with the default
     #: when APP_ENV=prod.
     jwt_secret: str = "dev-secret-change-me"
+    #: Base64 AES-256 key for data at rest. Empty means plaintext.
+    #:
+    #: Read from AUDAXITY_ENCRYPTION_KEY in .env, which is gitignored.
+    #: Losing it loses every encrypted recording and transcript - there is
+    #: no recovery path and there deliberately is not one, because a
+    #: recovery path is a second key. Back up .env.
+    #:
+    #: A key that is set but malformed stops the app rather than falling
+    #: back to plaintext: writing unencrypted data while the operator
+    #: believes it is protected is worse than not starting.
+    encryption_key: str = ""
+
+    #: Make a missing `encryption_key` fatal at start-up. Off by default:
+    #: plaintext on a laptop is a documented choice, not an accident. Set it
+    #: wherever encryption is assumed, because the failure it prevents -
+    #: writing a month of transcripts in the clear while believing they are
+    #: encrypted - is silent and cannot be undone after the fact.
+    require_encryption: bool = False
+
+    #: Delete audio older than this many days. 0 keeps everything.
+    #:
+    #: Off by default on purpose: audio is the only primary record here -
+    #: the transcript, utterances and analysis are all derived FROM it and
+    #: can be rebuilt, while it cannot - so deleting it on the user's
+    #: behalf, to manage a risk they have not been shown, is not a default
+    #: this layer gets to pick. See `services/storage`.
+    audio_retention_days: int = 0
+
     jwt_expires_minutes: int = 60 * 24 * 30  # 30 days; this is a personal app
     #: When false, endpoints fall back to a user_id query parameter. Tests use
     #: this; production must not.

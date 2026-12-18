@@ -24,7 +24,8 @@ from collections import defaultdict
 from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.core.ids import new_id
 from app.core.logging import get_logger, log_event
-from app.core.time_utils import utc_now
+from app.core.time_utils import utc_now, zone_of
+from app.models.analysis import DateResolution
 from app.models.actions import (
     Action,
     ActionStatus,
@@ -32,6 +33,7 @@ from app.models.actions import (
     assert_transition,
 )
 from app.repositories.base import Repository
+from app.services.tasks import TaskService
 from app.services.executors import ActionExecutor, ExecutionError
 
 logger = get_logger(__name__)
@@ -43,16 +45,20 @@ class ApprovalService:
         *,
         actions: Repository[Action],
         executors: dict[ActionType, ActionExecutor],
+        tasks: TaskService | None = None,
     ) -> None:
+        self._tasks = tasks
         self._actions = actions
         self._executors = executors
         self._locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     # --- reading ----------------------------------------------------------
 
-    async def get(self, action_id: str) -> Action:
+    async def get(self, action_id: str, *, user_id: str | None = None) -> Action:
+        """`user_id` limits it to that person's own. Somebody else's action is
+        "not found", so an id says nothing about whether it exists."""
         action = await self._actions.get(action_id)
-        if action is None:
+        if action is None or (user_id is not None and action.user_id != user_id):
             raise NotFoundError(f"Action not found: {action_id}")
         return action
 
@@ -88,10 +94,12 @@ class ApprovalService:
         date: dt.date | None = None,
         time: dt.time | None = None,
         action_type: ActionType | None = None,
+        message: str | None = None,
+        user_id: str | None = None,
     ) -> Action:
         """Amend a proposed action before deciding on it."""
         async with self._locks[action_id]:
-            action = await self.get(action_id)
+            action = await self.get(action_id, user_id=user_id)
             if not action.is_editable:
                 raise ConflictError(
                     f"Action is {action.status.value} and can no longer be edited"
@@ -101,6 +109,12 @@ class ApprovalService:
                 if not title.strip():
                     raise ValidationError("title must not be blank")
                 action.title = title.strip()
+            if message is not None:
+                if action.type is not ActionType.MESSAGE:
+                    raise ValidationError("only a drafted message has text to edit")
+                if not message.strip():
+                    raise ValidationError("message must not be blank")
+                action.payload["message"] = message.strip()
             if date is not None:
                 action.payload["date"] = date.isoformat()
                 # A date the user set is theirs: it no longer needs confirming.
@@ -124,16 +138,46 @@ class ApprovalService:
             action.touch()
             await self._actions.put(action)
 
+        if date is not None:
+            await self._move_task(action, date, time)
         log_event(logger, "action.edited", action_id=action_id)
         return action
+
+    async def _move_task(
+        self, action: Action, date: dt.date, time: dt.time | None
+    ) -> None:
+        """The task behind it takes the date they just settled.
+
+        Otherwise Tasks goes on saying "date unclear" about something they
+        answered in Approvals. One case is left alone: a deadline that was
+        certain and has gone by. A reminder for tomorrow does not make it
+        any less late.
+        """
+        if self._tasks is None or not action.task_id:
+            return
+        try:
+            task = await self._tasks.get(action.task_id)
+        except NotFoundError:
+            return
+        missed = (
+            task.due_date is not None
+            and task.due_resolution is DateResolution.CONFIDENT
+            and task.due_date < date
+            and task.due_date < utc_now().astimezone(
+                zone_of(action.payload.get("tz", "UTC"))
+            ).date()
+        )
+        if task.user_id == action.user_id and task.is_open and not missed:
+            await self._tasks.update(task.id, due_date=date, due_time=time)
 
     @staticmethod
     def _type_for(payload: dict[str, str], current: ActionType) -> ActionType:
         """Re-derive the action type after a user edit adds date/time detail.
 
-        Mirrors the action engine's rule. Email drafts are never re-derived.
+        Mirrors the action engine's rule. Anything written to a person is
+        never re-derived.
         """
-        if current is ActionType.EMAIL_DRAFT:
+        if current in (ActionType.EMAIL_DRAFT, ActionType.MESSAGE):
             return current
         if payload.get("date") and payload.get("time"):
             return ActionType.CALENDAR_EVENT
@@ -142,10 +186,10 @@ class ApprovalService:
         return current
 
     async def reject(
-        self, action_id: str, *, reason: str | None = None
+        self, action_id: str, *, reason: str | None = None, user_id: str | None = None
     ) -> Action:
         async with self._locks[action_id]:
-            action = await self.get(action_id)
+            action = await self.get(action_id, user_id=user_id)
             if action.status is ActionStatus.REJECTED:
                 return action  # idempotent
             assert_transition(action.status, ActionStatus.REJECTED)
@@ -161,14 +205,14 @@ class ApprovalService:
         log_event(logger, "action.rejected", action_id=action_id)
         return action
 
-    async def approve(self, action_id: str) -> Action:
+    async def approve(self, action_id: str, *, user_id: str | None = None) -> Action:
         """Approve and execute. Safe to call more than once.
 
         The lock is held across approval *and* execution, so two concurrent
         approvals cannot both reach the executor.
         """
         async with self._locks[action_id]:
-            action = await self.get(action_id)
+            action = await self.get(action_id, user_id=user_id)
 
             if action.status is ActionStatus.EXECUTED:
                 # Already done. Return the original outcome untouched.

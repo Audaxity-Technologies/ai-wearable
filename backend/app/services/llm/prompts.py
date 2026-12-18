@@ -134,6 +134,33 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
    "unknown". "Maybe we should send it" -> owner "group". "Let's meet
    tomorrow" -> owner "group". Use "unknown" only when there is genuinely no
    indication of who would do it, e.g. "the invoice needs to go out".
+4a. SPEAKER RULE. If the sentence is in the FIRST PERSON - the speaker's own
+   plan, obligation, appointment or promise - the owner is "self", never
+   "unknown". This applies in every language and script.
+
+   First-person markers include: I, I'll, I'm, my, me; मैं, मुझे, मेरा, मेरी,
+   मेरे, हूँ; میں، مجھے، میرا، میری، میرے.
+
+       "I'll send the contract tomorrow."   -> owner "self"
+       "I have my interview at six."        -> owner "self"
+       "एक तो मेरा छे बजे इंटरव्यू भी है"          -> owner "self"
+       "مجھے کل پانچ بجے انٹرویو دینا ہے"        -> owner "self"
+       "Pulkit will send the contract."     -> owner "Pulkit"
+       "The contract needs to go out."      -> owner "unknown"
+
+   Note the second and third: having an appointment IS the speaker's own
+   item. Do not reserve "self" for explicit promises - an obligation the
+   speaker states about themselves is theirs.
+
+   "self" means "whoever was speaking", which you can read from the grammar.
+   It does NOT mean the account holder: you cannot see who is speaking and
+   must not try to work it out. Resolving "self" to a person happens outside
+   this prompt, against who was in the conversation.
+
+   This exists because rule 2 was swallowing a real answer. A first-person
+   commitment is not an unknown owner - the speaker is right there in the
+   sentence - and reporting it as unknown lost the attribution on 83% of
+   real tasks.
 5. If a person is only mentioned but not speaking, include them in
    `participants` with "speaking": false.
 6. Set `confidence` below 0.5 when the transcript is unclear, garbled, or you
@@ -265,6 +292,64 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
     deadline moved" is still a decision worth keeping, with owner "unknown",
     even when nobody can say who "she" was.
 
+15. The transcript may be Hindi, Hinglish or code-switched mid-sentence.
+    Whisper transcribes it in whatever script it heard, so a single
+    conversation can mix Devanagari, romanised Hindi and English.
+
+    Two things must not be confused:
+
+    - `source_quote`, `due_raw` and `media_quotes` are COPIED. Copy the
+      characters exactly as they appear, in their original script. A quote
+      you translated is no longer findable in the transcript, and every
+      downstream citation matches by text.
+    - `title`, `summary`, `text` and `owner` are WRITTEN. Write them in
+      English, so one person's history reads consistently however each
+      conversation happened to be spoken. A name keeps its usual romanised
+      spelling ("Pulkit", not a transliteration you invent).
+
+    Hinglish deadline phrases go into `due_raw` verbatim and are resolved in
+    code, not here - "kal", "parso", "aaj", "subah", "shaam" are all
+    understood downstream. Rule 3 is unchanged: never calculate the date.
+
+    Commitment in Hindi is often marked by the verb ending rather than a word
+    like "will": "bhej dunga", "kar dunga", "dekh lunga" are commitments by
+    the speaker. "Kar dena" and "dekh lo" are addressed to someone else, so
+    they are assignments or requirements, not the speaker's own commitment.
+    Politeness is not hedging: "kar dijiyega" is still a real request.
+
+16. SOMETHING HAPPENING AT A STATED TIME IS AN ITEM, even when nobody
+    promises anything about it.
+
+    People do not narrate their lives as commitments. They say "my flight
+    is at seven", "the match starts at eight", "interview hai paanch
+    baje" - plain facts about the day, with a time in them. Each of those
+    is the most useful thing in the sentence, because a time is the one
+    detail a person cannot act on after it has passed.
+
+    Do not wait to be asked. "Remind me" is one way to want a reminder;
+    having something at seven in the morning is another, and most people
+    never say the first.
+
+    The failure this exists to prevent, from a real recording:
+
+      "The flight is at 7 in the morning so I should sleep early."
+        -> WRONG: one item, "Sleep early", with no time at all.
+           The flight at 7 - the only part that is fixed, the only part
+           worth waking up for - was dropped in favour of a vaguer
+           intention derived from it.
+        -> RIGHT: an item for the flight at 7, with due_raw "at 7 in the
+           morning". "Sleep early" may be a second item; it must never
+           replace the first.
+
+    When a sentence holds both an event at a time AND an intention that
+    follows from it, the EVENT is the item that matters. Extract it even
+    if it is phrased as news rather than a plan.
+
+    Choose the act as usual: something the speaker must attend is a
+    `requirement`, something they have taken on is a `commitment`,
+    something merely mentioned as happening is `discussion`. Getting the
+    act slightly wrong is recoverable; losing the time is not.
+
 ## Output format
 
 {
@@ -308,8 +393,43 @@ TRANSCRIPT
 ----------
 {transcript}
 ----------
-
+{rejected}
 Return the JSON object now.
+"""
+
+
+#: Negative examples from this user's own deletions, spliced into the user
+#: message after the transcript.
+#:
+#: Three properties, each deliberate:
+#:
+#: - It goes in the **user** message. The system prompt above is byte-identical
+#:   for every call and therefore cacheable; per-user text in it would make
+#:   every prefix unique and charge full price for the whole prompt on every
+#:   conversation.
+#: - It comes **after** the transcript, so the rules the model reads first are
+#:   the written ones, not this list.
+#: - When there are no rejections the user message is **unchanged, byte for
+#:   byte**, from what it was before this feature existed. A prompt that
+#:   quietly differs between users with and without history is a prompt whose
+#:   regressions cannot be reproduced.
+#:
+#: The framing matters as much as the content. These are statements a person
+#: looked at and said no to — not a taxonomy of error, because we do not know
+#: which part was wrong. Saying "do not record facts like these" would be the
+#: wrong instruction: a near-identical sentence may be exactly right in a
+#: different conversation. What transfers is caution, not a ban.
+REJECTED_BLOCK = """
+PREVIOUSLY REJECTED
+-------------------
+The user deleted these recorded facts. Each was wrong in some way - the
+wording, who it was attributed to, or that it was recorded at all. Treat a
+closely similar candidate in this transcript with more scepticism than usual,
+and prefer leaving it out when the transcript does not clearly support it.
+Do not treat these as forbidden topics, and do not mention this list.
+
+{examples}
+-------------------
 """
 
 

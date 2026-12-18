@@ -18,7 +18,22 @@ from app.container import Container
 from app.core.time_utils import utc_now
 
 
-async def _record(client: AsyncClient, user_id: str = "dev-user") -> str:
+async def _record(
+    client: AsyncClient,
+    container: Container | None = None,
+    user_id: str = "dev-user",
+) -> str:
+    """Record and close one conversation.
+
+    Pass `container` when the test reads anything the pipeline produces -
+    utterances, tasks, analysis - and this waits for it. Closing a session
+    only ENQUEUES the work, so without the wait the test races the worker.
+
+    That race was always here and encryption is what lost it: the extra
+    milliseconds per write were enough to make
+    `test_a_label_does_not_assign_a_speaker_to_any_utterance` read an
+    empty index. A test that passes on timing is not passing.
+    """
     params = {"user_id": user_id}
     session_id = (
         await client.post(
@@ -38,6 +53,8 @@ async def _record(client: AsyncClient, user_id: str = "dev-user") -> str:
         params=params,
     )
     await client.post(f"/v1/sessions/{session_id}/close", params=params)
+    if container is not None:
+        await container.pipeline.drain()
     return session_id
 
 
@@ -183,7 +200,7 @@ async def test_a_label_does_not_assign_a_speaker_to_any_utterance(
     A three-person conversation labelled with three people says all three
     were there, and nothing more.
     """
-    session_id = await _record(client)
+    session_id = await _record(client, container)
     await _add(client, session_id, "Pulkit")
 
     rows = await container.utterances_repo.list(session_id=session_id)

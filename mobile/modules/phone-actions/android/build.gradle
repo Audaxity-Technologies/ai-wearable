@@ -1,0 +1,12 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// Both required by expo-module-gradle-plugin; see the wake-lock module.
+group = 'com.audaxity'
+version = '1.0.0'
+
+android {
+  namespace "com.audaxity.phoneactions"
+}

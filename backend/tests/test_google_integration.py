@@ -30,6 +30,7 @@ from app.services.executors import (
     GoogleOrLocalExecutor,
     LocalReminderExecutor,
     RequiresGoogleExecutor,
+    build_google_executors,
 )
 from app.services.google import (
     GmailDraftExecutor,
@@ -39,6 +40,7 @@ from app.services.google import (
     GoogleTokenError,
 )
 from app.services.google.calendar import event_id_for
+from app.models.tasks import Task
 
 SECRET = "t" * 48
 
@@ -225,6 +227,29 @@ async def test_disconnect_deletes_even_if_revoke_fails(accounts):
 
 
 # --- Calendar ---------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", [ActionType.CALENDAR_EVENT, ActionType.REMINDER])
+async def test_registry_routes_events_and_reminders_to_selected_calendar(accounts, tmp_path, kind):
+    await connected(accounts)
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        assert request.url.raw_path == b"/calendar/v3/calendars/team%2Fcalendar%40example.com/events"
+        return httpx.Response(200, json={"id": "created"})
+
+    registry = build_google_executors(
+        tasks=JsonRepository(tmp_path / "tasks.json", Task),
+        oauth=make_oauth(accounts, lambda r: httpx.Response(200, json={})),
+        transport=httpx.MockTransport(handler),
+        calendar_id="team/calendar@example.com",
+    )
+    action = make_action(type=kind, payload={"time": ""} if kind == ActionType.REMINDER else {})
+    result = await registry[kind].execute(action)
+    assert len(requests) == 1
+    assert "Google Calendar" in result
 
 
 async def connected(accounts) -> None:
