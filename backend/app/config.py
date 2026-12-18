@@ -106,13 +106,20 @@ class Settings(BaseSettings):
     embedding_allow_download: bool = False
 
     # Speaking answers aloud (P5). Gemini first - it speaks Hindi and
-    # Hinglish and follows an accent instruction; Orpheus on Groq after it,
+    # Hinglish and takes the accent as a setting; Orpheus on Groq after it,
     # English only. With neither, the app shows the answer without a voice.
     speech_provider: SpeechProvider = "gemini"
     speech_fallbacks: tuple[SpeechProvider, ...] = ("groq",)
     gemini_tts_model: str = "gemini-3.8-flash-tts"
     gemini_tts_voice: str = "Sulafat"
-    speech_accent: str = "Indian English"
+    #: Live conversation: audio both ways on one connection. The model the
+    #: Minutes tutor talks with.
+    gemini_live_model: str = "gemini-3.8-live"
+    gemini_live_url: str = (
+        "wss://generativelanguage.googleapis.com/ws/"
+        "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+    )
+    speech_language: str = "en-IN"
     groq_tts_model: str = "canopylabs/orpheus-v1-english"
     groq_tts_voice: str = "hannah"
     speech_timeout_s: float = 60.0

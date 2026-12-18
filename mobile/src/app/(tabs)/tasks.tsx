@@ -21,7 +21,8 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, radius, space, type, themed } from '@/ui/theme';
+import { useIsMe } from '@/store/useIsMe';
+import { colors, formatDue, radius, space, type, themed } from '@/ui/theme';
 
 type Filter = 'pending' | 'done';
 
@@ -125,8 +126,8 @@ export default function TasksScreen() {
  * way from extraction so that nothing has to know the user's name, and is
  * rendered here - the one place that should decide what it looks like.
  */
-function ownerLabel(task: TaskResponse): string {
-  if (task.owner === 'self') return 'you';
+function ownerLabel(task: TaskResponse, isMe: (name: string) => boolean): string {
+  if (task.owner === 'self' || isMe(task.owner)) return 'you';
   if (task.owner === 'group') return 'everyone';
   if (!task.owner || task.owner === 'unknown') return 'owner unclear';
   return task.owner;
@@ -175,6 +176,7 @@ function TaskCard({
 }) {
   const done = task.status === 'done';
   const note = evidenceNote(task.owner_evidence);
+  const isMe = useIsMe();
   return (
     <Card>
       <Row style={{ alignItems: 'flex-start' }}>
@@ -202,7 +204,7 @@ function TaskCard({
           <Row style={{ marginTop: space.sm, flexWrap: 'wrap' }}>
             <ActBadge act={task.act} />
             <Badge
-              label={ownerLabel(task)}
+              label={ownerLabel(task, isMe)}
               color={ownerColour(task.owner_evidence)}
             />
             {task.is_overdue ? (
@@ -215,7 +217,7 @@ function TaskCard({
 
           <Text style={[type.dim, { marginTop: space.sm }]}>
             {task.due_date
-              ? `Due ${task.due_date}${task.due_time ? ` at ${task.due_time}` : ''}`
+              ? `Due ${formatDue(task.due_date, task.needs_clarification ? null : task.due_time)}`
               : task.due_raw
                 ? `Due “${task.due_raw}” — needs confirming`
                 : 'No deadline'}

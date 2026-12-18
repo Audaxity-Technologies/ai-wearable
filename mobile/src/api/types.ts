@@ -165,6 +165,8 @@ export interface DayRecap {
   recorded_s: number;
   talk_s: number;
   commitments: RecapMoment[];
+  /** Other people's promises. Absent from older servers. */
+  promised?: RecapMoment[];
   decisions: RecapMoment[];
   asks: RecapMoment[];
   still_open: string[];

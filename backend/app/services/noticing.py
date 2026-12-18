@@ -422,7 +422,7 @@ def build_prep_brief(
                 NoticingKind.UNANSWERED_ASK,
                 title=loop.title,
                 detail=f"Since {_said_on(loop)}"
-                + (f", due {loop.due_date.isoformat()}" if loop.due_date else ""),
+                + (f", due {loop.due_date.day} {loop.due_date:%b}" if loop.due_date else ""),
                 score=0.0,
                 suggestion="",
                 now=now,
@@ -436,7 +436,7 @@ def build_prep_brief(
                 NoticingKind.STALE_COMMITMENT,
                 title=loop.title,
                 detail=f"Since {_said_on(loop)}"
-                + (f", due {loop.due_date.isoformat()}" if loop.due_date else ""),
+                + (f", due {loop.due_date.day} {loop.due_date:%b}" if loop.due_date else ""),
                 score=0.0,
                 suggestion="",
                 now=now,

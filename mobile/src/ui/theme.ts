@@ -233,7 +233,7 @@ export function formatDate(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString(undefined, {
+  return d.toLocaleDateString('en-IN', {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -244,11 +244,53 @@ export function formatTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleTimeString(undefined, {
+  return d.toLocaleTimeString('en-IN', {
     hour: '2-digit',
     minute: '2-digit',
   });
 }
+
+/** A YYYY-MM-DD day, said the way a person would: "today", "tomorrow",
+ *  "Sat, 19 Dec". Read as a local date; `new Date(iso)` would read UTC. */
+export function formatDay(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  if (![y, m, d].every(Number.isInteger)) return date;
+  const now = new Date();
+  const away = Math.round(
+    (new Date(y, m - 1, d).getTime() -
+      new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()) /
+      86_400_000,
+  );
+  if (away === 0) return 'today';
+  if (away === 1) return 'tomorrow';
+  if (away === -1) return 'yesterday';
+  return new Date(y, m - 1, d).toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+/** "tomorrow, 2:00 pm". The hour is left out while it is still in doubt. */
+export function formatDue(date: string, time?: string | null): string {
+  const [h, min] = (time ?? '').split(':').map(Number);
+  if (!time || !Number.isInteger(h) || !Number.isInteger(min)) return formatDay(date);
+  const clock = `${h % 12 || 12}:${String(min).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`;
+  return `${formatDay(date)}, ${clock}`;
+}
+
+/** When something happened: "yesterday, 08:30 pm". */
+export function formatWhen(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const day = formatDay(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+  return `${day[0].toUpperCase()}${day.slice(1)}, ${formatTime(iso)}`;
+}
+
+const LANGUAGES: Record<string, string> = { hi: 'Hindi', en: 'English', ur: 'Urdu' };
+export const languageName = (code: string): string => LANGUAGES[code] ?? code;
 
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));

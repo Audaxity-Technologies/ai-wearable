@@ -88,8 +88,8 @@ class LocalCalendarExecutor:
             )
         return (
             f"Calendar event recorded for {date} {time} "
-            f"({action.payload.get('tz', 'UTC')}). Not yet sent to Google "
-            "Calendar — that arrives in phase 10."
+            f"({action.payload.get('tz', 'UTC')}). Your phone sets the alarm "
+            "and the calendar entry you left switched on."
         )
 
 

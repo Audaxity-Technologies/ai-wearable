@@ -26,6 +26,8 @@ from app.api.v1 import (
     day,
     feedback,
     lifeline,
+    live,
+    notices,
     graph,
     health,
     insights,
@@ -78,6 +80,14 @@ async def _briefing_loop(container) -> None:
                 if sent_on.get(user.id) == today:
                     continue
                 sent_on[user.id] = today
+                # Chasing first, so the briefing counts what it drafted.
+                try:
+                    nudges = await container.chasing_service.propose(user)
+                    await container.briefing_service.notify_actions_ready(
+                        user.id, len(nudges), nudges
+                    )
+                except Exception:  # noqa: BLE001 - the briefing still goes
+                    logger.exception("chasing failed")
                 await container.briefing_service.send_briefing(user)
         except asyncio.CancelledError:
             raise
@@ -231,7 +241,9 @@ def create_app(
     app.include_router(chat.router, prefix="/v1")
     app.include_router(day.router, prefix="/v1")
     app.include_router(lifeline.router, prefix="/v1")
+    app.include_router(live.router, prefix="/v1")
     app.include_router(feedback.router, prefix="/v1")
+    app.include_router(notices.router, prefix="/v1")
     app.include_router(insights.router, prefix="/v1")
     app.include_router(saved.router, prefix="/v1")
     app.include_router(experiences.router, prefix="/v1")

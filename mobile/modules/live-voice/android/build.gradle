@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+// Both required by expo-module-gradle-plugin; see the wake-lock module.
+group = 'com.audaxity'
+version = '1.0.0'
+
+android {
+  namespace "com.audaxity.livevoice"
+}
+
+dependencies {
+  // The one React Native already ships, so nothing is added to the app.
+  implementation "com.squareup.okhttp3:okhttp:4.9.2"
+}

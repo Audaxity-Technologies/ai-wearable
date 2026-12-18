@@ -162,7 +162,7 @@ export function ReceiptCard({ receipt }: { receipt: CaptureReceipt }) {
               key={`${gap.start_s}-${gap.end_s}`}
               style={[type.mono, { marginTop: space.xs }]}
             >
-              {new Date(gap.at).toLocaleTimeString()} ·{' '}
+              {new Date(gap.at).toLocaleTimeString('en-IN')} ·{' '}
               {duration(gap.duration_s)} missing
             </Text>
           ))}

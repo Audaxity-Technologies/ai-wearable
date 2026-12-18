@@ -84,12 +84,12 @@ export default function ReviewScreen() {
 
             <Card>
               <Text style={type.heading}>
-                {localDate(data.start).toLocaleDateString(undefined, {
+                {localDate(data.start).toLocaleDateString('en-IN', {
                   day: 'numeric',
                   month: 'short',
                 })}
                 {' – '}
-                {localDate(data.end).toLocaleDateString(undefined, {
+                {localDate(data.end).toLocaleDateString('en-IN', {
                   day: 'numeric',
                   month: 'short',
                 })}
@@ -118,7 +118,7 @@ export default function ReviewScreen() {
                 {data.busiest_day
                   ? ` · busiest was ${localDate(
                       data.busiest_day,
-                    ).toLocaleDateString(undefined, { weekday: 'long' })}`
+                    ).toLocaleDateString('en-IN', { weekday: 'long' })}`
                   : ''}
               </Text>
             </Card>
@@ -227,7 +227,7 @@ function Bar({ line, peak }: { line: DayLine; peak: number }) {
         />
       </View>
       <Text style={type.tiny}>
-        {day.toLocaleDateString(undefined, { weekday: 'narrow' })}
+        {day.toLocaleDateString('en-IN', { weekday: 'narrow' })}
       </Text>
     </View>
   );

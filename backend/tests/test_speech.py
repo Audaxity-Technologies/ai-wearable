@@ -83,7 +83,9 @@ async def test_gemini_speaks_in_the_chosen_voice_and_returns_wav() -> None:
     config = seen["body"]["generationConfig"]
     assert config["responseModalities"] == ["AUDIO"]
     assert config["speechConfig"]["voiceConfig"]["prebuiltVoiceConfig"]["voiceName"] == "Kore"
-    assert "Indian English" in seen["body"]["contents"][0]["parts"][0]["text"]
+    # The text alone: an instruction in it was read out before every answer.
+    assert seen["body"]["contents"][0]["parts"] == [{"text": "Pay in milestones."}]
+    assert config["speechConfig"]["languageCode"] == "en-IN"
     with wave.open(io.BytesIO(result.audio)) as wav:
         assert (wav.getframerate(), wav.getnchannels(), wav.getnframes()) == (24000, 1, 2400)
 

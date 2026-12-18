@@ -165,8 +165,8 @@ export function GoogleCard({ api, status, loading, onChanged }: Props) {
 
       {!connected && !needsReconnect ? (
         <Text style={[type.tiny, { marginTop: space.sm }]}>
-          Until you connect, approved reminders and events are recorded in
-          Audaxity only — nothing reaches your real calendar.
+          Until you connect, approved reminders and events go on this phone:
+          an alarm, and the phone’s own calendar.
         </Text>
       ) : null}
 

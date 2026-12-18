@@ -334,7 +334,7 @@ async def test_llm_failure_still_returns_the_sources(
     assert result.degraded is True
     assert result.grounded is False
     assert result.sources, "matched sources are still useful to the user"
-    assert "could not generate an answer" in result.answer
+    assert "could not write the answer" in result.answer
 
 
 async def test_malformed_answer_degrades_gracefully(

@@ -1,0 +1,1338 @@
+{
+ "When is Papa's knee surgery?": {
+  "original": "When is Papa's knee surgery?",
+  "language": "english",
+  "english": "When is Papa's knee surgery?",
+  "rephrased": "What’s the date for the knee operation of my dad?",
+  "words": [
+   "घुटना",
+   "ghutna",
+   "सर्जरी",
+   "surgery"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What battery drain were we aiming for?": {
+  "original": "What battery drain were we aiming for?",
+  "language": "english",
+  "english": "What battery drain were we aiming for?",
+  "rephrased": "What was the target battery drain?",
+  "words": [
+   "battery",
+   "drain",
+   "aiming"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How much did the FrameWorks video cost in the end?": {
+  "original": "How much did the FrameWorks video cost in the end?",
+  "language": "english",
+  "english": "How much did the FrameWorks video cost in the end?",
+  "rephrased": "What was the final cost of the FrameWorks video?",
+  "words": [
+   "FrameWorks",
+   "video",
+   "cost"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What valuation did Kestrel offer?": {
+  "original": "What valuation did Kestrel offer?",
+  "language": "english",
+  "english": "What valuation did Kestrel offer?",
+  "rephrased": "What valuation did Kestrel give?",
+  "words": [
+   "Kestrel",
+   "valuation"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Who is our lawyer?": {
+  "original": "Who is our lawyer?",
+  "language": "english",
+  "english": "Who is our lawyer?",
+  "rephrased": "Who is the lawyer we have?",
+  "words": [
+   "वकील",
+   "lawyer",
+   "हमारा"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What was retention at week four?": {
+  "original": "What was retention at week four?",
+  "language": "english",
+  "english": "What was retention at week four?",
+  "rephrased": "How much retention was there in week four?",
+  "words": [
+   "रिटेंशन",
+   "सप्ताह",
+   "चार"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How many signups did we get on launch day?": {
+  "original": "How many signups did we get on launch day?",
+  "language": "english",
+  "english": "How many signups did we get on launch day?",
+  "rephrased": "What was the signup count on launch day?",
+  "words": [
+   "signup",
+   "launch",
+   "day"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How much does Sana charge?": {
+  "original": "How much does Sana charge?",
+  "language": "english",
+  "english": "How much does Sana charge?",
+  "rephrased": "What is Sana's fee?",
+  "words": [
+   "Sana",
+   "charge",
+   "fee"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What did we give the team for Diwali?": {
+  "original": "What did we give the team for Diwali?",
+  "language": "english",
+  "english": "What did we give the team for Diwali?",
+  "rephrased": "What did we give the team for Diwali?",
+  "words": [
+   "Diwali",
+   "team",
+   "gift"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How much is the office rent?": {
+  "original": "How much is the office rent?",
+  "language": "english",
+  "english": "How much is the office rent?",
+  "rephrased": "What's the cost of the office rent?",
+  "words": [
+   "kira",
+   "daam",
+   "karyalay"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "By how much did Meera cut courier rates?": {
+  "original": "By how much did Meera cut courier rates?",
+  "language": "english",
+  "english": "By how much did Meera cut courier rates?",
+  "rephrased": "How much did Meera reduce the courier charges?",
+  "words": [
+   "courier",
+   "rates",
+   "cut",
+   "reduce",
+   "amount",
+   "Meera"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "When is the V-Hub demo day?": {
+  "original": "When is the V-Hub demo day?",
+  "language": "english",
+  "english": "When is the V-Hub demo day?",
+  "rephrased": "What date is the V-Hub demo day?",
+  "words": [
+   "V",
+   "Hub",
+   "demo",
+   "day"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How did the production house we hired do?": {
+  "original": "How did the production house we hired do?",
+  "language": "english",
+  "english": "How did the production house we hired do?",
+  "rephrased": "What was the performance of the production house we hired?",
+  "words": [
+   "उत्पादन",
+   "घर",
+   "हायर"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "When did I fall ill from overwork?": {
+  "original": "When did I fall ill from overwork?",
+  "language": "english",
+  "english": "When did I fall ill from overwork?",
+  "rephrased": "When did I get sick because of too much work?",
+  "words": [
+   "बीमारी",
+   "अधिक",
+   "काम"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What did the VC say the first time we met?": {
+  "original": "What did the VC say the first time we met?",
+  "language": "english",
+  "english": "What did the VC say the first time we met?",
+  "rephrased": "What did the VC say when we first met?",
+  "words": [
+   "पहली",
+   "मुलाकात",
+   "विक",
+   "कहना"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What did my mother cook for me?": {
+  "original": "What did my mother cook for me?",
+  "language": "english",
+  "english": "What did my mother cook for me?",
+  "rephrased": "What did my mom make for me?",
+  "words": [
+   "पकाया",
+   "माँ",
+   "भोजन"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Has my dad recovered?": {
+  "original": "Has my dad recovered?",
+  "language": "english",
+  "english": "Has my dad recovered?",
+  "rephrased": "Did my dad get better?",
+  "words": [
+   "dad",
+   "recover",
+   "health"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Which manufacturer had quality problems?": {
+  "original": "Which manufacturer had quality problems?",
+  "language": "english",
+  "english": "Which manufacturer had quality problems?",
+  "rephrased": "Which maker had issues with product quality?",
+  "words": [
+   "निर्माता manufacturer",
+   "गुणवत्ता quality",
+   "समस्या problems"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Who quit the company and why?": {
+  "original": "Who quit the company and why?",
+  "language": "english",
+  "english": "Who quit the company and why?",
+  "rephrased": "Which person left the company and what was the reason?",
+  "words": [
+   "company",
+   "quit",
+   "reason"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "The promo clip we filmed ourselves": {
+  "original": "The promo clip we filmed ourselves",
+  "language": "english",
+  "english": "The promo clip we filmed ourselves",
+  "rephrased": "We shot the promo clip ourselves",
+  "words": [
+   "प्रमो",
+   "क्लिप",
+   "फिल्माया",
+   "हमारा"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How much money did we raise?": {
+  "original": "How much money did we raise?",
+  "language": "english",
+  "english": "How much money did we raise?",
+  "rephrased": "What was the total amount of money we collected?",
+  "words": [
+   "पैसा",
+   "उठाया",
+   "कुल",
+   "राशि"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How is the phone app's power consumption?": {
+  "original": "How is the phone app's power consumption?",
+  "language": "english",
+  "english": "How is the phone app's power consumption?",
+  "rephrased": "What’s the battery usage of the phone app?",
+  "words": [
+   "बिजली",
+   "उपभोग",
+   "ऐप",
+   "फोन"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Every date the launch was planned for": {
+  "original": "Every date the launch was planned for",
+  "language": "english",
+  "english": "Every date the launch was planned for",
+  "rephrased": "What dates was the launch scheduled for?",
+  "words": [
+   "लॉन्च",
+   "योजना",
+   "तारीख",
+   "तय",
+   "सभी",
+   "दिन"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "All the problems we had with Precision Moulds": {
+  "original": "All the problems we had with Precision Moulds",
+  "language": "english",
+  "english": "All the problems we had with Precision Moulds",
+  "rephrased": "What were all the issues we faced with Precision Moulds?",
+  "words": [
+   "समस्याएँ"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Everything about Ishaan working with us": {
+  "original": "Everything about Ishaan working with us",
+  "language": "english",
+  "english": "Everything about Ishaan working with us",
+  "rephrased": "Tell me all the details about Ishaan's work with us",
+  "words": [
+   "Ishaan",
+   "working",
+   "us"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How did fundraising with Anil go over the year?": {
+  "original": "How did fundraising with Anil go over the year?",
+  "language": "english",
+  "english": "How did fundraising with Anil go over the year?",
+  "rephrased": "What was the result of the fundraising effort with Anil during the year?",
+  "words": [
+   "fundraising",
+   "Anil",
+   "year"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "When is the launch?": {
+  "original": "When is the launch?",
+  "language": "english",
+  "english": "When is the launch?",
+  "rephrased": "What is the launch date?",
+  "words": [
+   "launch",
+   "date"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How much is the subscription per month?": {
+  "original": "How much is the subscription per month?",
+  "language": "english",
+  "english": "How much is the subscription per month?",
+  "rephrased": "What is the monthly subscription cost?",
+  "words": [
+   "सदस्यता",
+   "माह",
+   "मूल्य"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Who makes our enclosure?": {
+  "original": "Who makes our enclosure?",
+  "language": "english",
+  "english": "Who makes our enclosure?",
+  "rephrased": "Who is the maker of our enclosure?",
+  "words": [
+   "enclosure",
+   "maker"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Who runs operations?": {
+  "original": "Who runs operations?",
+  "language": "english",
+  "english": "Who runs operations?",
+  "rephrased": "Who is in charge of operations?",
+  "words": [
+   "operations",
+   "runs",
+   "charge"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Where do we work from?": {
+  "original": "Where do we work from?",
+  "language": "english",
+  "english": "Where do we work from?",
+  "rephrased": "Where are we working from?",
+  "words": [
+   "काम",
+   "स्थान"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Should I pay the design agency their whole fee upfront?": {
+  "original": "Should I pay the design agency their whole fee upfront?",
+  "language": "english",
+  "english": "Should I pay the design agency their whole fee upfront?",
+  "rephrased": "Do I need to pay the design agency the full amount now?",
+  "words": [
+   "design",
+   "agency",
+   "fee",
+   "upfront"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Should I hire my cousin for sales without a trial?": {
+  "original": "Should I hire my cousin for sales without a trial?",
+  "language": "english",
+  "english": "Should I hire my cousin for sales without a trial?",
+  "rephrased": "Do I need a trial before hiring my cousin for sales?",
+  "words": [
+   "बिक्री",
+   "भाई",
+   "नौकरी",
+   "ट्रायल"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Should we pull an all-nighter before the board meeting?": {
+  "original": "Should we pull an all-nighter before the board meeting?",
+  "language": "english",
+  "english": "Should we pull an all-nighter before the board meeting?",
+  "rephrased": "Do we need to stay up all night before the board meeting?",
+  "words": [
+   "रात",
+   "जागना",
+   "बोर्ड",
+   "मीटिंग"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "A vendor is offering a much cheaper quote for the new part. Should I take it?": {
+  "original": "A vendor is offering a much cheaper quote for the new part. Should I take it?",
+  "language": "english",
+  "english": "Should I accept a cheaper quote from a vendor for the new part?",
+  "rephrased": "Is it a good idea to go with the cheaper vendor for the part?",
+  "words": [
+   "sasta",
+   "quote",
+   "vendor",
+   "part",
+   "accept",
+   "cheaper"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Should we outsource the next marketing video?": {
+  "original": "Should we outsource the next marketing video?",
+  "language": "english",
+  "english": "Should we outsource the next marketing video?",
+  "rephrased": "Do we need to hire an external team for the upcoming marketing video?",
+  "words": [
+   "बाहरी",
+   "वीडियो",
+   "मार्केटिंग",
+   "आउटसोर्स",
+   "टीम",
+   "हायर"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Should we keep our price low to win more customers?": {
+  "original": "Should we keep our price low to win more customers?",
+  "language": "english",
+  "english": "Should we keep our price low to win more customers?",
+  "rephrased": "Should we keep prices low to attract more buyers?",
+  "words": [
+   "कीमत",
+   "कम",
+   "ग्राहक",
+   "जीतना"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Is it too early to pitch investors?": {
+  "original": "Is it too early to pitch investors?",
+  "language": "english",
+  "english": "Is it too early to pitch investors?",
+  "rephrased": "Should I start pitching to investors now?",
+  "words": [
+   "निवेशक",
+   "पिच",
+   "जल्दी",
+   "उपयुक्त",
+   "शुरू"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What is my blood group?": {
+  "original": "What is my blood group?",
+  "language": "english",
+  "english": "What is my blood group?",
+  "rephrased": "What's my blood type?",
+  "words": [
+   "रक्त",
+   "समूह",
+   "प्रकार"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "When is Riya's birthday?": {
+  "original": "When is Riya's birthday?",
+  "language": "english",
+  "english": "When is Riya's birthday?",
+  "rephrased": "What is Riya's birthday date?",
+  "words": [
+   "Riya",
+   "birthday"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Which car did I buy?": {
+  "original": "Which car did I buy?",
+  "language": "english",
+  "english": "Which car did I buy?",
+  "rephrased": "What car did I purchase?",
+  "words": [
+   "गाड़ी",
+   "खरीदी"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What did we decide about opening a Mumbai office?": {
+  "original": "What did we decide about opening a Mumbai office?",
+  "language": "english",
+  "english": "What did we decide about opening a Mumbai office?",
+  "rephrased": "What did we agree on regarding the Mumbai office?",
+  "words": [
+   "Mumbai",
+   "office",
+   "decide",
+   "opening",
+   "plan",
+   "meeting"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "How much did the Goa trip cost?": {
+  "original": "How much did the Goa trip cost?",
+  "language": "english",
+  "english": "How much did the Goa trip cost?",
+  "rephrased": "What was the cost of the Goa trip?",
+  "words": [
+   "Goa",
+   "trip",
+   "cost"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "What did Arvind say about the vesting clause?": {
+  "original": "What did Arvind say about the vesting clause?",
+  "language": "english",
+  "english": "What did Arvind say about the vesting clause?",
+  "rephrased": "Arvind mentioned something about the vesting clause",
+  "words": [
+   "vest",
+   "clause",
+   "Arvind"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Papa ke ghutne ki surgery kab hai?": {
+  "original": "Papa ke ghutne ki surgery kab hai?",
+  "language": "hinglish",
+  "english": "When is Dad's knee surgery?",
+  "rephrased": "When will the knee operation for dad happen?",
+  "words": [
+   "घुटने",
+   "ghutne",
+   "सर्जरी",
+   "surgery"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Battery drain kitna rakhne ka target tha?": {
+  "original": "Battery drain kitna rakhne ka target tha?",
+  "language": "hinglish",
+  "english": "What was the target for how many battery drain kits to keep?",
+  "rephrased": "How many battery drain kits were we supposed to keep?",
+  "words": [
+   "battery",
+   "drain",
+   "kit",
+   "target",
+   "keep"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "FrameWorks wala video aakhir mein kitne ka pada?": {
+  "original": "FrameWorks wala video aakhir mein kitne ka pada?",
+  "language": "hinglish",
+  "english": "How many were in the final part of the Frameworks video?",
+  "rephrased": "What was the count at the end of the Frameworks video?",
+  "words": [
+   "Frameworks",
+   "video",
+   "aakhir"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Kestrel ne kitni valuation offer ki?": {
+  "original": "Kestrel ne kitni valuation offer ki?",
+  "language": "hinglish",
+  "english": "How much valuation did Kestrel offer?",
+  "rephrased": "What valuation did Kestrel give?",
+  "words": [
+   "Kestrel",
+   "valuation",
+   "offer"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Hamara vakeel kaun hai?": {
+  "original": "Hamara vakeel kaun hai?",
+  "language": "hinglish",
+  "english": "Who is our lawyer?",
+  "rephrased": "Who is our lawyer?",
+  "words": [
+   "vakeel"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Chauthe hafte mein retention kitna tha?": {
+  "original": "Chauthe hafte mein retention kitna tha?",
+  "language": "hinglish",
+  "english": "What was the retention in the fourth week?",
+  "rephrased": "How much retention did we have in week four?",
+  "words": [
+   "रिटेंशन",
+   "Retention",
+   "चौथा",
+   "Chautha",
+   "सप्ताह",
+   "Saptah"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Launch wale din kitne signup aaye?": {
+  "original": "Launch wale din kitne signup aaye?",
+  "language": "hinglish",
+  "english": "How many signups were there on the launch day?",
+  "rephrased": "What was the signup count on launch day?",
+  "words": [
+   "लॉन्च",
+   "signup",
+   "दिन"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Sana kitna charge karti hai?": {
+  "original": "Sana kitna charge karti hai?",
+  "language": "hinglish",
+  "english": "How much does Sana charge?",
+  "rephrased": "What's Sana's fee?",
+  "words": [
+   "Sana",
+   "charge"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Diwali pe team ko kya diya tha humne?": {
+  "original": "Diwali pe team ko kya diya tha humne?",
+  "language": "hinglish",
+  "english": "What did we give to the team on Diwali?",
+  "rephrased": "What did we give the team during Diwali?",
+  "words": [
+   "Diwali",
+   "team",
+   "give"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Office ka kiraya kitna hai?": {
+  "original": "Office ka kiraya kitna hai?",
+  "language": "hinglish",
+  "english": "What is the office rent amount?",
+  "rephrased": "How much does the office rent cost?",
+  "words": [
+   "office",
+   "kiraya"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Meera ne courier ka rate kitna kam karwaya?": {
+  "original": "Meera ne courier ka rate kitna kam karwaya?",
+  "language": "hinglish",
+  "english": "How much did Meera get the courier rate reduced?",
+  "rephrased": "How much did Meera reduce the courier rate?",
+  "words": [
+   "कूरियर(kuriyaar)",
+   "दर(dar)",
+   "कम(kam)"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "V-Hub ka demo day kab hai?": {
+  "original": "V-Hub ka demo day kab hai?",
+  "language": "hinglish",
+  "english": "When is V-Hub's demo day?",
+  "rephrased": "What’s the date for the V-Hub demo?",
+  "words": [
+   "डेमो",
+   "demo",
+   "दिन",
+   "day"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Jis production house ko hire kiya tha unka kaam kaisa raha?": {
+  "original": "Jis production house ko hire kiya tha unka kaam kaisa raha?",
+  "language": "hinglish",
+  "english": "How was the work of the production house that was hired?",
+  "rephrased": "What did the hired production house do?",
+  "words": [
+   "production",
+   "house",
+   "hire",
+   "kaam"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Zyada kaam karke main kab bimar pada tha?": {
+  "original": "Zyada kaam karke main kab bimar pada tha?",
+  "language": "hinglish",
+  "english": "When did I get sick after working too much?",
+  "rephrased": "When did I fall ill because of overwork?",
+  "words": [
+   "kaam",
+   "bimar",
+   "pada"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Pehli baar mile toh VC ne kya bola tha?": {
+  "original": "Pehli baar mile toh VC ne kya bola tha?",
+  "language": "hinglish",
+  "english": "What did the VC say when we first met?",
+  "rephrased": "What did the VC say the first time we met?",
+  "words": [
+   "पहली",
+   "pehli",
+   "बार",
+   "baat",
+   "मिल",
+   "mil",
+   "बोला",
+   "bola"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Mummy ne mere liye kya banaya tha khane mein?": {
+  "original": "Mummy ne mere liye kya banaya tha khane mein?",
+  "language": "hinglish",
+  "english": "What did my mother make for me to eat?",
+  "rephrased": "What did my mom cook for me?",
+  "words": [
+   "khana",
+   "banaya",
+   "mummy"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Papa theek ho gaye kya?": {
+  "original": "Papa theek ho gaye kya?",
+  "language": "hinglish",
+  "english": "Did Papa get better?",
+  "rephrased": "Has Papa recovered?",
+  "words": [
+   "पापा",
+   "सुधर",
+   "गया"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Kis manufacturer ki quality kharab nikli?": {
+  "original": "Kis manufacturer ki quality kharab nikli?",
+  "language": "hinglish",
+  "english": "Which manufacturer's quality turned out bad?",
+  "rephrased": "Which brand had bad quality?",
+  "words": [
+   "निर्माता (nirmanata)",
+   "गुणवत्ता (gunavatta)",
+   "खराब (kharab)"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Company kisne chhodi aur kyun?": {
+  "original": "Company kisne chhodi aur kyun?",
+  "language": "hinglish",
+  "english": "Who left the company and why?",
+  "rephrased": "Which person left the company and for what reason?",
+  "words": [
+   "कंपनी",
+   "company",
+   "किसी",
+   "kisi",
+   "छोड़ी",
+   "chhodi"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Jo promo video humne khud shoot kiya tha": {
+  "original": "Jo promo video humne khud shoot kiya tha",
+  "language": "hinglish",
+  "english": "Which promo video did we shoot ourselves?",
+  "rephrased": "Which promo video did we film ourselves?",
+  "words": [
+   "प्रमो वीडियो",
+   "शूट",
+   "खुद",
+   "वीडियो",
+   "शूटिंग"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Humne kitna paisa raise kiya?": {
+  "original": "Humne kitna paisa raise kiya?",
+  "language": "hinglish",
+  "english": "How much money did we raise?",
+  "rephrased": "What amount of money did we collect?",
+  "words": [
+   "paisa",
+   "raise"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Phone app kitni battery kha raha hai?": {
+  "original": "Phone app kitni battery kha raha hai?",
+  "language": "hinglish",
+  "english": "How much battery does the phone app consume?",
+  "rephrased": "How much battery is the phone app using?",
+  "words": [
+   "battery",
+   "app",
+   "consume",
+   "phone"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Launch ke liye jitni bhi dates tay hui thi sab batao": {
+  "original": "Launch ke liye jitni bhi dates tay hui thi sab batao",
+  "language": "hinglish",
+  "english": "Tell me all the dates that were set for the launch",
+  "rephrased": "Give me every launch date that was decided",
+  "words": [
+   "लॉन्च",
+   "तारीखें",
+   "तय",
+   "हुई",
+   "सब"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Precision Moulds ke saath kya kya dikkat aayi?": {
+  "original": "Precision Moulds ke saath kya kya dikkat aayi?",
+  "language": "hinglish",
+  "english": "What problems have arisen with Precision Moulds?",
+  "rephrased": "What issues came up with Precision Moulds?",
+  "words": [
+   "Precision",
+   "Moulds",
+   "dikkat",
+   "aayi"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "Ishaan ke hamare saath kaam karne ke baare mein sab kuch batao": {
+  "original": "Ishaan ke hamare saath kaam karne ke baare mein sab kuch batao",
+  "language": "hinglish",
+  "english": "Tell me everything about Ishaan working with us",
+  "rephrased": "What can you share about Ishaan working with us",
+  "words": [
+   "Ishaan",
+   "kaam",
+   "saath",
+   "sab"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "पापा के घुटने की सर्जरी कब है?": {
+  "original": "पापा के घुटने की सर्जरी कब है?",
+  "language": "hindi",
+  "english": "When is dad's knee surgery?",
+  "rephrased": "When will dad have knee surgery?",
+  "words": [
+   "पापा",
+   "घुटना",
+   "सर्जरी"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "बैटरी ड्रेन का टारगेट कितना था?": {
+  "original": "बैटरी ड्रेन का टारगेट कितना था?",
+  "language": "hindi",
+  "english": "What was the target for battery drain?",
+  "rephrased": "How much was the battery drain target?",
+  "words": [
+   "बैटरी",
+   "ड्रेन",
+   "टारगेट"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "फ्रेमवर्क्स वाला वीडियो आखिर में कितने का पड़ा?": {
+  "original": "फ्रेमवर्क्स वाला वीडियो आखिर में कितने का पड़ा?",
+  "language": "hindi",
+  "english": "How much did the frameworks video end up costing?",
+  "rephrased": "What was the final cost of the video with frameworks?",
+  "words": [
+   "फ्रेमवर्क्स",
+   "वीडियो",
+   "पड़ा"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "केस्ट्रल ने कितनी वैल्यूएशन ऑफर की?": {
+  "original": "केस्ट्रल ने कितनी वैल्यूएशन ऑफर की?",
+  "language": "hindi",
+  "english": "How much valuation did Kestral offer?",
+  "rephrased": "What valuation did Kestral give?",
+  "words": [
+   "वैल्यूएशन",
+   "Valuation",
+   "ऑफर",
+   "Offer"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "हमारा वकील कौन है?": {
+  "original": "हमारा वकील कौन है?",
+  "language": "hindi",
+  "english": "Who is our lawyer?",
+  "rephrased": "Who is the lawyer for us?",
+  "words": [
+   "वकील",
+   "हमारा"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "चौथे हफ्ते में रिटेंशन कितना था?": {
+  "original": "चौथे हफ्ते में रिटेंशन कितना था?",
+  "language": "hindi",
+  "english": "What was the retention in the fourth week?",
+  "rephrased": "How much retention did we have in week four?",
+  "words": [
+   "रिटेंशन",
+   "Retention",
+   "चौथा",
+   "Fourth",
+   "हफ्ता",
+   "Week"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "लॉन्च वाले दिन कितने साइनअप आए?": {
+  "original": "लॉन्च वाले दिन कितने साइनअप आए?",
+  "language": "hindi",
+  "english": "How many signups came on the launch day?",
+  "rephrased": "How many people signed up on launch day?",
+  "words": [
+   "लॉन्च",
+   "साइनअप",
+   "दिन"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "सना कितना चार्ज करती है?": {
+  "original": "सना कितना चार्ज करती है?",
+  "language": "hindi",
+  "english": "How much does Sana charge?",
+  "rephrased": "What is Sana's fee?",
+  "words": [
+   "सना",
+   "चार्ज"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "दिवाली पर हमने टीम को क्या दिया था?": {
+  "original": "दिवाली पर हमने टीम को क्या दिया था?",
+  "language": "hindi",
+  "english": "What did we give the team on Diwali?",
+  "rephrased": "What did we give the team on Diwali?",
+  "words": [
+   "दिवाली",
+   "टीम",
+   "दिया"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "ऑफिस का किराया कितना है?": {
+  "original": "ऑफिस का किराया कितना है?",
+  "language": "hindi",
+  "english": "What is the office rent?",
+  "rephrased": "How much does the office cost to rent?",
+  "words": [
+   "किराया",
+   "ऑफिस"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "मीरा ने कूरियर का रेट कितना कम करवाया?": {
+  "original": "मीरा ने कूरियर का रेट कितना कम करवाया?",
+  "language": "hindi",
+  "english": "How much did Meera reduce the courier rate?",
+  "rephrased": "How much did Meera lower the courier charge?",
+  "words": [
+   "कूरियर",
+   "रेट",
+   "कम",
+   "करवाया"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ },
+ "वी-हब का डेमो डे कब है?": {
+  "original": "वी-हब का डेमो डे कब है?",
+  "language": "hindi",
+  "english": "When is the V-Hub demo day?",
+  "rephrased": "What is the date of the V-Hub demo day?",
+  "words": [
+   "डेमो",
+   "डे",
+   "demo",
+   "day"
+  ],
+  "said_from": null,
+  "said_to": null,
+  "due_from": null,
+  "due_to": null,
+  "failed": false
+ }
+}

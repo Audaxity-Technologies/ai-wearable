@@ -233,9 +233,12 @@ class Person(StoredModel):
     #: is not duplicated here.
     aliases: list[str] = Field(default_factory=list)
 
-    #: True for the account holder. Set by the user, never inferred: guessing
-    #: would mean deciding whose commitments these are on a name match.
+    #: True for the account holder, as stored: set by the user. With nobody
+    #: set, `PersonService` reads the person carrying the account's own name
+    #: as them - never a similar name, and never if two people share it.
     is_self: bool = False
+    #: They said this is NOT them, so a matching name must not say otherwise.
+    not_self: bool = False
 
     #: Links to an enrolled voiceprint, when there is one. Only ever set for
     #: `is_self`, because only the owner is enrolled - see `models/voice.py`.

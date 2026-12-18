@@ -20,6 +20,20 @@ def build_llm_driver(settings: Settings) -> LLMDriver:
     return FallbackLLMDriver([_one(p, settings) for p in chain])
 
 
+def build_reader_driver(settings: Settings) -> LLMDriver:
+    """For reading a question before searching: short, and somebody is
+    waiting. The small model first, which also leaves the larger models'
+    daily allowance for the answers."""
+    if settings.llm_provider == "fake":
+        return _one("fake", settings)
+    from app.services.fallback import FallbackLLMDriver
+
+    chain = dict.fromkeys(
+        ("groq_small", settings.llm_provider, *settings.llm_fallbacks)
+    )
+    return FallbackLLMDriver([_one(p, settings) for p in chain])
+
+
 def _one(provider: str, settings: Settings) -> LLMDriver:
     if provider == "groq":
         return GroqLLMDriver(

@@ -30,7 +30,7 @@ def _one(provider: str, settings: Settings) -> SpeechDriver:
     if provider == "gemini":
         return GeminiSpeechDriver(
             api_key=settings.gemini_api_key, model=settings.gemini_tts_model,
-            voice=settings.gemini_tts_voice, accent=settings.speech_accent,
+            voice=settings.gemini_tts_voice, language=settings.speech_language,
             base_url=settings.gemini_base_url, timeout_s=settings.speech_timeout_s,
         )
     if provider == "groq":

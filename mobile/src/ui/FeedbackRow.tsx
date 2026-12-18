@@ -87,6 +87,9 @@ export function FeedbackRow({
   return (
     <View style={{ marginTop: space.sm }}>
       <Row>
+        <Text style={[type.dim, { flex: 1 }]}>
+          {said ?? (target === 'draft' ? 'Is this how you would say it?' : 'Was this a good answer?')}
+        </Text>
         <Tap
           accessibilityLabel="Good"
           disabled={send.isPending}
@@ -95,8 +98,8 @@ export function FeedbackRow({
         >
           <Icon
             name="thumb_up"
-            size={18}
-            color={rating === 'up' ? colors.success : colors.textFaint}
+            size={22}
+            color={rating === 'up' ? colors.success : colors.text}
           />
         </Tap>
         <Tap
@@ -107,11 +110,10 @@ export function FeedbackRow({
         >
           <Icon
             name="thumb_down"
-            size={18}
-            color={rating === 'down' ? colors.danger : colors.textFaint}
+            size={22}
+            color={rating === 'down' ? colors.danger : colors.text}
           />
         </Tap>
-        {said ? <Text style={[type.tiny, { flex: 1 }]}>{said}</Text> : null}
       </Row>
 
       {asking ? (
@@ -159,7 +161,11 @@ export function FeedbackRow({
 }
 
 const styles = themed(() => StyleSheet.create({
-  thumb: { padding: space.sm },
+  thumb: {
+    padding: space.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceAlt,
+  },
   chip: {
     backgroundColor: colors.surfaceAlt,
     borderRadius: radius.lg,

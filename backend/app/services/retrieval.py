@@ -64,7 +64,7 @@ from typing import NamedTuple
 from app.core.logging import get_logger, log_event
 from app.core.ranking import Scorer
 from app.core.text import normalise
-from app.core.time_utils import utc_now
+from app.core.time_utils import utc_now, zone_of
 from app.models.analysis import ConversationAnalysis
 from app.models.ask import RetrievalResult, RetrievedItem, SourceKind
 from app.models.domain import Session
@@ -76,7 +76,9 @@ from app.models.utterances import Utterance
 from app.repositories.base import Repository
 from app.services.embeddings.index import VectorIndex, vector_key
 from app.services.memory import STOPWORDS
+from app.services.hindi import searchable
 from app.services.paraphrase import expand, expansions_for
+from app.services.query import QueryReading
 
 logger = get_logger(__name__)
 
@@ -155,6 +157,10 @@ KEYWORD_BOOST = 0.05
 PRIOR_SCALE = 0.05
 #: Matching sentences added to a conversation's quotes.
 EVIDENCE_SPANS = 2
+#: Added when the question names a period and the row falls in it. Larger than
+#: the gap between a good and a middling match, smaller than a whole one:
+#: "what did Priya say yesterday" should still put Priya first.
+TIMELY = 0.2
 
 
 class _Candidate(NamedTuple):
@@ -213,9 +219,21 @@ class RetrievalService:
         *,
         user_id: str | None = None,
         limit: int = DEFAULT_LIMIT,
+        reading: QueryReading | None = None,
+        tz: str = "UTC",
     ) -> RetrievalResult:
+        """`reading` is the question understood (`services/query.py`): its
+        English, another wording, Hindi words and dates. Without one the
+        question is searched exactly as typed."""
         terms = query_terms(query)
-        if not terms:
+        said = due = None
+        if reading is not None:
+            english = query_terms(reading.english)
+            # Names are typed in Roman letters even inside Hindi, so the
+            # original's words stay; they match nothing if they mean nothing.
+            terms = list(dict.fromkeys([*english, *terms]))
+            said, due = reading.said, reading.due
+        if not terms and not (said or due):
             # A question made entirely of stopwords retrieves nothing, and the
             # caller will answer honestly rather than guessing.
             return RetrievalResult(query=query, terms=[])
@@ -250,7 +268,8 @@ class RetrievalService:
         # whether or not they survive the cut.
         scorer = Scorer(
             [candidate.fields for candidate in candidates],
-            query_concepts(terms),
+            query_concepts(terms)
+            + ([sorted(set(hindi))] if (hindi := self._hindi(reading)) else []),
         )
 
         keyword: list[tuple[float, list[str]]] = []
@@ -264,7 +283,9 @@ class RetrievalService:
             keyword.append((total, matched))
 
         semantic = (
-            await self._semantic(query, user_id, candidates)
+            await self._semantic(
+                reading.searches if reading else [query], user_id, candidates
+            )
             if user_id
             else None
         )
@@ -273,10 +294,15 @@ class RetrievalService:
         best_keyword = max((total for total, _ in keyword), default=0.0)
         for candidate, (total, matched) in zip(candidates, keyword, strict=True):
             item = candidate.item
+            timely = self._timely(item, said, due, tz)
             if semantic is None:
-                if total <= 0 and not (candidate.prior_alone and candidate.prior):
+                if (
+                    total <= 0
+                    and not timely
+                    and not (candidate.prior_alone and candidate.prior)
+                ):
                     continue
-                item.score = round(total + candidate.prior, 3)
+                item.score = round(total + candidate.prior + 10 * timely, 3)
             else:
                 similarity, evidence = semantic.get(item.id, (None, []))
                 meant = similarity is not None and similarity >= SEMANTIC_FLOOR
@@ -285,6 +311,7 @@ class RetrievalService:
                     if candidate.needs_meaning
                     else meant
                     or total > 0
+                    or timely
                     or (candidate.prior_alone and candidate.prior)
                 )
                 if not admitted:
@@ -295,7 +322,8 @@ class RetrievalService:
                 item.score = round(
                     (similarity or 0.0)
                     + (KEYWORD_BOOST * total / best_keyword if best_keyword else 0.0)
-                    + PRIOR_SCALE * candidate.prior,
+                    + PRIOR_SCALE * candidate.prior
+                    + TIMELY * timely,
                     3,
                 )
                 if evidence:
@@ -326,10 +354,32 @@ class RetrievalService:
             expansions=expansions_for(terms),
         )
 
+    @staticmethod
+    def _hindi(reading: QueryReading | None) -> list[str]:
+        """Hindi words as one concept: one thing said several ways, not
+        several things to be rewarded separately. Very short ones are parts
+        of other words."""
+        words = reading.words if reading else []
+        return [w for w in (normalise(word) for word in words) if len(w) > 2]
+
+    @staticmethod
+    def _timely(
+        item: RetrievedItem,
+        said: tuple[dt.date, dt.date] | None,
+        due: tuple[dt.date, dt.date] | None,
+        tz: str,
+    ) -> bool:
+        """Is it from, or due in, the period the question names?"""
+        if said and item.kind is SourceKind.CONVERSATION and item.occurred_at:
+            day = item.occurred_at.astimezone(zone_of(tz)).date()
+            if said[0] <= day <= said[1]:
+                return True
+        return bool(due and item.due_date and due[0] <= item.due_date <= due[1])
+
     # --- semantic similarity -----------------------------------------------
 
     async def _semantic(
-        self, query: str, user_id: str, candidates: list[_Candidate]
+        self, queries: list[str], user_id: str, candidates: list[_Candidate]
     ) -> dict[str, tuple[float, list[str]]] | None:
         """item id -> (similarity, best-matching sentences), or `None`.
 
@@ -373,13 +423,18 @@ class RetrievalService:
                 for utterance in await self._utterances.list(user_id=user_id):
                     if utterance.session_id in conversations:
                         key = vector_key("u", utterance.session_id, utterance.id)
-                        texts[key] = utterance.text
+                        texts[key] = searchable(utterance.text)
                         owner[key] = utterance.session_id
                         spans[key] = utterance.text
 
             await self._vectors.sync(user_id, texts)
-            query_vector = await self._vectors.embedder.embed_query(query)
-            similarities = await self._vectors.scores(user_id, query_vector, texts.keys())
+            # A row is as close as its closest wording of the question.
+            similarities: dict[str, float] = {}
+            for query in queries:
+                vector = await self._vectors.embedder.embed_query(query)
+                found = await self._vectors.scores(user_id, vector, texts.keys())
+                for key, value in found.items():
+                    similarities[key] = max(value, similarities.get(key, -1.0))
         except Exception as error:  # noqa: BLE001 - degrade, and say so
             log_event(
                 logger,
@@ -629,6 +684,7 @@ class RetrievalService:
                 ),
                 quotes=task.source_quotes[:3],
                 occurred_at=task.created_at,
+                due_date=task.due_date,
             ),
             fields={
                 TITLE: task.title,

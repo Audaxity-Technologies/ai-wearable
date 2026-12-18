@@ -42,6 +42,7 @@ from app.repositories.base import BlobStore, Repository
 from app.services.actions import ActionEngine
 from app.services.analysis import AnalysisService
 from app.services.follow_ups import FollowUpService
+from app.services.hindi import searchable
 from app.services.memory import MemoryService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
@@ -739,7 +740,7 @@ class PipelineService:
             await self._vectors.sync(
                 session.user_id,
                 {
-                    vector_key("u", session.id, u.id): u.text
+                    vector_key("u", session.id, u.id): searchable(u.text)
                     for u in built
                 },
                 prune=False,

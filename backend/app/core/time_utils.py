@@ -27,6 +27,14 @@ def validate_timezone(tz: str) -> str:
     return tz
 
 
+def zone_of(tz: str) -> ZoneInfo:
+    """The zone, or UTC: a bad zone name must not cost somebody an answer."""
+    try:
+        return ZoneInfo(tz)
+    except Exception:  # noqa: BLE001
+        return ZoneInfo("UTC")
+
+
 def require_aware(value: datetime, field: str) -> datetime:
     """Reject naive datetimes; an offset-less timestamp is ambiguous."""
     if value.tzinfo is None or value.tzinfo.utcoffset(value) is None:

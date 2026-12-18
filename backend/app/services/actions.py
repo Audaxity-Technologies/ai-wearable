@@ -19,11 +19,14 @@ an LLM call and sending needs Gmail, both of which belong to phase 10.
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from app.core.logging import get_logger, log_event
 from app.core.text import normalise
 from app.models.actions import Action, ActionStatus, ActionType
 from app.models.analysis import (
     ACTIONABLE_ACTS,
+    OWNER_GROUP,
     AnalysisItem,
     ConversationAnalysis,
     DateResolution,
@@ -32,6 +35,7 @@ from app.models.analysis import (
 from app.models.domain import Session
 from app.models.tasks import Task
 from app.repositories.base import Repository
+from app.services.people import PersonService
 
 logger = get_logger(__name__)
 
@@ -53,8 +57,14 @@ def action_dedupe_key(action_type: ActionType, title: str, owner: str) -> str:
 
 
 class ActionEngine:
-    def __init__(self, *, actions: Repository[Action]) -> None:
+    def __init__(
+        self,
+        *,
+        actions: Repository[Action],
+        people: PersonService | None = None,
+    ) -> None:
         self._actions = actions
+        self._people = people
 
     async def propose_from_analysis(
         self,
@@ -65,6 +75,11 @@ class ActionEngine:
         if analysis.degraded:
             return []
 
+        me = (
+            await self._people.self_names(session.user_id)
+            if self._people is not None
+            else []
+        )
         existing = await self._actions.list(user_id=session.user_id)
         live_keys = {
             action.dedupe_key
@@ -113,7 +128,9 @@ class ActionEngine:
             if key in live_keys or key in rejected_keys:
                 continue
 
-            action = self._build(item, session, action_type, key, tasks_by_key)
+            action = self._build(
+                item, session, action_type, key, tasks_by_key, me
+            )
             await self._actions.put(action)
             live_keys.add(key)
             proposed.append(action)
@@ -148,6 +165,7 @@ class ActionEngine:
         action_type: ActionType,
         key: str,
         tasks_by_key: dict[str, Task],
+        me: Collection[str],
     ) -> Action:
         from app.services.tasks import task_dedupe_key
 
@@ -170,7 +188,7 @@ class ActionEngine:
             user_id=session.user_id,
             type=action_type,
             title=item.title,
-            reason=self._reason(item, action_type),
+            reason=self._reason(item, me),
             payload=payload,
             source_session_id=session.id,
             source_quote=item.source_quote,
@@ -183,32 +201,20 @@ class ActionEngine:
         )
 
     @staticmethod
-    def _reason(item: AnalysisItem, action_type: ActionType) -> str:
-        """Why this action exists, in the user's own terms.
+    def _reason(item: AnalysisItem, me: Collection[str]) -> str:
+        """Why this is here, said to the person reading it.
 
-        Shown on the approval card. It quotes the conversation rather than
-        asserting something the user has to take on trust.
+        The card already shows the day, the time and the sentence, so this
+        says only whose promise it was: the one thing they cannot see.
         """
+        mine = item.owner.lower() in {"unknown", "self"} or normalise(item.owner) in {
+            normalise(name) for name in me
+        }
         if item.act is SpeechAct.COMMITMENT:
-            who = "You" if item.owner.lower() in {"unknown", "group"} else item.owner
-            basis = f"{who} committed to this"
-        elif item.act is SpeechAct.ASSIGNMENT:
-            basis = f"This was assigned to {item.owner}"
-        else:
-            basis = "This was stated as something that needs to happen"
-
-        when = ""
-        if item.due.resolution is DateResolution.CONFIDENT and item.due.date:
-            when = f", due {item.due.date.isoformat()}"
-        elif item.due.resolution is DateResolution.AMBIGUOUS:
-            raw = item.due.raw or "an unclear date"
-            when = f", due {raw!r} — the exact date needs confirming"
-
-        kind = {
-            ActionType.CALENDAR_EVENT: "a calendar event",
-            ActionType.REMINDER: "a reminder",
-            ActionType.TASK: "a task",
-            ActionType.EMAIL_DRAFT: "an email draft",
-        }[action_type]
-
-        return f"{basis}{when}. Proposing {kind}."
+            if item.owner == OWNER_GROUP:
+                return "You all said you would do this."
+            who = "You" if mine else item.owner
+            return f"{who} said {'you' if mine else 'they'} would do this."
+        if item.act is SpeechAct.ASSIGNMENT:
+            return f"{'You were' if mine else f'{item.owner} was'} asked to do this."
+        return "This came up as something that needs doing."

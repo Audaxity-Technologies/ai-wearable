@@ -47,8 +47,8 @@ import { colors, formatDate, radius, space, type, themed } from '@/ui/theme';
 const SUGGESTIONS = [
   'What did I promise this week?',
   'What is still pending?',
-  'What did we decide about the prototype?',
-  'Did I forget to follow up with anyone?',
+  'Kal maine kya promise kiya tha?',
+  'Is hafte kya pending hai?',
 ];
 
 export default function AskScreen() {
@@ -132,6 +132,21 @@ export default function AskScreen() {
           {ask.isError ? <ErrorBanner message={String(ask.error)} /> : null}
           {micError ? <ErrorBanner message={micError} /> : null}
 
+          <Card>
+            <Text style={type.heading}>Talk it through</Text>
+            <Text style={[type.dim, { marginTop: space.xs }]}>
+              A live conversation, in Hindi or English. Speak, listen, cut in.
+            </Text>
+            <Button
+              title="Start talking"
+              onPress={() => {
+                voice.stop();
+                router.push('/talk');
+              }}
+              style={{ marginTop: space.md }}
+            />
+          </Card>
+
           {/* This screen answers one question at a time. Most real
               recall is a narrowing - "what did Pulkit say", then "and
               last week" - which needs the search to remember what the
@@ -139,7 +154,6 @@ export default function AskScreen() {
           <Card>
             <Row style={{ justifyContent: 'space-between' }}>
               <Text style={type.heading}>Follow-up questions</Text>
-              <Badge label="new" color={colors.accent} />
             </Row>
             <Text style={[type.dim, { marginTop: space.xs }]}>
               Ask, then narrow it: each question keeps the people, days and
@@ -147,6 +161,7 @@ export default function AskScreen() {
             </Text>
             <Button
               title="Open chat"
+              variant="secondary"
               onPress={() => router.push('/chat')}
               style={{ marginTop: space.md }}
             />

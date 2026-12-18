@@ -63,6 +63,7 @@ from app.repositories.base import Repository
 from app.services.feedback import FeedbackService
 from app.services.llm.ask_prompts import ASK_SYSTEM_PROMPT
 from app.services.llm.base import LLMDriver
+from app.services.query import REPLY_IN, Language, language_of
 from app.services.questions import QuestionParser
 
 logger = get_logger(__name__)
@@ -102,7 +103,7 @@ def _has(resolved: ResolvedQuestion, dimension: str) -> bool:
             resolved.person_ids or resolved.person_names or resolved.about_self
         )
     if dimension == "time":
-        return resolved.time_range is not None
+        return resolved.time_range is not None or resolved.due is not None
     if dimension == "place":
         return bool(resolved.place)
     if dimension == "acts":
@@ -122,6 +123,7 @@ def _copy_dimension(
     elif dimension == "time":
         target.time_range = source.time_range
         target.time_phrase = source.time_phrase
+        target.due = source.due
     elif dimension == "place":
         target.place = source.place
     elif dimension == "acts":
@@ -139,6 +141,7 @@ def _clear_dimension(resolved: ResolvedQuestion, dimension: str) -> None:
     elif dimension == "time":
         resolved.time_range = None
         resolved.time_phrase = None
+        resolved.due = None
     elif dimension == "place":
         resolved.place = None
     elif dimension == "acts":
@@ -154,6 +157,8 @@ def _label(resolved: ResolvedQuestion, dimension: str) -> str:
             return ", ".join(resolved.person_names)
         return "you" if resolved.about_self else ""
     if dimension == "time":
+        if resolved.due:
+            return f"due {resolved.due.label}"
         return resolved.time_range.label if resolved.time_range else ""
     if dimension == "place":
         return resolved.place or ""
@@ -301,6 +306,36 @@ def format_utterances(rows: list[dict]) -> str:
     return "\n\n".join(blocks)
 
 
+_DUE_INTRO = {
+    Language.ENGLISH: "Due {when}:",
+    Language.HINGLISH: "{when} tak yeh karna hai:",
+    Language.HINDI: "{when} तक यह करना है:",
+}
+
+
+def due_list(question: str, when: str, rows: list[dict]) -> str:
+    """What falls due in the period asked about, in the words it was filed."""
+    things = dict.fromkeys(
+        str(row.get("item_title") or row.get("text") or "").strip() for row in rows
+    )
+    intro = _DUE_INTRO[language_of(question)].format(when=when)
+    return "\n".join([intro, *(f"• {thing}" for thing in things if thing)])
+
+
+def _cite(number: int, row: dict) -> AnswerSource:
+    return AnswerSource(
+        label=number,
+        kind=SourceKind.CONVERSATION,
+        # The utterance's own id, so a tap lands on the sentence rather
+        # than the top of the conversation.
+        id=str(row.get("id") or row.get("session_id") or ""),
+        title=(row.get("text") or "")[:80],
+        session_id=row.get("session_id") or None,
+        occurred_at=row.get("started_at"),
+        quotes=[(row.get("text") or "").strip()],
+    )
+
+
 CHAT_USER_TEMPLATE = """\
 The user is looking through their own recorded conversations.
 
@@ -426,12 +461,20 @@ class ChatService:
             )
             return await self._finish(thread, turn, state=kept)
 
-        prose, cited, dropped_citations = await self._compose(
-            question=text,
-            filters=filters,
-            rows=answer.utterances,
-            user_id=user_id,
-        )
+        if merged.due is not None:
+            # A list of what is due is the list itself. A model asked "what
+            # do I do tomorrow" reads sentences about other days and says
+            # it found nothing (seen 2026-12-17).
+            prose = due_list(text, merged.due.label, answer.utterances)
+            cited = [_cite(n, r) for n, r in enumerate(answer.utterances, start=1)]
+            dropped_citations: list[int] = []
+        else:
+            prose, cited, dropped_citations = await self._compose(
+                question=text,
+                filters=filters,
+                rows=answer.utterances,
+                user_id=user_id,
+            )
         turn = ChatTurn(
             role=TurnRole.ASSISTANT,
             text=prose or answer.verdict,
@@ -502,7 +545,7 @@ class ChatService:
             filters=described,
             question=question.strip(),
             sources=format_utterances(rows),
-        )
+        ) + REPLY_IN[language_of(question)]
         if self._feedback is not None:
             prompt += await self._feedback.prompt_block(
                 user_id, FeedbackTarget.ANSWER
@@ -533,18 +576,5 @@ class ChatService:
             if not 1 <= number <= len(rows):
                 dropped.append(number)
                 continue
-            row = rows[number - 1]
-            cited.append(
-                AnswerSource(
-                    label=number,
-                    kind=SourceKind.CONVERSATION,
-                    # The utterance's own id, so a tap lands on the
-                    # sentence rather than the top of the conversation.
-                    id=str(row.get("id") or row.get("session_id") or ""),
-                    title=(row.get("text") or "")[:80],
-                    session_id=row.get("session_id") or None,
-                    occurred_at=row.get("started_at"),
-                    quotes=[(row.get("text") or "").strip()],
-                )
-            )
+            cited.append(_cite(number, rows[number - 1]))
         return raw.answer.strip(), cited, dropped

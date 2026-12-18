@@ -17,8 +17,10 @@ worth handing over, judgement is not.
 ## Stage 1: a win on the first day
 
 - [ ] Straight after a talk, show what it caught and offer the next step
-- [ ] Morning brief, pushed. Built, but it reaches no phone yet: no real
-      account has a push token (checked 2026-12-17). Probably needs Firebase
+- [ ] Morning brief on the phone. Built without Firebase: the server keeps what
+      it could not push and the phone asks for it, about every 15 minutes with
+      the app closed. A test notice arrived on
+      the phone, app open and closed (2026-12-17); the morning one is unseen
 - [x] "Close the day", in the evening. Set by the phone itself at 21:00, only
       on days with talks, so it needs no push service
 - [x] Feedback on every answer and draft, turned into preferences it follows
@@ -27,9 +29,13 @@ worth handing over, judgement is not.
 
 - [x] After each talk, a drafted follow-up to the person, sent through the
       phone's share sheet once approved
-- [ ] Chasing: "Priya said she'd send the invoice, 5 days ago. Nudge her?"
-- [ ] WhatsApp beyond the share sheet (needs the Business API, or a decision
-      not to)
+- [x] Chasing: "Priya said she'd send the invoice, 5 days ago. Nudge her?" One
+      draft per late promise, once ever, at most two a day, before the brief
+- [ ] Approving does it: an alarm in the clock app, an entry in the phone's
+      calendar. Built 2026-12-17, not yet tried on a real phone
+- [ ] WhatsApp or the mail app opened with the message written. Built the same
+      day, same caveat. The user still picks the person and presses send:
+      sending for them needs the WhatsApp Business API, or a decision not to
 
 **Measured by:** actions approved per person per week. That number is "half
 the work done for you".
@@ -37,6 +43,10 @@ the work done for you".
 ## Stage 3: it speaks at the right moment
 
 - [ ] Before a meeting, in the ear: what is open with this person
+- [ ] A live spoken conversation with your own memory (Ask, then Start talking).
+      Built 2026-12-17 on Gemini Live, not yet tried on a real phone. It
+      searches, reads tasks and can only put a reminder in Approvals. The
+      always-on recording pauses meanwhile, so its voice is never remembered
 - [ ] The morning brief spoken, and the day closed by talking it through
 
 ## Stage 4: the device, and other people

@@ -104,6 +104,10 @@ class ResolvedQuestion(BaseModel):
     time_range: ResolvedTimeRange | None = None
     time_phrase: str | None = None
 
+    #: The period something is DUE in ("what do I have tomorrow"), as
+    #: opposed to `time_range`, when it was said.
+    due: ResolvedTimeRange | None = None
+
     place: str | None = None
 
     #: Which speech acts the question implies. Empty means "any", which is
@@ -115,6 +119,8 @@ class ResolvedQuestion(BaseModel):
     #: Content words left after the question words, names and time phrases
     #: are removed. What a text filter matches on.
     terms: list[str] = Field(default_factory=list)
+    #: The question worded for a search on meaning (`services/query.py`).
+    searches: list[str] = Field(default_factory=list)
 
     # --- honesty ---
     clarifications: list[Clarification] = Field(default_factory=list)
@@ -136,6 +142,7 @@ class ResolvedQuestion(BaseModel):
                 self.person_ids,
                 self.about_self,
                 self.time_range,
+                self.due,
                 self.place,
                 self.acts,
                 self.actionable_only,
@@ -161,6 +168,8 @@ class ResolvedQuestion(BaseModel):
             parts.append("by you")
         if self.time_range:
             parts.append(self.time_range.label)
+        if self.due:
+            parts.append(f"due {self.due.label}")
         if self.place:
             parts.append(f"at {self.place}")
         if self.terms:

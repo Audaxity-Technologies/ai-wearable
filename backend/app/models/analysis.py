@@ -182,6 +182,17 @@ class RawItem(_NullMeansDefault):
         ),
     )
 
+    @field_validator("act", mode="before")
+    @classmethod
+    def unknown_act_is_discussion(cls, value: Any) -> Any:
+        """A label outside the list costs that item its label, not the whole
+        conversation its tasks. Discussion is the act that claims nothing."""
+        if isinstance(value, str):
+            value = value.strip().lower()
+            if value not in {act.value for act in SpeechAct}:
+                return SpeechAct.DISCUSSION
+        return value
+
     @field_validator("title", "source_quote")
     @classmethod
     def not_blank(cls, value: str) -> str:

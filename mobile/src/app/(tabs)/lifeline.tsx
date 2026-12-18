@@ -47,7 +47,7 @@ function addDays(date: string, n: number): string {
 }
 
 function longDate(date: string): string {
-  return parse(date).toLocaleDateString(undefined, {
+  return parse(date).toLocaleDateString('en-IN', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
@@ -121,7 +121,7 @@ function WeekStrip({
         return (
           <Tap key={d} onPress={() => onPick(d)} style={[styles.weekDay, on && styles.weekDayOn]}>
             <Text style={[styles.weekName, on && { color: colors.onInk }]}>
-              {parsed.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2).toUpperCase()}
+              {parsed.toLocaleDateString('en-IN', { weekday: 'short' }).slice(0, 2).toUpperCase()}
             </Text>
             <Text style={[styles.weekNum, on && { color: colors.onInk }]}>{parsed.getDate()}</Text>
             <View
@@ -273,7 +273,7 @@ function MonthGrid({
     ...Array.from({ length: lead }, () => null),
     ...Array.from({ length: daysIn }, (_, i) => iso(new Date(cursor.getFullYear(), cursor.getMonth(), i + 1))),
   ];
-  const month = cursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const month = cursor.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
   const shift = (n: number) => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + n, 1));
   const monthTalks = cells.reduce((sum, d) => sum + (d ? byDate.get(d)?.talks ?? 0 : 0), 0);
 
@@ -366,7 +366,7 @@ function LifeGrid({
       if (!month || month.key !== key) {
         month = {
           key,
-          label: parse(day.date).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }),
+          label: parse(day.date).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
           days: [],
         };
         out.push(month);

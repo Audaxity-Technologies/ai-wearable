@@ -29,6 +29,7 @@ from app.models.actions import Action
 from app.models.tasks import Task, TaskStatus
 from app.models.users import User
 from app.services.auth import AuthService
+from app.services.notices import Notice
 from app.services.notifications import (
     NotificationKind,
     PushMessage,
@@ -125,6 +126,7 @@ class BriefingService:
         tasks: TaskService,
         actions,  # ApprovalService; imported lazily to avoid a cycle
         push,  # ExpoPushDriver | NullPushDriver
+        notices=None,  # NoticeService; what could not be pushed
         insights=None,  # InsightService; optional so the briefing still
         # builds for callers that do not wire it.
     ) -> None:
@@ -132,6 +134,7 @@ class BriefingService:
         self._tasks = tasks
         self._actions = actions
         self._push = push
+        self._notices = notices
         self._insights = insights
 
     # --- briefing ---------------------------------------------------------
@@ -175,23 +178,18 @@ class BriefingService:
 
     async def send_briefing(self, user: User) -> PushResult:
         briefing = await self.build(user)
-        tokens = await self._auth.push_tokens_for(user.id)
-        if not tokens:
-            log_event(logger, "briefing.no_devices", user_id=user.id)
-            return PushResult()
-
-        result = await self._push.send(
+        result = await self._deliver(
+            user.id,
             PushMessage(
-                to=tokens,
+                to=[],
                 title=f"{briefing.greeting} — {briefing.headline()}",
                 body=briefing.body(),
                 data={
                     "kind": NotificationKind.DAILY_BRIEFING.value,
                     "route": "/tasks",
                 },
-            )
+            ),
         )
-        await self._prune(result)
         log_event(
             logger,
             "briefing.sent",
@@ -228,14 +226,11 @@ class BriefingService:
         record, and the user still presses the button. That tap is the
         consent, and it is what keeps this from being covert recording.
         """
-        tokens = await self._auth.push_tokens_for(user.id)
-        if not tokens:
-            return PushResult()
-
         detail = reason.strip() or "Tap to start recording."
-        result = await self._push.send(
+        result = await self._deliver(
+            user.id,
             PushMessage(
-                to=tokens,
+                to=[],
                 title="Start recording?",
                 body=detail,
                 data={
@@ -247,15 +242,13 @@ class BriefingService:
                 sound="default",
                 priority="high",
                 channel_id="wake",
-            )
+            ),
         )
-        await self._prune(result)
         log_event(
             logger,
             "wake.requested",
             user_id=user.id,
             source=source,
-            devices=len(tokens),
             sent=result.sent,
         )
         return result
@@ -276,23 +269,40 @@ class BriefingService:
         """
         if count <= 0:
             return PushResult()
-        tokens = await self._auth.push_tokens_for(user_id)
-        if not tokens:
-            return PushResult()
-
         title, body = self._describe(count, actions or [])
-        result = await self._push.send(
+        return await self._deliver(
+            user_id,
             PushMessage(
-                to=tokens,
+                to=[],
                 title=title,
                 body=body,
                 data={
                     "kind": NotificationKind.ACTIONS_READY.value,
                     "route": "/approvals",
                 },
-            )
+            ),
+            session_id=actions[0].source_session_id if actions else None,
         )
-        await self._prune(result)
+
+    async def _deliver(
+        self, user_id: str, message: PushMessage, *, session_id: str | None = None
+    ) -> PushResult:
+        """Push it, or leave it for the phone to collect. Never both."""
+        result = PushResult()
+        if tokens := await self._auth.push_tokens_for(user_id):
+            result = await self._push.send(message.model_copy(update={"to": tokens}))
+            await self._prune(result)
+        if result.sent == 0 and self._notices is not None:
+            await self._notices.add(
+                Notice(
+                    user_id=user_id,
+                    kind=message.data["kind"],
+                    title=message.title,
+                    body=message.body,
+                    route=message.data["route"],
+                    session_id=session_id,
+                )
+            )
         return result
 
     @staticmethod

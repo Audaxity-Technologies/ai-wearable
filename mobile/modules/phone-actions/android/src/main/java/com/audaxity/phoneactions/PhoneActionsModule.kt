@@ -1,0 +1,123 @@
+package com.audaxity.phoneactions
+
+import android.content.ActivityNotFoundException
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.Settings
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+/**
+ * What an approval does on the phone, using the apps already on it.
+ *
+ * No accounts and no keys: the clock app rings, the phone's calendar (and
+ * whatever it syncs with, usually Google) holds the event, and WhatsApp or
+ * the mail app opens with the message written. Those two cannot be sent
+ * without the user's tap, which is WhatsApp's rule as well as ours.
+ */
+class PhoneActionsModule : Module() {
+  private val context: Context
+    get() = appContext.reactContext ?: error("App context unavailable")
+
+  override fun definition() = ModuleDefinition {
+    Name("AudaxityPhoneActions")
+
+    Function("setClockAlarm") { hour: Int, minute: Int, label: String ->
+      open(
+        Intent(AlarmClock.ACTION_SET_ALARM)
+          .putExtra(AlarmClock.EXTRA_HOUR, hour)
+          .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+          .putExtra(AlarmClock.EXTRA_MESSAGE, label)
+          .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+      )
+    }
+
+    /** The calendar's name once added, or null when there is none to add to. */
+    AsyncFunction("addCalendarEvent") { title: String, begin: Double, end: Double, zone: String, notes: String, remindMinutes: Int ->
+      addEvent(title, begin.toLong(), end.toLong(), zone, notes, remindMinutes)
+    }
+
+    Function("openWhatsApp") { text: String ->
+      listOf("com.whatsapp", "com.whatsapp.w4b").any {
+        open(Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(it).putExtra(Intent.EXTRA_TEXT, text))
+      }
+    }
+
+    Function("openEmail") { subject: String, body: String ->
+      open(
+        Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+          .putExtra(Intent.EXTRA_SUBJECT, subject)
+          .putExtra(Intent.EXTRA_TEXT, body)
+      )
+    }
+
+    Function("openAppSettings") {
+      open(
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+          .setData(Uri.fromParts("package", context.packageName, null))
+      )
+    }
+
+    Function("watchNotices") { baseUrl: String, token: String -> Notices.watch(context, baseUrl, token) }
+    Function("stopNotices") { Notices.stop(context) }
+    AsyncFunction("checkNotices") { Notices.check(context) }
+  }
+
+  private fun open(intent: Intent): Boolean = try {
+    val activity = appContext.currentActivity
+    if (activity != null) activity.startActivity(intent)
+    else context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+  } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
+
+  private fun addEvent(title: String, begin: Long, end: Long, zone: String, notes: String, remindMinutes: Int): String? {
+    val (id, name) = calendar() ?: return null
+    val resolver = context.contentResolver
+    val uri = resolver.insert(CalendarContract.Events.CONTENT_URI, ContentValues().apply {
+      put(CalendarContract.Events.CALENDAR_ID, id)
+      put(CalendarContract.Events.TITLE, title)
+      put(CalendarContract.Events.DESCRIPTION, notes)
+      put(CalendarContract.Events.DTSTART, begin)
+      put(CalendarContract.Events.DTEND, end)
+      put(CalendarContract.Events.EVENT_TIMEZONE, zone)
+      put(CalendarContract.Events.HAS_ALARM, 1)
+    }) ?: return null
+    resolver.insert(CalendarContract.Reminders.CONTENT_URI, ContentValues().apply {
+      put(CalendarContract.Reminders.EVENT_ID, ContentUris.parseId(uri))
+      put(CalendarContract.Reminders.MINUTES, remindMinutes)
+      put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
+    })
+    return name
+  }
+
+  /** The one the user most likely looks at: visible and theirs to write,
+   *  a synced Google one before one that lives only on this phone. */
+  private fun calendar(): Pair<Long, String>? {
+    val columns = arrayOf(
+      CalendarContract.Calendars._ID,
+      CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+      CalendarContract.Calendars.ACCOUNT_TYPE,
+      CalendarContract.Calendars.IS_PRIMARY,
+    )
+    val where = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ${CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR} AND ${CalendarContract.Calendars.VISIBLE} = 1"
+    var best: Pair<Long, String>? = null
+    var bestScore = -1
+    context.contentResolver.query(CalendarContract.Calendars.CONTENT_URI, columns, where, null, null)?.use { rows ->
+      while (rows.moveToNext()) {
+        val google = rows.getString(2) == "com.google"
+        val primary = rows.getInt(3) == 1
+        val score = (if (google) 2 else 0) + (if (primary) 1 else 0)
+        if (score > bestScore) {
+          bestScore = score
+          best = rows.getLong(0) to (rows.getString(1) ?: "your calendar")
+        }
+      }
+    }
+    return best
+  }
+}

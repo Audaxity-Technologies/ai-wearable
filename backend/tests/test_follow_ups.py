@@ -193,10 +193,12 @@ async def test_drafts_follow_what_the_user_asked_for(container, llm, session):
 async def test_the_text_can_be_edited_then_marked_sent_once(client, container, llm, session):
     [action] = await draft(container, llm, session, reply())
     url = f"/v1/actions/{action.id}"
-    edited = await client.patch(url, json={"message": "Deck on Friday!"})
+    edited = await client.patch(url, params={"user_id": "u1"}, json={"message": "Deck on Friday!"})
     assert edited.json()["payload"]["message"] == "Deck on Friday!"
-    assert (await client.patch(url, json={"message": "  "})).status_code == 422
-    sent = (await client.post(f"{url}/approve")).json()
+    assert (await client.patch(url, params={"user_id": "u1"}, json={"message": "  "})).status_code == 422
+    stranger = await client.post(f"{url}/approve", params={"user_id": "u2"})
+    assert stranger.status_code == 404
+    sent = (await client.post(f"{url}/approve", params={"user_id": "u1"})).json()
     assert sent["status"] == "executed"
     assert sent["execution_result"] == "You sent this to Rahul from your phone."
 

@@ -74,6 +74,12 @@ class PushOutcome(BaseModel):
 # --- accounts -------------------------------------------------------------
 
 
+async def _undelivered(auth: AuthServiceDep, user_id: str) -> str:
+    if await auth.devices_for(user_id):
+        return "Your phone will collect it at its next check."
+    return "No device registered for notifications."
+
+
 @router.post(
     "/auth/register",
     response_model=UserResponse,
@@ -182,7 +188,7 @@ async def wake(
         sent=result.sent,
         failed=result.failed,
         detail=(
-            "No device registered for notifications."
+            await _undelivered(auth, user_id)
             if not result.sent and not result.failed
             else "; ".join(result.errors[:2])
         ),
@@ -220,7 +226,7 @@ async def send_briefing(
         sent=result.sent,
         failed=result.failed,
         detail=(
-            "No device registered for notifications."
+            await _undelivered(auth, user_id)
             if not result.sent and not result.failed
             else "; ".join(result.errors[:2])
         ),

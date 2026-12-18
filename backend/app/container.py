@@ -44,15 +44,19 @@ from app.services.auth import AuthService
 from app.services.briefing import BriefingService
 from app.services.ask import AskService
 from app.services.llm.base import LLMDriver
-from app.services.llm.factory import build_llm_driver
+from app.services.live import LiveService
+from app.services.llm.factory import build_llm_driver, build_reader_driver
 from app.services.executors import build_executors, build_google_executors
 from app.services.google import GoogleOAuthService
 from app.services.feedback import FeedbackService
 from app.services.follow_ups import FollowUpService
 from app.services.graph import GraphService
+from app.services.chasing import ChasingService
+from app.services.notices import Notice, NoticeService
 from app.services.memory import MemoryService
 from app.services.rejections import RejectionService
 from app.services.notifications import ExpoPushDriver, NullPushDriver
+from app.services.query import QueryReader
 from app.services.retrieval import RetrievalService
 from app.services.pipeline import PipelineService
 from app.services.sessions import SessionService
@@ -109,10 +113,13 @@ class Container:
     graph_service: GraphService
     review_service: ReviewService
     action_engine: ActionEngine
+    notice_service: NoticeService
+    chasing_service: ChasingService
     feedback_service: FeedbackService
     approval_service: ApprovalService
     retrieval_service: RetrievalService
     ask_service: AskService
+    live_service: LiveService
     speech_service: SpeechService
     auth_service: AuthService
     google_oauth: GoogleOAuthService
@@ -231,9 +238,17 @@ def build_container(
         rejections=rejection_service,
         graph=graph_service,
     )
-    person_service = PersonService(people=people_repo)
+    person_service = PersonService(people=people_repo, users=users_repo)
     utterance_service = UtteranceService(utterances=utterances_repo)
+    # A test's own model is for answering; reading with it would eat the
+    # response the test scripted.
+    query_reader = QueryReader(
+        llm=None if llm is not None else build_reader_driver(settings)
+    )
     question_parser = QuestionParser(
+        reader=query_reader,
+        vectors=vectors,
+        tasks=tasks_repo,
         people=person_service,
         utterances=utterance_service,
         sessions=sessions_repo,
@@ -255,6 +270,7 @@ def build_container(
         utterances=utterances_repo,
         tasks=tasks_repo,
         analyses=analyses_repo,
+        people=person_service,
     )
     task_service = TaskService(tasks=tasks_repo, people=person_service)
     loop_reviews_repo: Repository[LoopReview] = repo("loop_reviews", LoopReview)
@@ -269,7 +285,7 @@ def build_container(
         utterances=utterances_repo,
         task_records=tasks_repo,
     )
-    action_engine = ActionEngine(actions=actions_repo)
+    action_engine = ActionEngine(actions=actions_repo, people=person_service)
     voice_service = VoiceService(
         profiles=voice_profiles_repo,
         driver=build_speaker_embedding_driver(settings),
@@ -296,7 +312,7 @@ def build_container(
         else build_executors(tasks=tasks_repo)
     )
     approval_service = ApprovalService(
-        actions=actions_repo, executors=executors
+        actions=actions_repo, executors=executors, tasks=task_service
     )
 
     retrieval_service = RetrievalService(
@@ -311,7 +327,10 @@ def build_container(
         profile=profile_repo,
     )
     ask_service = AskService(
-        retrieval=retrieval_service, driver=llm_driver, feedback=feedback_service
+        retrieval=retrieval_service,
+        driver=llm_driver,
+        feedback=feedback_service,
+        reader=query_reader,
     )
     experience_service = ExperienceService(
         experiences=experiences_repo,
@@ -338,7 +357,23 @@ def build_container(
     push_driver = (
         ExpoPushDriver() if settings.push_provider == "expo" else NullPushDriver()
     )
+    live_service = LiveService(
+        settings=settings,
+        retrieval=retrieval_service,
+        tasks=tasks_repo,
+        actions=actions_repo,
+    )
+    notice_service = NoticeService(
+        notices=repo("notices", Notice), sessions=sessions_repo
+    )
+    chasing_service = ChasingService(
+        tasks=tasks_repo,
+        actions=actions_repo,
+        sessions=sessions_repo,
+        people=person_service,
+    )
     briefing_service = BriefingService(
+        notices=notice_service,
         auth=auth_service,
         tasks=task_service,
         actions=approval_service,
@@ -423,6 +458,9 @@ def build_container(
         graph_service=graph_service,
         review_service=review_service,
         action_engine=action_engine,
+        notice_service=notice_service,
+        chasing_service=chasing_service,
+        live_service=live_service,
         feedback_service=feedback_service,
         approval_service=approval_service,
         retrieval_service=retrieval_service,

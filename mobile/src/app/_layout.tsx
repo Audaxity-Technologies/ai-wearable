@@ -40,8 +40,9 @@ import {
   readIntent,
 } from '@/notifications/push';
 import { hasPendingShare, onShared } from '@/../modules/share-intent';
-import { useHydrateSession, useIsSignedIn } from '@/store/session';
-import { useHydrateSettings, useSettings } from '@/store/settings';
+import { phone } from '@/../modules/phone-actions';
+import { useHydrateSession, useIsSignedIn, useSession } from '@/store/session';
+import { normaliseBaseUrl, useHydrateSettings, useSettings } from '@/store/settings';
 import { useWakeStore } from '@/store/wake';
 import { applyScheme, colors, currentScheme, font, paletteFor, themeVersion } from '@/ui/theme';
 
@@ -188,6 +189,27 @@ export default function RootLayout() {
     if (hasPendingShare()) router.push('/save');
   }, [signedIn, sessionReady, router]);
 
+  /**
+   * Notifications without a push service: the phone asks the server itself.
+   *
+   * Android's job does it every 15 minutes or so with the app closed. While
+   * this is running, which includes every recording, it is twice a minute.
+   */
+  const token = useSession((state) => state.token);
+  useEffect(() => {
+    if (!settingsReady || !sessionReady || !phone) return;
+    const actions = phone;
+    if (!token || !baseUrl) {
+      actions.stopNotices();
+      return;
+    }
+    actions.watchNotices(normaliseBaseUrl(baseUrl), token);
+    const check = () => void actions.checkNotices().catch(() => undefined);
+    check();
+    const timer = setInterval(check, 30_000);
+    return () => clearInterval(timer);
+  }, [settingsReady, sessionReady, token, baseUrl]);
+
   // A notification tapped while the app was closed is delivered here.
   useEffect(() => {
     if (!settingsReady || !sessionReady || handled.current) return;
@@ -272,6 +294,7 @@ export default function RootLayout() {
                 app: an undeclared route still renders, just with no title
                 and no place in the stack. */}
             <Stack.Screen name="chat" options={{ title: 'Chat' }} />
+            <Stack.Screen name="talk" options={{ title: 'Talk' }} />
             <Stack.Screen name="saved" options={{ title: 'Saved' }} />
             <Stack.Screen
               name="brief/[id]"

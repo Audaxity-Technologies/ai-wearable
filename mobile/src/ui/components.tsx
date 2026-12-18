@@ -43,9 +43,18 @@ export function Badge({
   );
 }
 
+/** What people call them. The stored names are the extractor's. */
+const ACT_WORDS: Record<string, string> = {
+  commitment: 'promise',
+  assignment: 'asked to do',
+  requirement: 'needed',
+  suggestion: 'idea',
+  discussion: 'talked about',
+};
+
 /** A speech-act chip. The colour carries the distinction the product is built on. */
 export function ActBadge({ act }: { act: string }) {
-  return <Badge label={act} color={actColors[act] ?? colors.textDim} />;
+  return <Badge label={ACT_WORDS[act] ?? act} color={actColors[act] ?? colors.textDim} />;
 }
 
 export function Button({

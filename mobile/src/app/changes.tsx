@@ -39,11 +39,11 @@ import {
   Row,
   Screen,
 } from '../ui/components';
-import { colors, space, type } from '../ui/theme';
+import { colors, formatDay, space, type } from '../ui/theme';
 
 function day(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleDateString(undefined, {
+  return new Date(iso).toLocaleDateString('en-IN', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -53,7 +53,7 @@ function day(iso: string | null | undefined): string {
 /** The interesting attribute, when there is one. */
 function valueOf(memory: MemoryResponse): string | null {
   return (
-    memory.attributes?.due_date ??
+    (memory.attributes?.due_date ? formatDay(memory.attributes.due_date) : null) ??
     memory.attributes?.owner ??
     null
   );

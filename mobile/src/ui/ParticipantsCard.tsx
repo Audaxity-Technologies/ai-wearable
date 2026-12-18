@@ -23,20 +23,41 @@ import { Text } from './Text';
 
 import { useAddParticipant, useRemoveParticipant } from '../api/hooks';
 import type { Participation } from '../api/types';
+import { useIsMe } from '../store/useIsMe';
 import { Badge, Button, Card, Row } from './components';
 import { colors, radius, space, type } from './theme';
 
 export function ParticipantsCard({
   sessionId,
   participants,
+  heard = [],
 }: {
   sessionId: string;
   participants: Participation[];
+  /** Names the conversation itself suggests were there. Offered, not assumed. */
+  heard?: string[];
 }) {
   const add = useAddParticipant(sessionId);
   const remove = useRemoveParticipant(sessionId);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+
+  const isMe = useIsMe();
+  const offered = heard.filter(
+    (h) => !participants.some((p) => p.name.toLowerCase() === h.toLowerCase()) && !isMe(h),
+  );
+
+  const addNamed = useCallback(
+    async (who: string) => {
+      setError(null);
+      try {
+        await add.mutateAsync({ name: who });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      }
+    },
+    [add],
+  );
 
   const submit = useCallback(async () => {
     const trimmed = name.trim();
@@ -113,6 +134,20 @@ export function ParticipantsCard({
         </>
       )}
 
+      {offered.length > 0 ? (
+        <Row style={{ marginTop: space.md, gap: space.sm, flexWrap: 'wrap' }}>
+          {offered.map((who) => (
+            <Button
+              key={who}
+              title={`${who} was here`}
+              variant="secondary"
+              onPress={() => void addNamed(who)}
+              disabled={busy}
+            />
+          ))}
+        </Row>
+      ) : null}
+
       <Row style={{ marginTop: space.md, gap: space.sm }}>
         <TextInput
           value={name}
@@ -148,8 +183,8 @@ export function ParticipantsCard({
           the app now knows who said each sentence. It does not. */}
       <Text style={[type.tiny, { marginTop: space.md }]}>
         A name records that they were here, not who said which sentence.
-        Spelling is forgiving — &ldquo;Pull kit&rdquo; finds the Pulkit you
-        already have.
+        Spelling is forgiving: &ldquo;Pria&rdquo; finds the Priya you already
+        have.
       </Text>
     </Card>
   );

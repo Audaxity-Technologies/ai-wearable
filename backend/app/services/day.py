@@ -38,6 +38,9 @@ from zoneinfo import ZoneInfo
 from app.core.text import normalise
 from app.core.time_utils import utc_now, validate_timezone
 from app.models.analysis import (
+    OWNER_GROUP,
+    OWNER_SELF,
+    OWNER_UNKNOWN,
     ACTIONABLE_ACTS,
     ConversationAnalysis,
     DateResolution,
@@ -68,6 +71,7 @@ from app.models.status import SessionStatus
 from app.models.tasks import Task, TaskStatus
 from app.models.utterances import Utterance
 from app.repositories.base import Repository
+from app.services.people import PersonService
 
 #: How long a silence may be before a stretch is broken in two.
 #:
@@ -176,7 +180,9 @@ class DayService:
         utterances: Repository[Utterance],
         tasks: Repository[Task],
         analyses: Repository[ConversationAnalysis] | None = None,
+        people: PersonService | None = None,
     ) -> None:
+        self._people = people
         self._sessions = sessions
         self._segments = segments
         self._utterances = utterances
@@ -265,6 +271,11 @@ class DayService:
             )
         return out
 
+    async def _my_names(self, user_id: str) -> set[str]:
+        if self._people is None:
+            return set()
+        return {normalise(n) for n in await self._people.self_names(user_id)}
+
     async def recap(
         self,
         *,
@@ -301,6 +312,7 @@ class DayService:
         )
 
         session_ids = {arc.session_id for arc in ring.arcs}
+        me = await self._my_names(user_id)
         if self._analyses is not None and session_ids:
             sessions = await self._session_index(session_ids)
             for analysis in await self._analyses.list():
@@ -318,7 +330,11 @@ class DayService:
                         quote=item.source_quote,
                         due=item.due.date,
                     )
+                    mine = _is_mine(item.owner, me)
                     if item.act is SpeechAct.COMMITMENT:
+                        (recap.commitments if mine else recap.promised).append(moment)
+                    elif item.act is SpeechAct.ASSIGNMENT and mine and me:
+                        # Asked OF the user: theirs to do, like a promise.
                         recap.commitments.append(moment)
                     elif item.act is SpeechAct.DECISION:
                         recap.decisions.append(moment)
@@ -329,7 +345,9 @@ class DayService:
             if day_start <= task.created_at < day_end and task.is_open:
                 recap.still_open.append(task.title)
 
-        for bucket in (recap.commitments, recap.decisions, recap.asks):
+        for bucket in (
+            recap.commitments, recap.promised, recap.decisions, recap.asks
+        ):
             bucket.sort(key=lambda moment: moment.when)
         return recap
 
@@ -396,7 +414,8 @@ class DayService:
                 for item in analysis.items:
                     if item.act.value in LIFELINE_ACTS:
                         items.append(LifelineItem(
-                            act=item.act.value, title=item.title, quote=item.source_quote))
+                            act=item.act.value, title=item.title,
+                            quote=item.source_quote, owner=item.owner))
             branches.append(LifelineBranch(
                 session_id=sid,
                 title=(session.title if session else None) or (analysis.title if analysis else None),
@@ -419,6 +438,7 @@ class DayService:
             gaps.append(LifelineGap(start=branches[-1].end, end=moment))
 
         all_items = [i for b in branches for i in b.items]
+        me = await self._my_names(user_id)
         return LifelineDay(
             date=target,
             tz=tz,
@@ -428,7 +448,11 @@ class DayService:
             gaps=gaps,
             talks=len(branches),
             talk_s=round(sum(b.talk_s for b in branches), 1),
-            promises=sum(1 for i in all_items if i.act == SpeechAct.COMMITMENT.value),
+            promises=sum(
+                1
+                for i in all_items
+                if i.act == SpeechAct.COMMITMENT.value and _is_mine(i.owner, me)
+            ),
             decisions=sum(1 for i in all_items if i.act == SpeechAct.DECISION.value),
             asks=sum(1 for i in all_items if i.act == SpeechAct.ASSIGNMENT.value),
             people=[p.name for p in ring.people if p.present],
@@ -464,11 +488,15 @@ class DayService:
             row.talk_s += session.duration_s or 0.0
             session_day[session.id] = day
         if self._analyses is not None:
+            me = await self._my_names(user_id)
             for analysis in await self._analyses.list():
                 day = session_day.get(analysis.session_id)
                 if day is not None:
                     by_day[day].promises += sum(
-                        1 for i in analysis.items if i.act is SpeechAct.COMMITMENT)
+                        1
+                        for i in analysis.items
+                        if i.act is SpeechAct.COMMITMENT and _is_mine(i.owner, me)
+                    )
         out: list[LifeDay] = []
         day = first
         while day <= today:
@@ -805,6 +833,16 @@ class DayService:
         # Timed first and in order; the undated tail is listed beside the dial.
         plans.sort(key=lambda plan: (plan.at_min is None, plan.at_min or 0.0))
         return plans
+
+
+def _is_mine(owner: str, me: set[str]) -> bool:
+    """Whether a promise is the user's. Until we know who they are, every
+    promise is taken as theirs, as it always was: hiding one is worse."""
+    return (
+        not me
+        or owner in (OWNER_SELF, OWNER_GROUP, OWNER_UNKNOWN, "")
+        or normalise(owner) in me
+    )
 
 
 def _roll_up_places(arcs: list[DayArc]) -> list[DayPlace]:

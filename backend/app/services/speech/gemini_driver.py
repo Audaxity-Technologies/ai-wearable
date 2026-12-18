@@ -3,7 +3,7 @@
 `gemini-3.8-flash-tts`, because Minutes measured it on 2026-12-13: about 5 s a
 request, against a flat ~48 s for the preview model, whose time was queueing
 rather than synthesis. It also speaks Hindi and Hinglish, which Orpheus does
-not, and follows a short style instruction - which is how the accent is set.
+not.
 
 REST over httpx, like the Gemini LLM driver: no SDK to install.
 """
@@ -36,7 +36,7 @@ class GeminiSpeechDriver:
         api_key: str,
         model: str = "gemini-3.8-flash-tts",
         voice: str = "Sulafat",
-        accent: str = "Indian English",
+        language: str = "en-IN",
         base_url: str = "https://generativelanguage.googleapis.com/v1beta",
         timeout_s: float = 60.0,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -44,7 +44,7 @@ class GeminiSpeechDriver:
         self._api_key = api_key
         self._model = model
         self._voice = voice
-        self._accent = accent
+        self._language = language
         self._base_url = base_url.rstrip("/")
         self._timeout_s = timeout_s
         self._transport = transport
@@ -52,17 +52,21 @@ class GeminiSpeechDriver:
     async def synthesize(self, text: str) -> SpeechResult:
         if not self._api_key:
             raise SpeechError("GEMINI_API_KEY is not set", retryable=False)
-        # One short "Say ...:" line. Gemini reads a longer instruction
-        # aloud (measured: it spoke the rules), and a chattier one made it
-        # add a "hmm" the answer never had.
-        instruction = f"Say warmly, in a natural {self._accent} voice:"
+        # The answer and nothing else. Any instruction in the text risks
+        # being read out: "Say warmly, in a natural Indian English voice:"
+        # was, before every answer (measured 2026-12-17: 5.8 s of audio for
+        # a sentence that takes 2.2). The accent is a setting instead; Hindi
+        # script is left to the model, which recognises it.
+        speech: dict[str, object] = {
+            "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self._voice}}
+        }
+        if self._language and not any("\u0900" <= c <= "\u097f" for c in text):
+            speech["languageCode"] = self._language
         payload = {
-            "contents": [{"parts": [{"text": f"{instruction}\n{text}"}]}],
+            "contents": [{"parts": [{"text": text}]}],
             "generationConfig": {
                 "responseModalities": ["AUDIO"],
-                "speechConfig": {
-                    "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self._voice}}
-                },
+                "speechConfig": speech,
             },
         }
         try:

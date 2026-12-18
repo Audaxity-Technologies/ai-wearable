@@ -40,7 +40,7 @@ import {
   colors,
   font,
   formatDuration,
-  formatTime,
+  formatWhen,
   radius,
   space,
   statusLabel,
@@ -250,11 +250,6 @@ export default function RecordScreen() {
               <Text style={{ color: colors.textDim }}>. Nothing urgent, a good day to listen.</Text>
             )}
           </Text>
-          {brief?.headline && waiting.length ? (
-            <Text style={[type.dim, { marginTop: space.sm }]} numberOfLines={2}>
-              {brief.headline}
-            </Text>
-          ) : null}
         </Appear>
 
         {status.error ? <ErrorBanner message={status.error} /> : null}
@@ -527,7 +522,7 @@ export default function RecordScreen() {
                       {s.title ?? 'Untitled conversation'}
                     </Text>
                     <Text style={type.tiny}>
-                      {formatTime(s.started_at)} · {formatDuration(s.duration_s)} ·{' '}
+                      {formatWhen(s.started_at)} · {formatDuration(s.duration_s)} ·{' '}
                       {statusLabel(s.status)}
                     </Text>
                   </View>

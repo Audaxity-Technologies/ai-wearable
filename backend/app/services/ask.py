@@ -32,13 +32,12 @@ from __future__ import annotations
 
 import json
 import re
-from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError as PydanticValidationError
 
 from app.core.logging import get_logger, log_event
 from app.core.text import extract_json_object
-from app.core.time_utils import utc_now
+from app.core.time_utils import utc_now, zone_of
 from app.models.ask import (
     AnswerSource,
     AskMode,
@@ -59,6 +58,7 @@ from app.services.llm.ask_prompts import (
     format_sources,
 )
 from app.services.llm.base import LLMDriver
+from app.services.query import REPLY_IN, Language, QueryReader, language_of
 from app.services.retrieval import RetrievalService
 
 logger = get_logger(__name__)
@@ -66,10 +66,41 @@ logger = get_logger(__name__)
 NO_MATCH_ANSWER = (
     "I don't have anything about that in your conversations yet."
 )
+NOTHING_FOUND = {
+    Language.ENGLISH: NO_MATCH_ANSWER,
+    Language.HINGLISH: "Iske baare mein aapki baaton mein abhi kuch nahi mila.",
+    Language.HINDI: "इसके बारे में आपकी बातों में अभी कुछ नहीं मिला।",
+}
 NO_PRECEDENT_ANSWER = (
     "I haven't seen you face this before, so I can't tell you what your "
     "own experience says about it."
 )
+#: Found, but no model could write it up. Said in the question's language.
+FOUND_ONLY = {
+    Language.ENGLISH: (
+        "I found where this came up, but could not write the answer just "
+        "now. Here is what was said."
+    ),
+    Language.HINGLISH: (
+        "Yeh baat kahan hui thi woh mil gaya, par abhi jawab nahi likh "
+        "paaya. Jo kaha gaya tha woh neeche hai."
+    ),
+    Language.HINDI: (
+        "यह बात कहाँ हुई थी वह मिल गया, पर अभी जवाब नहीं लिख पाया। "
+        "जो कहा गया था वह नीचे है।"
+    ),
+}
+NOT_FACED = {
+    Language.ENGLISH: NO_PRECEDENT_ANSWER,
+    Language.HINGLISH: (
+        "Maine aapko pehle aisi situation mein nahi dekha, isliye aapke "
+        "apne experience se kuch nahi bata sakta."
+    ),
+    Language.HINDI: (
+        "मैंने आपको पहले ऐसी स्थिति में नहीं देखा, इसलिए आपके अपने अनुभव से "
+        "कुछ नहीं बता सकता।"
+    ),
+}
 
 #: Curly quotes pair unambiguously; straight ones pair by position (every
 #: second one closes). Single quotes are left alone: they are apostrophes far
@@ -97,7 +128,9 @@ class AskService:
         retrieval: RetrievalService,
         driver: LLMDriver,
         feedback: FeedbackService | None = None,
+        reader: QueryReader | None = None,
     ) -> None:
+        self._reader = reader or QueryReader(llm=None)
         self._feedback = feedback
         self._retrieval = retrieval
         self._driver = driver
@@ -111,12 +144,18 @@ class AskService:
         limit: int = 8,
         mode: AskMode = AskMode.AUTO,
     ) -> AskResult:
+        reading = await self._reader.read(question, tz=tz)
+        language = reading.language
+        # The original decides first: the rewrite can turn "what did I say I
+        # should do" into something that looks like asking for advice.
         mode = intent.resolve(mode, question)
         retrieved = await self._retrieval.retrieve(
-            question, user_id=user_id, limit=limit
+            question, user_id=user_id, limit=limit, reading=reading, tz=tz
         )
         if mode is AskMode.ADVICE:
-            return await self._advise(question, retrieved, tz=tz, user_id=user_id)
+            return await self._advise(
+                question, retrieved, tz=tz, user_id=user_id, language=language
+            )
 
         if retrieved.is_empty:
             log_event(
@@ -127,20 +166,20 @@ class AskService:
             )
             return AskResult(
                 question=question,
-                answer=NO_MATCH_ANSWER,
+                answer=NOTHING_FOUND[language],
                 grounded=False,
                 confident=False,
                 retrieved_count=0,
             )
 
-        now = utc_now().astimezone(self._zone(tz))
+        now = utc_now().astimezone(zone_of(tz))
         user_prompt = ASK_USER_TEMPLATE.format(
             today=now.date().isoformat(),
             weekday=now.strftime("%A"),
             tz=tz,
             question=question.strip(),
             sources=format_sources(retrieved.items),
-        ) + await self._preferences(user_id)
+        ) + REPLY_IN[language] + await self._preferences(user_id)
 
         try:
             response = await self._driver.complete_json(
@@ -171,7 +210,7 @@ class AskService:
         )
         return AskResult(
             question=question,
-            answer=raw.answer.strip() or NO_MATCH_ANSWER,
+            answer=raw.answer.strip() or NOTHING_FOUND[language],
             grounded=bool(sources),
             confident=raw.confident and bool(sources),
             sources=sources,
@@ -190,10 +229,11 @@ class AskService:
         *,
         tz: str,
         user_id: str | None,
+        language: Language = Language.ENGLISH,
     ) -> AskResult:
         def no_precedent(**extra) -> AskResult:
             return AskResult(
-                question=question, answer=NO_PRECEDENT_ANSWER, grounded=False,
+                question=question, answer=NOT_FACED[language], grounded=False,
                 confident=False, retrieved_count=len(retrieved.items),
                 mode=AskMode.ADVICE.value, no_precedent=True, **extra,
             )
@@ -202,11 +242,11 @@ class AskService:
             log_event(logger, "advice.no_match", user_id=user_id)
             return no_precedent()
 
-        now = utc_now().astimezone(self._zone(tz))
+        now = utc_now().astimezone(zone_of(tz))
         user_prompt = ADVISE_USER_TEMPLATE.format(
             today=now.date().isoformat(), weekday=now.strftime("%A"), tz=tz,
             question=question.strip(), sources=format_sources(retrieved.items),
-        ) + await self._preferences(user_id)
+        ) + REPLY_IN[language] + await self._preferences(user_id)
         try:
             response = await self._driver.complete_json(
                 system=ADVISE_SYSTEM_PROMPT, user=user_prompt
@@ -237,7 +277,7 @@ class AskService:
             log_event(logger, "advice.uncited", dropped_citations=len(dropped))
             return no_precedent(**meta)
 
-        answer = raw.answer.strip() or NO_PRECEDENT_ANSWER
+        answer = raw.answer.strip() or NOT_FACED[language]
         unverified, sources = self._check_quotes(answer, sources, retrieved)
         log_event(
             logger, "advice.answered",
@@ -291,13 +331,6 @@ class AskService:
         if self._feedback is None:
             return ""
         return await self._feedback.prompt_block(user_id, FeedbackTarget.ANSWER)
-
-    @staticmethod
-    def _zone(tz: str) -> ZoneInfo:
-        try:
-            return ZoneInfo(tz)
-        except Exception:  # pragma: no cover - defensive
-            return ZoneInfo("UTC")
 
     @staticmethod
     def _parse(
@@ -364,10 +397,7 @@ class AskService:
         """
         return AskResult(
             question=question,
-            answer=(
-                "I found relevant conversations but could not generate an "
-                "answer just now. The sources below are what matched."
-            ),
+            answer=FOUND_ONLY[language_of(question)],
             grounded=False,
             confident=False,
             sources=[

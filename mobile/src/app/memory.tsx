@@ -55,7 +55,8 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
-import { colors, formatDate, radius, space, type, themed } from '@/ui/theme';
+import { useIsMe } from '@/store/useIsMe';
+import { colors, formatDate, formatDay, radius, space, type, themed } from '@/ui/theme';
 
 const FILTERS: { label: string; kind?: MemoryKind; conflicts?: boolean }[] = [
   { label: 'All' },
@@ -65,7 +66,20 @@ const FILTERS: { label: string; kind?: MemoryKind; conflicts?: boolean }[] = [
   { label: 'Conflicts', conflicts: true },
 ];
 
+/** The stored sentence is written for searching ("Arjun committed to: Book
+ *  Goa tickets"). Under a title that already says what, say only who. */
+function plainly(content: string, name: string, isMe: (who: string) => boolean): string {
+  const text = content.replace(/ \(due \d{4}-\d{2}-\d{2}\)/, '');
+  const promised = text.match(/^(.+?) committed to: /);
+  if (promised) return `${isMe(promised[1]) ? 'You' : promised[1]} promised this.`;
+  const asked = text.match(/ — assigned to (.+)$/);
+  if (asked) return `${isMe(asked[1]) ? 'You were' : `${asked[1]} was`} asked to do this.`;
+  if (text === `Decided: ${name}`) return 'Decided.';
+  return text;
+}
+
 export default function MemoryScreen() {
+  const isMe = useIsMe();
   const [index, setIndex] = useState(0);
   const filter = FILTERS[index];
   const memories = useMemories(filter.kind, filter.conflicts ?? false);
@@ -217,12 +231,13 @@ export default function MemoryScreen() {
                   {memory.name}
                 </Text>
                 <Text style={[type.dim, { marginTop: space.xs }]}>
-                  {memory.content}
+                  {/* The day is on its own line below, said properly. */}
+                  {plainly(memory.content, memory.name, isMe)}
                 </Text>
 
                 {memory.attributes.due_date ? (
                   <Text style={[type.dim, { marginTop: space.xs }]}>
-                    due {memory.attributes.due_date}
+                    due {formatDay(memory.attributes.due_date)}
                   </Text>
                 ) : null}
 

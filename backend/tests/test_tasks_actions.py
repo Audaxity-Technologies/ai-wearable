@@ -318,7 +318,7 @@ async def test_every_action_carries_a_reason_and_its_quote(
     )
     action = actions[0]
     assert action.reason
-    assert "2026-11-20" in action.reason
+    assert action.payload["date"] == "2026-11-20" and "would do this" in action.reason
     assert action.source_quote
     assert action.source_session_id == session.id
 
@@ -344,7 +344,7 @@ async def test_ambiguous_dates_are_flagged_not_guessed(
     action = actions[0]
     assert action.needs_clarification
     assert "date" not in action.payload
-    assert "needs confirming" in action.reason
+    assert action.payload["due_raw"]
 
 
 async def test_the_same_action_is_not_proposed_twice(

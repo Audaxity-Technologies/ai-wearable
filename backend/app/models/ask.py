@@ -44,6 +44,8 @@ class RetrievedItem(BaseModel):
     content: str
     quotes: list[str] = Field(default_factory=list)
     occurred_at: dt.datetime | None = None
+    #: A task's deadline, so "what is due tomorrow" can be answered by date.
+    due_date: dt.date | None = None
     #: With an embedder: similarity, plus a bounded keyword boost, plus
     #: priors as tie-breakers. Without: field-weighted BM25 plus priors
     #: (corroboration, a contradiction, recency, task intent). Comparable

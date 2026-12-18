@@ -53,9 +53,10 @@ import { FeedbackRow } from '@/ui/FeedbackRow';
 import { colors, radius, space, type, themed } from '@/ui/theme';
 
 const SUGGESTIONS = [
-  'what did I commit to last week',
-  'what did Pulkit say yesterday',
-  'what was decided at the office',
+  'what did I promise last week',
+  'kal maine kya promise kiya tha?',
+  'what was decided yesterday',
+  'kal kya karna hai?',
 ];
 
 /** Shown when the thread arrived from the day ring with a window already

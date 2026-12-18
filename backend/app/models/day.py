@@ -240,6 +240,8 @@ class DayRecap(BaseModel):
 
     #: What the owner took on.
     commitments: list[RecapMoment] = Field(default_factory=list)
+    #: What somebody else said they would do. Not the user's promise.
+    promised: list[RecapMoment] = Field(default_factory=list)
     #: What was settled.
     decisions: list[RecapMoment] = Field(default_factory=list)
     #: What someone else was asked for.
@@ -257,7 +259,11 @@ class DayRecap(BaseModel):
         people to swipe it away, and takes the useful ones with it.
         """
         return not (
-            self.commitments or self.decisions or self.asks or self.still_open
+            self.commitments
+            or self.promised
+            or self.decisions
+            or self.asks
+            or self.still_open
         )
 
 
@@ -273,6 +279,7 @@ class LifelineItem(BaseModel):
     act: str
     title: str
     quote: str
+    owner: str = ""
 
 
 class LifelineBranch(BaseModel):

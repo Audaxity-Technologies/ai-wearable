@@ -17,6 +17,7 @@ import {
   useHealth,
   useVoiceStatus,
 } from '@/api/hooks';
+import { phone } from '@/../modules/phone-actions';
 import { useSession } from '@/store/session';
 import { AudaxityApi } from '@/api/client';
 import { requestPlacePermission } from '@/recording/place';
@@ -169,6 +170,28 @@ export default function SettingsScreen() {
             <Text style={type.tiny}>seconds per segment (10–300)</Text>
           </Card>
 
+
+          {phone ? (
+            <Card>
+              <Text style={type.heading}>Keep recording in your pocket</Text>
+              <Text style={[type.dim, { marginTop: space.xs }]}>
+                Recording carries on in other apps and with the screen locked.
+                Some phones, Oppo, OnePlus and Realme among them, still close
+                apps to save battery. Two settings stop that, and only you can
+                change them:
+              </Text>
+              <Text style={[type.body, { marginTop: space.sm }]}>
+                1. Battery usage: allow background activity.{'\n'}
+                2. Recent apps: open the menu on Audaxity and lock it.
+              </Text>
+              <Button
+                title="Open app settings"
+                variant="secondary"
+                onPress={() => phone?.openAppSettings()}
+                style={{ marginTop: space.md }}
+              />
+            </Card>
+          ) : null}
 
           <Card>
             <Row style={{ justifyContent: 'space-between' }}>

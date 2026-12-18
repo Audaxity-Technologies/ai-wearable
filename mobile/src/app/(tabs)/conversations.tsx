@@ -23,6 +23,7 @@ import {
   formatDate,
   formatDuration,
   formatTime,
+  languageName,
   space,
   statusLabel,
   type,
@@ -116,9 +117,8 @@ function Fragment({
               {session.title ?? 'Untitled conversation'}
             </Text>
             <Text style={[type.dim, { marginTop: space.xs }]}>
-              {formatDuration(session.duration_s)} · {session.segment_count}{' '}
-              segment{session.segment_count === 1 ? '' : 's'}
-              {session.language ? ` · ${session.language}` : ''}
+              {formatDuration(session.duration_s)}
+              {session.language ? ` · ${languageName(session.language)}` : ''}
             </Text>
             {session.status === 'failed' && session.error ? (
               <Text style={[type.dim, { marginTop: space.xs, color: colors.danger }]}>

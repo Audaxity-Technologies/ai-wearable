@@ -64,7 +64,7 @@ function Moment({ moment }: { moment: RecapMoment }) {
       <Text style={type.body}>{moment.title}</Text>
       {moment.due ? (
         <Text style={[type.tiny, { color: colors.accent }]}>
-          due {localDate(moment.due).toLocaleDateString(undefined, {
+          due {localDate(moment.due).toLocaleDateString('en-IN', {
             day: 'numeric',
             month: 'short',
           })}
@@ -111,6 +111,7 @@ export default function RecapScreen() {
   const nothing =
     data &&
     data.commitments.length === 0 &&
+    !data.promised?.length &&
     data.decisions.length === 0 &&
     data.asks.length === 0 &&
     data.still_open.length === 0;
@@ -131,7 +132,7 @@ export default function RecapScreen() {
               ? 'Today'
               : offset === 1
                 ? 'Yesterday'
-                : target.toLocaleDateString(undefined, {
+                : target.toLocaleDateString('en-IN', {
                     weekday: 'long',
                     day: 'numeric',
                     month: 'short',
@@ -183,6 +184,11 @@ export default function RecapScreen() {
               title="You said you would"
               note="Commitments you made yourself."
               moments={data.commitments}
+            />
+            <Section
+              title="Others said they would"
+              note="Worth a nudge if they go quiet."
+              moments={data.promised ?? []}
             />
             <Section
               title="Settled"

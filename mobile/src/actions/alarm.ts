@@ -44,6 +44,7 @@
  */
 
 import { Linking, Platform } from 'react-native';
+import { phone } from '@/../modules/phone-actions';
 import { clockCanRepresent } from './alarmDate';
 
 /** Android's public alarm-clock intent. */
@@ -107,6 +108,12 @@ export async function setAlarm(request: AlarmRequest): Promise<AlarmOutcome> {
   if (Platform.OS !== 'android') return 'unsupported-platform';
   if (!clockCanRepresent(request)) return 'unsupported-date';
 
+  if (phone) {
+    return phone.setClockAlarm(request.hour, request.minute, request.message)
+      ? 'sent'
+      : 'no-clock-app';
+  }
+  // An installed build from before the native module.
   try {
     await Linking.sendIntent(ACTION_SET_ALARM, [
       { key: EXTRA_HOUR, value: request.hour },

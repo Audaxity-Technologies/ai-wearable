@@ -35,7 +35,7 @@ class StubRetrieval:
     def __init__(self, *items: RetrievedItem) -> None:
         self.items = list(items)
 
-    async def retrieve(self, question, *, user_id=None, limit=8):
+    async def retrieve(self, question, *, user_id=None, limit=8, **_):
         return RetrievalResult(query=question, items=[i.model_copy() for i in self.items])
 
 

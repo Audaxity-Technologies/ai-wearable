@@ -99,6 +99,8 @@ _HINDI_MERIDIEM: dict[str, str] = {
     "raat": "pm", "रात": "pm", "رات": "pm",
 }
 
+_NIGHT = frozenset({"raat", "रात", "رات"})
+
 #: Leading words that carry no date information.
 #
 # The lookahead keeps the preposition when a bare number follows. "at 6"
@@ -114,6 +116,75 @@ _NUMBER_WORDS: dict[str, int] = {
     "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
     "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
 }
+
+
+#: Hindi day words -> the English the rules below already understand. Whole
+#: words only, matched by spaces: `\b` is wrong for Devanagari, whose vowel
+#: signs are not letters to `re`.
+_HINDI_DAYS: dict[str, str] = {
+    spelling: english
+    for english, spellings in {
+        "tomorrow": "कल kal",
+        "day after tomorrow": "परसों परसो parso parson",
+        "today": "आज aaj",
+        "monday": "सोमवार somvar somwar somvaar somwaar",
+        "tuesday": "मंगलवार मंगल mangalvar mangalwar mangalvaar mangalwaar",
+        "wednesday": "बुधवार बुध budhvar budhwar budhvaar budhwaar",
+        "thursday": "गुरुवार गुरूवार वीरवार बृहस्पतिवार guruvar guruwar guruvaar guruwaar veervar",
+        "friday": "शुक्रवार shukravar shukrawar shukravaar shukrawaar",
+        "saturday": "शनिवार shanivar shaniwar shanivaar shaniwaar",
+        "sunday": "रविवार इतवार संडे ravivar raviwar ravivaar raviwaar itvar itwar itvaar",
+        "january": "जनवरी", "february": "फरवरी फ़रवरी", "march": "मार्च",
+        "april": "अप्रैल", "may": "मई", "june": "जून", "july": "जुलाई",
+        "august": "अगस्त", "september": "सितंबर सितम्बर", "october": "अक्टूबर अक्तूबर",
+        "november": "नवंबर नवम्बर", "december": "दिसंबर दिसम्बर",
+        "monday ": "मंडे", "friday ": "फ्राइडे फ़्राइडे", "saturday ": "सैटरडे",
+        "tuesday ": "ट्यूज़डे ट्यूजडे", "wednesday ": "वेडनेसडे", "thursday ": "थर्सडे",
+        "next": "अगले अगली अगला agle agli agla",
+        "this": "इस is iss",
+        "week": "हफ्ते हफ़्ते हफ्ता सप्ताह hafte hafta",
+        "month": "महीने महीना mahine mahina",
+        # "by": carries nothing once the day is known.
+        "": "तक को tak ko",
+    }.items()
+    for spelling in spellings.split()
+}
+
+#: Before an hour: half past, quarter past, quarter to.
+_QUARTERS = {
+    "साढ़े": 30, "साढे": 30, "साड़े": 30, "sadhe": 30, "saadhe": 30, "sade": 30, "saade": 30,
+    "सवा": 15, "sava": 15, "sawa": 15,
+    "पौने": -15, "paune": -15, "pone": -15,
+}
+#: Hours with the half already inside the word.
+_HALF_HOURS = {
+    "डेढ़": (1, 30), "डेढ": (1, 30), "dedh": (1, 30), "derh": (1, 30),
+    "ढाई": (2, 30), "dhai": (2, 30), "dhaai": (2, 30),
+}
+
+
+def _from_hindi(text: str) -> str:
+    """Hindi day words in English; hours and times of day are left alone."""
+    # The same letter can be one code point or two ("ढ़"), and a transcript
+    # holds either.
+    for whole, parts in (("ढ़", "ढ़"), ("ड़", "ड़"), ("फ़", "फ़"), ("ज़", "ज़")):
+        text = text.replace(parts, whole)
+    count = rf"(\d+|{'|'.join(sorted(HINDI_HOURS, key=len, reverse=True))})"
+    units = {
+        "day": "दिन|दिनों|din", "week": "हफ्ते|हफ़्ते|हफ्तों|hafte|hafton",
+        "month": "महीने|महीनों|mahine|mahino",
+    }
+    for unit, words in units.items():
+        match = re.search(
+            rf"(?<!\S){count}\s+(?:{words})\s+(?:में|बाद|के अंदर|mein|me|baad|ke andar)(?!\S)",
+            text,
+        )
+        if match:
+            token = match.group(1)
+            number = int(token) if token.isdigit() else HINDI_HOURS[token]
+            text = _strip(text, match) + f" in {number} {unit}s"
+    words = [_HINDI_DAYS.get(word, word) for word in text.split()]
+    return re.sub(r"\s+", " ", " ".join(words)).strip()
 
 
 @dataclass(frozen=True)
@@ -188,6 +259,8 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
         hour = int(match.group(1))
         part = match.group(2)
         if 1 <= hour <= 12:
+            if part == "night" and hour == 12:
+                return time(0, 0), _strip(text, match), True
             if part == "morning":
                 hour = hour % 12
             elif hour != 12:
@@ -203,32 +276,54 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
     # not, and a deadline parser that knows "kal" but not "छे बजे" only
     # looks finished.
     hour_names = "|".join(sorted(HINDI_HOURS, key=len, reverse=True))
-    match = re.search(rf"\b(\d{{1,2}}|{hour_names})\s*{_BAJE}", text)
+    quarters = "|".join(sorted(_QUARTERS, key=len, reverse=True))
+    halves = "|".join(sorted(_HALF_HOURS, key=len, reverse=True))
+    match = re.search(
+        rf"(?:(?<!\S)({quarters})\s+)?"
+        rf"(?:(?<![\w:.])(\d{{1,2}})(?:[:.](\d{{2}}))?|(?<!\S)({hour_names}|{halves}))\s*{_BAJE}",
+        text,
+    )
     if match:
-        token = match.group(1)
-        hour = int(token) if token.isdigit() else HINDI_HOURS[token]
-        if 1 <= hour <= 12:
+        quarter, digits, minutes, word = match.groups()
+        if digits:
+            hour, minute = int(digits), int(minutes or 0)
+        elif word in _HALF_HOURS:
+            hour, minute = _HALF_HOURS[word]
+        else:
+            hour, minute = HINDI_HOURS[word], 0
+        if quarter:
+            # "Paune chhe" is a quarter to six.
+            shift = _QUARTERS[quarter]
+            if shift < 0:
+                hour, minute = (hour - 1) or 12, 60 + shift
+            else:
+                minute = shift
+        if 1 <= hour <= 12 and minute < 60:
             # Which half of the day? Only a Hindi time-of-day word in the
             # same phrase can say. Without one, "छे बजे" is exactly as
             # ambiguous as a bare "at six" in English, and turning an
             # evening interview into a morning one is the error that
             # actually costs something.
-            meridiem = next(
+            part = next(
                 (
-                    half
-                    for word, half in _HINDI_MERIDIEM.items()
-                    if re.search(rf"\b{word}\b", text)
+                    word
+                    for word in _HINDI_MERIDIEM
+                    if re.search(rf"(?<!\S){word}(?!\S)", text)
                 ),
                 None,
             )
             rest = _strip(text, match)
-            if meridiem == "pm":
-                return time((hour % 12) + 12, 0), rest, False
-            if meridiem == "am":
-                return time(hour % 12, 0), rest, False
+            if part in _NIGHT and (hour == 12 or hour <= 4):
+                # "Raat 2 baje" is two in the morning. Which DAY that falls
+                # on is another matter ("kal raat 2 baje"), so the app asks.
+                return time(hour % 12, minute), rest, True
+            if part and _HINDI_MERIDIEM[part] == "pm":
+                return time((hour % 12) + 12, minute), rest, False
+            if part:
+                return time(hour % 12, minute), rest, False
             # No part of day given: return the hour but keep it vague, so
             # the app asks instead of inventing an AM or a PM.
-            return time(hour, 0), rest, True
+            return time(hour, minute), rest, True
 
     # "at 6", "by 5", "around 7" - a bare English hour.
     #
@@ -307,7 +402,7 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
         # Hinglish, for the same reason as the day words below: real speech
         # mixes them into one sentence, and a vague Hindi time of day should
         # keep the date while refusing to pretend to a clock time.
-        r"|subah|shaam|raat|dopahar)\b",
+        r"|subah|shaam|raat|dopahar)\b|सुबह|शाम|रात|दोपहर",
         text,
     )
     if match:
@@ -344,7 +439,7 @@ def resolve_due(raw: str | None, anchor: datetime) -> ResolvedDate:
     if raw is None or not raw.strip():
         return ResolvedDate(None, None, DateResolution.NONE)
 
-    text = _clean(raw)
+    text = _clean(_from_hindi(_clean(raw)))
     if not text:
         return ResolvedDate(None, None, DateResolution.NONE)
 
@@ -411,6 +506,16 @@ def resolve_due(raw: str | None, anchor: datetime) -> ResolvedDate:
             if not year and value < today:
                 value = _month_day(today.year + 1, month, int(day)) or value
             return done(value, DateResolution.CONFIDENT)
+
+    # --- "5 tareekh", "15 तारीख": the next time that day of the month comes --
+    match = re.search(r"(?<!\S)(\d{1,2})\s+(?:tareekh|tarikh|taarikh|तारीख|तारीख़)", text)
+    if match:
+        day = int(match.group(1))
+        year, month = today.year, today.month
+        if day < today.day:
+            year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+        value = _month_day(year, month, day)
+        return done(value, DateResolution.CONFIDENT if value else DateResolution.AMBIGUOUS)
 
     # --- day offsets -------------------------------------------------------
     #

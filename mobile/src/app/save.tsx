@@ -194,7 +194,7 @@ export default function SaveScreen() {
               value={note}
               onChangeText={setNote}
               multiline
-              placeholder="For the lease conversation with Pulkit…"
+              placeholder="For the lease conversation with the landlord…"
               placeholderTextColor={colors.textFaint}
               style={[styles.input, { minHeight: 64, marginTop: space.md }]}
             />

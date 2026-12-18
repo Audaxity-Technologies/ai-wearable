@@ -89,7 +89,7 @@ function localDate(iso: string): Date {
 function stripLabel(summary: DaySummary, index: number): string {
   if (index === 0) return 'Today';
   if (index === 1) return 'Yest';
-  return localDate(summary.date).toLocaleDateString(undefined, {
+  return localDate(summary.date).toLocaleDateString('en-IN', {
     weekday: 'short',
   });
 }
@@ -372,7 +372,7 @@ function isoAt(ring: DayRing, minute: number): string {
 }
 
 function weekday(iso: string): string {
-  return localDate(iso).toLocaleDateString(undefined, { weekday: 'short' });
+  return localDate(iso).toLocaleDateString('en-IN', { weekday: 'short' });
 }
 
 function placeColourAt(ring: DayRing, index: number): string {
