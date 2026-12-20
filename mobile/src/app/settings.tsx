@@ -1,4 +1,5 @@
 import { useRouter } from 'expo-router';
+import { HOSTED_SERVER } from '@/config/server';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -69,14 +70,17 @@ export default function SettingsScreen() {
     await settings.set({ capturePlace: granted });
     setPlaceNote(detail);
   };
+  const [ownServer, setOwnServer] = useState(false);
   const [probe, setProbe] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
   const [saved, setSaved] = useState(false);
 
   async function save() {
     const seconds = Math.min(300, Math.max(10, Number(segment) || 45));
+    const chosen = normaliseBaseUrl(baseUrl) || HOSTED_SERVER;
     await settings.set({
-      baseUrl: normaliseBaseUrl(baseUrl),
+      baseUrl: chosen,
+      serverChosen: chosen !== HOSTED_SERVER,
       userId: userId.trim() || 'dev-user',
       segmentSeconds: seconds,
     });
@@ -118,12 +122,24 @@ export default function SettingsScreen() {
       >
         <ScrollView contentContainerStyle={styles.container}>
           <Card>
-            <Text style={type.heading}>Server address</Text>
+            <Text style={type.heading}>Server</Text>
             <Text style={[type.dim, { marginTop: space.xs }]}>
-              Your phone cannot reach &ldquo;localhost&rdquo;. Use the
-              computer&rsquo;s address on this Wi-Fi network, or a tunnel URL.
-              Start the backend with --host 0.0.0.0 so it accepts connections
-              from the network.
+              {baseUrl === HOSTED_SERVER
+                ? 'Audaxity’s own server. Nothing to set up.'
+                : `Your own server: ${baseUrl}`}
+            </Text>
+            {!ownServer ? (
+              <Button
+                title="Use my own server"
+                variant="ghost"
+                onPress={() => setOwnServer(true)}
+                style={{ marginTop: space.sm }}
+              />
+            ) : (
+            <>
+            <Text style={[type.dim, { marginTop: space.sm }]}>
+              For development: a computer on this Wi-Fi, started with
+              --host 0.0.0.0. Your phone cannot reach &ldquo;localhost&rdquo;.
             </Text>
             <TextInput
               value={baseUrl}
@@ -152,6 +168,20 @@ export default function SettingsScreen() {
             {probe ? (
               <Text style={[type.dim, { marginTop: space.md }]}>{probe}</Text>
             ) : null}
+            {baseUrl !== HOSTED_SERVER ? (
+              <Button
+                title="Back to Audaxity’s server"
+                variant="ghost"
+                onPress={() => {
+                  setBaseUrl(HOSTED_SERVER);
+                  void settings.set({ baseUrl: HOSTED_SERVER, serverChosen: false });
+                  setOwnServer(false);
+                }}
+                style={{ marginTop: space.sm }}
+              />
+            ) : null}
+            </>
+            )}
           </Card>
 
           <Card>
@@ -168,6 +198,12 @@ export default function SettingsScreen() {
               style={styles.input}
             />
             <Text style={type.tiny}>seconds per segment (10–300)</Text>
+            <Button
+              title={saved ? 'Saved' : 'Save'}
+              variant="secondary"
+              onPress={() => void save()}
+              style={{ marginTop: space.sm }}
+            />
           </Card>
 
 

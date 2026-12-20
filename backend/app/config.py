@@ -35,7 +35,7 @@ TranscriptionMode = Literal["translate", "transcribe"]
 LLMProvider = Literal["groq", "groq_small", "gemini", "fake"]
 SpeechProvider = Literal["gemini", "groq", "fake", "none"]
 #: "none" is a supported mode, not a failure: retrieval runs on keywords alone.
-EmbeddingProvider = Literal["local", "fake", "none"]
+EmbeddingProvider = Literal["local", "gemini", "fake", "none"]
 PushProvider = Literal["expo", "none"]
 
 
@@ -71,6 +71,9 @@ class Settings(BaseSettings):
     #: in the clear there (pgvector cannot search sealed vectors), unlike
     #: the file index - see services/embeddings/pg_index.py.
     vector_backend: Literal["file", "pgvector"] = "file"
+    #: Where audio is kept. "postgres" for a host whose disk is wiped on
+    #: every restart, as free ones are.
+    blob_backend: Literal["file", "postgres"] = "file"
     #: postgresql://user:password@host:5432/dbname
     database_url: str = ""
     groq_api_key: str = ""
@@ -97,6 +100,9 @@ class Settings(BaseSettings):
     #: The memory bench's winner. Changing it re-embeds everything on the
     #: next query per user, because vectors from two models do not compare.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    #: For EMBEDDING_PROVIDER=gemini, where torch will not fit (a free host).
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_embedding_dimensions: int = 768
     #: What bge was trained to see in front of a question (and nothing in
     #: front of a passage). Blank it for models trained without one.
     embedding_query_prefix: str = (

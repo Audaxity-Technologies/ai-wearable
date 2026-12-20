@@ -138,3 +138,67 @@ class LocalBlobStore:
                 return 0
 
         return await asyncio.to_thread(_measure)
+
+
+BLOB_SCHEMA = """
+CREATE TABLE IF NOT EXISTS blobs (
+    key   text  PRIMARY KEY,
+    data  bytea NOT NULL,
+    size  integer NOT NULL
+);
+"""
+
+
+class PostgresBlobStore(LocalBlobStore):
+    """Audio kept in the database, for a host that wipes its disk.
+
+    Free hosts restart often and lose their files each time; a recording
+    uploaded just before one would be gone before it was transcribed. Sealed
+    with the same cipher, per user, as on disk. `size` is the stored size,
+    as the file store reports it.
+    """
+
+    def __init__(self, store, *, cipher: Cipher | None = None) -> None:  # noqa: ANN001
+        self._store = store
+        self._cipher = cipher or NullCipher()
+        self._ready = False
+
+    async def _run(self, work):  # noqa: ANN001, ANN202
+        if not self._ready:
+            await self._store.run(lambda conn: conn.execute(BLOB_SCHEMA))
+            self._ready = True
+        return await self._store.run(work)
+
+    async def put(self, key: str, data: bytes) -> str:
+        sealed = self._cipher_for(key).seal(data)
+        await self._run(
+            lambda conn: conn.execute(
+                "INSERT INTO blobs (key, data, size) VALUES (%s, %s, %s) "
+                "ON CONFLICT (key) DO UPDATE SET data = EXCLUDED.data, size = EXCLUDED.size",
+                (key, sealed, len(sealed)),
+            )
+        )
+        return key
+
+    async def get(self, key: str) -> bytes:
+        row = await self._run(
+            lambda conn: conn.execute("SELECT data FROM blobs WHERE key = %s", (key,)).fetchone()
+        )
+        if row is None:
+            raise NotFoundError(f"Audio blob not found: {key}")
+        return self._cipher_for(key).open(bytes(row[0]))
+
+    async def delete(self, key: str) -> bool:
+        cursor = await self._run(
+            lambda conn: conn.execute("DELETE FROM blobs WHERE key = %s", (key,))
+        )
+        return cursor.rowcount > 0
+
+    async def exists(self, key: str) -> bool:
+        return await self.size(key) > 0
+
+    async def size(self, key: str) -> int:
+        row = await self._run(
+            lambda conn: conn.execute("SELECT size FROM blobs WHERE key = %s", (key,)).fetchone()
+        )
+        return int(row[0]) if row else 0

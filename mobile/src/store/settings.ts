@@ -1,15 +1,16 @@
 /**
  * App settings, persisted on the device.
  *
- * `baseUrl` is the one that matters in development: the phone cannot reach
- * "localhost", so it must point at the laptop's LAN address (or a Cloudflare
- * tunnel). Defaulting it to localhost would fail confusingly on a real phone,
- * so the app shows an explicit "set your server" state instead.
+ * `baseUrl` is the hosted server unless someone chose another in Settings
+ * (`serverChosen`). An address saved by an older version, which always asked
+ * for one, is not a choice: it moves to the hosted server.
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
 import { create } from 'zustand';
+
+import { HOSTED_SERVER } from '@/config/server';
 
 const STORAGE_KEY = 'audaxity.settings.v1';
 
@@ -38,10 +39,12 @@ export interface Settings {
   welcomed: boolean;
   /** Follow the phone, or always light / always dark. */
   themeMode: 'system' | 'light' | 'dark';
+  /** Someone pointed the app at their own server on purpose. */
+  serverChosen: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  baseUrl: '',
+  baseUrl: HOSTED_SERVER,
   userId: 'dev-user',
   tz:
     Intl.DateTimeFormat().resolvedOptions().timeZone?.trim() ||
@@ -51,6 +54,7 @@ export const DEFAULT_SETTINGS: Settings = {
   capturePlace: false,
   welcomed: false,
   themeMode: 'system',
+  serverChosen: false,
 };
 
 interface SettingsState extends Settings {
@@ -69,6 +73,10 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
       if (raw) {
         const stored = JSON.parse(raw) as Partial<Settings>;
         const merged = { ...DEFAULT_SETTINGS, ...stored };
+        if (!merged.serverChosen || !merged.baseUrl.trim()) {
+          merged.baseUrl = HOSTED_SERVER;
+          merged.serverChosen = false;
+        }
         if (!merged.deviceId) merged.deviceId = newDeviceId();
         setState({ ...merged, hydrated: true });
         return;
@@ -90,6 +98,7 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
       capturePlace,
       welcomed,
       themeMode,
+      serverChosen,
     } = getState();
     try {
       await AsyncStorage.setItem(
@@ -103,6 +112,7 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
           capturePlace,
           welcomed,
           themeMode,
+          serverChosen,
         }),
       );
     } catch {

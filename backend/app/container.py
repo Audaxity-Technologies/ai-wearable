@@ -29,7 +29,7 @@ from app.models.profile import ProfileLine, ProfileState, Routine
 from app.services.profile import ProfileService
 from app.models.utterances import Utterance
 from app.models.voice import VoiceProfile
-from app.repositories.blob import LocalBlobStore
+from app.repositories.blob import LocalBlobStore, PostgresBlobStore
 from app.services.embeddings.factory import build_embedder
 from app.services.embeddings.index import VectorIndex
 from app.core.crypto import Cipher, build_cipher
@@ -103,7 +103,7 @@ class Container:
     experiences_repo: Repository[Experience]
     experience_service: ExperienceService
     profile_service: ProfileService
-    blobs: LocalBlobStore
+    blobs: LocalBlobStore | PostgresBlobStore
     driver: TranscriptionDriver
     llm: LLMDriver
     analysis_service: AnalysisService
@@ -209,7 +209,12 @@ def build_container(
     profile_state_repo: Repository[ProfileState] = repo("profile_state", ProfileState)
     consolidation_repo: Repository[ConsolidationState] = repo("consolidation", ConsolidationState)
     utterances_repo: Repository[Utterance] = repo("utterances", Utterance)
-    blobs = LocalBlobStore(settings.audio_dir, cipher=cipher)
+    blobs: LocalBlobStore | PostgresBlobStore
+    if settings.blob_backend == "postgres":
+        assert postgres is not None, "BLOB_BACKEND=postgres needs DATABASE_URL"
+        blobs = PostgresBlobStore(postgres, cipher=cipher)
+    else:
+        blobs = LocalBlobStore(settings.audio_dir, cipher=cipher)
     # Its own root, not the audio store's: retention and storage reports walk
     # the audio directory, and a vector file is not a recording.
     embedder = build_embedder(settings)
