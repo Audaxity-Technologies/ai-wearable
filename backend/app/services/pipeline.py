@@ -58,7 +58,12 @@ logger = get_logger(__name__)
 DRAFT_PATIENCE = 30
 
 #: Segment states that need no further transcription work.
-_TERMINAL_SEGMENT = frozenset({SegmentStatus.TRANSCRIBED, SegmentStatus.FAILED})
+#: SKIPPED is finished too: the gate decided there was nothing to send. Left
+#: out, a recording made only of skipped audio (two words, then stop) waits
+#: forever on a transcription that will never come.
+_TERMINAL_SEGMENT = frozenset(
+    {SegmentStatus.TRANSCRIBED, SegmentStatus.FAILED, SegmentStatus.SKIPPED}
+)
 
 
 class PipelineService:
@@ -354,6 +359,8 @@ class PipelineService:
                 speech_ms=segment.speech_ms,
                 peak=segment.peak,
             )
+            # The session may already be closed and waiting on this segment.
+            await self._maybe_finalize(segment.session_id)
             return
 
         segment.status = SegmentStatus.TRANSCRIBING
@@ -494,7 +501,11 @@ class PipelineService:
             transcribed = [
                 item for item in segments if item.status is SegmentStatus.TRANSCRIBED
             ]
-            if segments and not transcribed:
+            failed = [item for item in segments if item.status is SegmentStatus.FAILED]
+            # Only a real failure fails the session. Audio the gate skipped
+            # was too quiet to send: that ends as a conversation with nothing
+            # in it, not as an error to retry.
+            if segments and not transcribed and len(failed) == len(segments):
                 await self._fail_session(
                     session_id, "transcription", "all segments failed to transcribe"
                 )

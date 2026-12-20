@@ -459,3 +459,43 @@ async def test_a_build_that_reports_nothing_is_transcribed_as_before(
     )
     await container.pipeline.drain()
     assert len(driver.calls) == before + 1
+
+
+async def test_a_recording_of_only_quiet_audio_finishes(
+    client: AsyncClient,
+    container: Container,
+    driver: FakeTranscriptionDriver,
+    wav_bytes: bytes,
+) -> None:
+    """Two words, then stop: the one segment is skipped, and the conversation
+    must still finish instead of showing "transcribing" forever."""
+    opened = await client.post(
+        "/v1/sessions", json={"tz": "Asia/Kolkata"}, params={"user_id": "dev-user"}
+    )
+    session_id = opened.json()["id"]
+    response = await client.post(
+        "/v1/ingest/audio",
+        data={
+            "segment_id": str(uuid.uuid4()),
+            "session_id": session_id,
+            "seq": "0",
+            "started_at": utc_now().isoformat(),
+            "duration_s": "7.5",
+            "peak": "5000",
+            "speech_ms": "3000",
+        },
+        files={"file": ("a.m4a", wav_bytes, "audio/m4a")},
+        params={"user_id": "dev-user"},
+    )
+    assert response.status_code == 202
+    await container.pipeline.drain()
+    closed = await client.post(
+        f"/v1/sessions/{session_id}/close", params={"user_id": "dev-user"}
+    )
+    assert closed.status_code == 200
+    await container.pipeline.drain()
+
+    session = await client.get(
+        f"/v1/sessions/{session_id}", params={"user_id": "dev-user"}
+    )
+    assert session.json()["status"] == "ready"
