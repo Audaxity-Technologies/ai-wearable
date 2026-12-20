@@ -5,4 +5,4 @@
  * the app at another server (a laptop on the same Wi-Fi, for development),
  * and that choice is kept until it is reset.
  */
-export const HOSTED_SERVER = 'https://audaxity-api.onrender.com';
+export const HOSTED_SERVER = 'https://audaxity-api-0z5y.onrender.com';
