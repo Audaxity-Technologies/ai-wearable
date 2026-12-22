@@ -356,6 +356,10 @@ export class AudaxityApi {
   getAnalysis = (sessionId: string) =>
     this.request<AnalysisResponse>(`/sessions/${sessionId}/analysis`);
 
+  /** Run the analysis again on the kept transcript (no re-transcription). */
+  reanalyze = (sessionId: string) =>
+    this.request<SessionSummary>(`/sessions/${sessionId}/analyze`, { method: 'POST' });
+
   deleteSession = (sessionId: string) =>
     this.request<void>(`/sessions/${sessionId}`, { method: 'DELETE' });
 

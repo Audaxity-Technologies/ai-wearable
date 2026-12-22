@@ -21,6 +21,7 @@
  * needs management it has already failed.
  */
 
+import { Icon, type IconName } from './Icon';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Text';
 
@@ -29,12 +30,12 @@ import { Badge, Card, Quote, Row } from '@/ui/components';
 import { colors, radius, space, type, themed } from '@/ui/theme';
 
 /** One glyph per kind. Flat text, so no icon dependency is pulled in. */
-const GLYPH: Record<NoticingKind, string> = {
-  stale_commitment: '⟳',
-  due_soon: '◷',
-  unanswered_ask: '←',
-  drifting: '↻',
-  going_quiet: '◌',
+const GLYPH: Record<NoticingKind, IconName> = {
+  stale_commitment: 'history',
+  due_soon: 'schedule',
+  unanswered_ask: 'reply',
+  drifting: 'update',
+  going_quiet: 'person_off',
 };
 
 /**
@@ -87,9 +88,9 @@ export function NoticingsCard({
             style={styles.row}
           >
             <Row style={{ alignItems: 'flex-start', gap: space.sm }}>
-              <Text style={[styles.glyph, { color: tone(item) }]}>
-                {GLYPH[item.kind]}
-              </Text>
+              <View style={styles.glyph}>
+                <Icon name={GLYPH[item.kind]} size={18} color={tone(item)} />
+              </View>
               <View style={{ flex: 1 }}>
                 <Text style={type.body}>{item.title}</Text>
                 <Text style={[type.dim, { marginTop: 2 }]}>{item.detail}</Text>
@@ -136,5 +137,5 @@ const styles = themed(() => StyleSheet.create({
     paddingVertical: space.xs,
     borderRadius: radius.sm,
   },
-  glyph: { fontSize: 16, width: 18, textAlign: 'center', lineHeight: 22 },
+  glyph: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
 }));

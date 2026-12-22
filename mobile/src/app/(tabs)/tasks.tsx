@@ -1,28 +1,32 @@
+/**
+ * Tasks: what you said you would do, and what others said they would.
+ *
+ * The list is grouped by what needs you first: late things, then things the
+ * app could not settle on its own (whose promise, or which day), then the
+ * rest. Every task keeps the words it came from one tap away.
+ */
+
 import { useState } from 'react';
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
-import { Text } from '@/ui/Text';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 
 import { useCompleteTask, useMarkImportant, useSetTaskOwner, useTasks } from '@/api/hooks';
 import type { OwnerEvidence, TaskResponse } from '@/api/types';
+import { useIsMe } from '@/store/useIsMe';
 import {
   ActBadge,
-  Badge,
-  Card,
   EmptyState,
   ErrorBanner,
   Loading,
+  PageHeader,
   Quote,
-  Row,
   Screen,
+  Segmented,
 } from '@/ui/components';
-import { useIsMe } from '@/store/useIsMe';
-import { colors, formatDue, radius, space, type, themed } from '@/ui/theme';
+import { Icon } from '@/ui/Icon';
+import { Appear, Tap } from '@/ui/motion';
+import { Text } from '@/ui/Text';
+import { alpha, colors, formatDue, radius, space, type, themed } from '@/ui/theme';
 
 type Filter = 'pending' | 'done';
 
@@ -38,28 +42,54 @@ export default function TasksScreen() {
   const data = [...(tasks.data ?? [])].sort(
     (a, b) => Number(!!b.important) - Number(!!a.important),
   );
-  const overdue = data.filter((t) => t.is_overdue);
-  const unclear = data.filter((t) => t.needs_clarification);
+  const open = filter === 'pending';
+  const overdue = open ? data.filter((t) => t.is_overdue) : [];
+  const unsure = open
+    ? data.filter((t) => !t.is_overdue && (t.needs_clarification || t.owner_candidates.length > 0))
+    : [];
+  const rest = data.filter((t) => !overdue.includes(t) && !unsure.includes(t));
+  const sections = [
+    { key: 'overdue', title: 'Overdue', tone: colors.danger, items: overdue },
+    { key: 'unsure', title: 'Needs a quick answer', tone: colors.warning, items: unsure },
+    {
+      key: 'rest',
+      title: overdue.length + unsure.length > 0 ? 'Everything else' : '',
+      tone: colors.textDim,
+      items: rest,
+    },
+  ].filter((section) => section.items.length > 0);
+
+  const summary = tasks.isLoading
+    ? 'Loading…'
+    : !open
+      ? `${data.length} finished`
+      : data.length === 0
+        ? 'Nothing waiting on you'
+        : [
+            `${data.length} open`,
+            overdue.length > 0 ? `${overdue.length} overdue` : '',
+            unsure.length > 0 ? `${unsure.length} need an answer` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+
+  let position = 0;
 
   return (
     <Screen>
-      <View style={styles.filters}>
-        {(['pending', 'done'] as Filter[]).map((value) => (
-          <Pressable
-            key={value}
-            onPress={() => setFilter(value)}
-            style={[styles.filter, filter === value && styles.filterActive]}
-          >
-            <Text
-              style={[
-                type.dim,
-                filter === value && { color: colors.text, fontWeight: '600' },
-              ]}
-            >
-              {value === 'pending' ? 'Open' : 'Done'}
-            </Text>
-          </Pressable>
-        ))}
+      <PageHeader title="Tasks" subtitle={summary} />
+      <View style={styles.bar}>
+        <Segmented
+          value={filter}
+          onChange={(value) => {
+            setFilter(value);
+            setExpanded(null);
+          }}
+          options={[
+            { value: 'pending', label: 'Open' },
+            { value: 'done', label: 'Done' },
+          ]}
+        />
       </View>
 
       {tasks.isLoading ? (
@@ -75,51 +105,50 @@ export default function TasksScreen() {
             />
           }
         >
-          {tasks.isError ? <ErrorBanner message={String(tasks.error)} /> : null}
-
-          {filter === 'pending' && (overdue.length > 0 || unclear.length > 0) ? (
-            <Text style={[type.dim, { marginBottom: space.sm }]}>
-              {overdue.length > 0 ? `${overdue.length} overdue` : ''}
-              {overdue.length > 0 && unclear.length > 0 ? ' · ' : ''}
-              {unclear.length > 0
-                ? `${unclear.length} with an unclear deadline`
-                : ''}
-            </Text>
-          ) : null}
-
-          {data.length === 0 ? (
-            <EmptyState
-              title={filter === 'pending' ? 'Nothing open' : 'Nothing completed'}
-              detail={
-                filter === 'pending'
-                  ? 'Commitments picked up from your conversations appear here. Suggestions never become tasks.'
-                  : undefined
-              }
-            />
-          ) : (
-            data.map((task) => (
-              <TaskCard
-                key={task.id}
-                task={task}
-                expanded={expanded === task.id}
-                onToggleExpand={() =>
-                  setExpanded(expanded === task.id ? null : task.id)
-                }
-                onComplete={() =>
-                  complete.mutate({
-                    id: task.id,
-                    done: task.status !== 'done',
-                  })
-                }
-                onToggleImportant={() =>
-                  markImportant.mutate({ id: task.id, important: !task.important })
-                }
-                onSetOwner={(owner) =>
-                  setOwner.mutate({ id: task.id, owner })
+          <View style={styles.column}>
+            {tasks.isError ? (
+              <ErrorBanner message={String(tasks.error)} onRetry={() => void tasks.refetch()} />
+            ) : data.length === 0 ? (
+              <EmptyState
+                icon={open ? 'task_alt' : 'inventory_2'}
+                tint={open ? colors.mint : undefined}
+                title={open ? 'Nothing open' : 'Nothing finished yet'}
+                detail={
+                  open
+                    ? 'Promises picked up from your conversations appear here. Ideas and suggestions never become tasks.'
+                    : 'Tasks you tick off are kept here.'
                 }
               />
-            ))
-          )}
+            ) : null}
+
+            {sections.map((section) => (
+              <View key={section.key} style={{ gap: space.sm }}>
+                {section.title ? (
+                  <View style={styles.sectionHead}>
+                    <View style={[styles.sectionDot, { backgroundColor: section.tone }]} />
+                    <Text style={type.label}>{section.title}</Text>
+                    <Text style={type.tiny}>{section.items.length}</Text>
+                  </View>
+                ) : null}
+                {section.items.map((task) => (
+                  <Appear key={task.id} index={position++}>
+                    <TaskCard
+                      task={task}
+                      expanded={expanded === task.id}
+                      onToggleExpand={() => setExpanded(expanded === task.id ? null : task.id)}
+                      onComplete={() =>
+                        complete.mutate({ id: task.id, done: task.status !== 'done' })
+                      }
+                      onToggleImportant={() =>
+                        markImportant.mutate({ id: task.id, important: !task.important })
+                      }
+                      onSetOwner={(owner) => setOwner.mutate({ id: task.id, owner })}
+                    />
+                  </Appear>
+                ))}
+              </View>
+            ))}
+          </View>
         </ScrollView>
       )}
     </Screen>
@@ -134,9 +163,9 @@ export default function TasksScreen() {
  * rendered here - the one place that should decide what it looks like.
  */
 function ownerLabel(task: TaskResponse, isMe: (name: string) => boolean): string {
-  if (task.owner === 'self' || isMe(task.owner)) return 'you';
-  if (task.owner === 'group') return 'everyone';
-  if (!task.owner || task.owner === 'unknown') return 'owner unclear';
+  if (task.owner === 'self' || isMe(task.owner)) return 'You';
+  if (task.owner === 'group') return 'Everyone';
+  if (!task.owner || task.owner === 'unknown') return 'Owner unclear';
   return task.owner;
 }
 
@@ -150,9 +179,9 @@ function ownerLabel(task: TaskResponse, isMe: (name: string) => boolean): string
 function evidenceNote(evidence: OwnerEvidence): string | null {
   switch (evidence) {
     case 'sole_speaker':
-      return 'Assumed yours — no one else was speaking in that recording.';
+      return 'Assumed yours: no one else was speaking in that recording.';
     case 'stated_alone':
-      return 'Yours — you said nobody else was there.';
+      return 'Yours: you said nobody else was there.';
     case 'voice':
       return 'Recognised by voice.';
     case 'unresolved_speaker':
@@ -160,14 +189,6 @@ function evidenceNote(evidence: OwnerEvidence): string | null {
     default:
       return null;
   }
-}
-
-function ownerColour(evidence: OwnerEvidence): string {
-  // Amber for an attribution resting on inference rather than on
-  // something the user told us, so a glance distinguishes them.
-  if (evidence === 'sole_speaker') return colors.warning;
-  if (evidence === 'unresolved_speaker') return colors.textFaint;
-  return colors.accent;
 }
 
 function TaskCard({
@@ -188,146 +209,222 @@ function TaskCard({
   const done = task.status === 'done';
   const note = evidenceNote(task.owner_evidence);
   const isMe = useIsMe();
+  // Amber for an attribution resting on inference rather than on something
+  // the user told us, so a glance distinguishes them.
+  const guessed = task.owner_evidence === 'sole_speaker';
+  const unknown = !task.owner || task.owner === 'unknown';
+  const due = task.due_date
+    ? formatDue(task.due_date, task.needs_clarification ? null : task.due_time)
+    : task.due_raw
+      ? `“${task.due_raw}”`
+      : null;
+  const dueTone = task.is_overdue
+    ? colors.danger
+    : task.needs_clarification
+      ? colors.warning
+      : colors.textDim;
+  const hasMore = task.source_quotes.length > 0 || !!note;
+
   return (
-    <Card>
-      <Row style={{ alignItems: 'flex-start' }}>
-        <Pressable
+    <Animated.View
+      layout={LinearTransition.duration(200)}
+      style={[
+        styles.card,
+        task.is_overdue && !done && { borderColor: alpha(colors.danger, 0.45) },
+        task.important && !done && { borderColor: alpha(colors.warning, 0.6) },
+      ]}
+    >
+      <View style={styles.top}>
+        <Tap
+         
           accessibilityRole="checkbox"
           accessibilityState={{ checked: done }}
-          accessibilityLabel={done ? 'Mark as not done' : 'Mark as done'}
+          accessibilityLabel={done ? `Mark “${task.title}” as not done` : `Mark “${task.title}” as done`}
           onPress={onComplete}
-          style={[styles.checkbox, done && styles.checkboxDone]}
+          style={styles.checkHit}
         >
-          {done ? <Text style={styles.check}>✓</Text> : null}
-        </Pressable>
+          <View style={[styles.check, done && styles.checkDone]}>
+            {done ? <Icon name="check" size={18} color={colors.onPastel} /> : null}
+          </View>
+        </Tap>
 
-        <Pressable style={{ flex: 1 }} onPress={onToggleExpand}>
-          <Text
-            style={[
-              type.body,
-              { fontWeight: '600' },
-              done && styles.struck,
-            ]}
-          >
-            {task.title}
-          </Text>
+        <Tap
+         
+          accessibilityRole="button"
+          accessibilityState={{ expanded }}
+          accessibilityLabel={`${task.title}. ${expanded ? 'Hide' : 'Show'} where this came from`}
+          disabled={!hasMore}
+          onPress={onToggleExpand}
+          style={styles.body}
+        >
+          <Text style={[styles.title, done && styles.struck]}>{task.title}</Text>
 
-          <Row style={{ marginTop: space.sm, flexWrap: 'wrap' }}>
-            <ActBadge act={task.act} />
-            <Badge
-              label={ownerLabel(task, isMe)}
-              color={ownerColour(task.owner_evidence)}
-            />
-            {task.is_overdue ? (
-              <Badge label="overdue" color={colors.danger} />
-            ) : null}
-            {task.needs_clarification ? (
-              <Badge label="date unclear" color={colors.warning} />
-            ) : null}
-          </Row>
-
-          <Text style={[type.dim, { marginTop: space.sm }]}>
-            {task.due_date
-              ? `Due ${formatDue(task.due_date, task.needs_clarification ? null : task.due_time)}`
-              : task.due_raw
-                ? `Due “${task.due_raw}” — needs confirming`
-                : 'No deadline'}
-            {task.project ? ` · ${task.project}` : ''}
-          </Text>
-
-          {note ? (
-            <Text
-              style={[
-                type.tiny,
-                {
-                  marginTop: space.xs,
-                  color:
-                    task.owner_evidence === 'sole_speaker'
-                      ? colors.warning
-                      : colors.textFaint,
-                },
-              ]}
-            >
-              {note}
-            </Text>
-          ) : null}
-
-          {/* An unresolved speaker is a question, not a dead end. One tap
-              settles it with certain evidence, which is worth more than
-              any inference the app could have made instead. */}
-          {task.owner_candidates.length > 0 ? (
-            <Row style={{ gap: space.xs, flexWrap: 'wrap', marginTop: space.sm }}>
-              <Text style={type.tiny}>Who said it?</Text>
-              {task.owner_candidates.map((name) => (
-                <Pressable
-                  key={name}
-                  onPress={() =>
-                    onSetOwner(name === 'you' ? 'self' : name)
-                  }
-                >
-                  <Badge label={name} color={colors.accent} />
-                </Pressable>
-              ))}
-            </Row>
-          ) : null}
-
-          {expanded ? (
-            <View style={{ marginTop: space.sm }}>
-              {task.source_quotes.map((quote, index) => (
-                <Quote key={index} text={quote} />
-              ))}
+          <View style={styles.meta}>
+            <View style={styles.metaItem}>
+              <Icon name="event" size={15} color={dueTone} />
+              <Text style={[styles.metaText, { color: dueTone }]}>
+                {task.is_overdue && due
+                  ? `Overdue · ${due}`
+                  : task.needs_clarification && due
+                    ? `${due}, to confirm`
+                    : (due ?? 'No deadline')}
+              </Text>
             </View>
-          ) : task.source_quotes.length > 0 ? (
-            <Text style={[type.tiny, { marginTop: space.sm }]}>
-              Tap to see where this came from
-            </Text>
-          ) : null}
-        </Pressable>
-        <Pressable
+            <View style={styles.metaItem}>
+              <Icon
+                name={unknown ? 'help' : 'person'}
+                size={15}
+                color={guessed ? colors.warning : colors.textDim}
+              />
+              <Text style={[styles.metaText, guessed && { color: colors.warning }]}>
+                {ownerLabel(task, isMe)}
+                {guessed ? ' (assumed)' : ''}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.tags}>
+            <ActBadge act={task.act} />
+            {task.project ? <Text style={type.tiny}>{task.project}</Text> : null}
+            <View style={{ flex: 1 }} />
+            {hasMore ? (
+              <Icon name={expanded ? 'expand_less' : 'expand_more'} size={20} color={colors.textFaint} />
+            ) : null}
+          </View>
+        </Tap>
+
+        <Tap
+         
           accessibilityRole="button"
           accessibilityState={{ selected: !!task.important }}
           accessibilityLabel={task.important ? 'Unmark important' : 'Mark important'}
           onPress={onToggleImportant}
-          hitSlop={10}
-          style={{ paddingLeft: space.sm }}
+          style={[styles.star, task.important && { backgroundColor: colors.butter }]}
         >
-          <Text style={{ fontSize: 20, color: task.important ? colors.warning : colors.textFaint }}>
-            {task.important ? '★' : '☆'}
-          </Text>
-        </Pressable>
-      </Row>
-    </Card>
+          <Icon
+            name="star"
+            size={20}
+            color={task.important ? colors.onPastel : colors.textFaint}
+          />
+        </Tap>
+      </View>
+
+      {/* An unresolved speaker is a question, not a dead end. One tap
+          settles it with certain evidence, which is worth more than any
+          inference the app could have made instead. */}
+      {task.owner_candidates.length > 0 ? (
+        <View style={styles.ask}>
+          <Text style={styles.askText}>Who said it?</Text>
+          <View style={styles.askRow}>
+            {task.owner_candidates.map((name) => (
+              <Tap
+                key={name}
+                accessibilityLabel={`It was ${name}`}
+                onPress={() => onSetOwner(name === 'you' ? 'self' : name)}
+                style={styles.askChip}
+              >
+                <Text style={styles.askChipText}>{name === 'you' ? 'Me' : name}</Text>
+              </Tap>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {expanded ? (
+        <Animated.View entering={FadeIn.duration(220)} style={styles.more}>
+          {task.source_quotes.length > 0 ? <Text style={type.label}>Where this came from</Text> : null}
+          {task.source_quotes.map((quote, index) => (
+            <Quote key={index} text={quote} />
+          ))}
+          {note ? (
+            <Text style={[type.tiny, { marginTop: space.sm }, guessed && { color: colors.warning }]}>
+              {note}
+            </Text>
+          ) : null}
+        </Animated.View>
+      ) : null}
+    </Animated.View>
   );
 }
 
-const styles = themed(() => StyleSheet.create({
-  container: { padding: space.lg, paddingBottom: space.xxl },
-  filters: {
-    flexDirection: 'row',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-  },
-  filter: {
-    paddingVertical: space.sm,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  filterActive: { backgroundColor: colors.surfaceAlt, borderColor: colors.accent },
-  checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  checkboxDone: { backgroundColor: colors.mint, borderColor: colors.mint },
-  check: { color: colors.onPastel, fontSize: 14, fontWeight: '800' },
-  struck: { textDecorationLine: 'line-through', color: colors.textDim },
-}));
+const styles = themed(() =>
+  StyleSheet.create({
+    bar: { paddingHorizontal: space.lg, paddingBottom: space.sm },
+    container: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl },
+    column: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: space.lg },
+    sectionHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      paddingHorizontal: space.xs,
+    },
+    sectionDot: { width: 8, height: 8, borderRadius: 4 },
+
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: radius.lg,
+      borderWidth: 1,
+      borderColor: 'transparent',
+      paddingVertical: space.sm,
+      paddingRight: space.sm,
+    },
+    top: { flexDirection: 'row', alignItems: 'flex-start' },
+    checkHit: { width: 52, height: 48, alignItems: 'center', justifyContent: 'center' },
+    check: {
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      borderWidth: 2,
+      borderColor: colors.textFaint,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    checkDone: { backgroundColor: colors.mint, borderColor: colors.mint },
+    body: { flex: 1, paddingVertical: space.sm + 2, gap: space.sm },
+    title: { fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text },
+    struck: { textDecorationLine: 'line-through', color: colors.textDim },
+    meta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.lg, rowGap: space.xs },
+    metaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    metaText: { fontSize: 13, lineHeight: 18, color: colors.textDim },
+    tags: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+    star: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 2,
+    },
+
+    ask: {
+      marginLeft: 52,
+      marginRight: space.sm,
+      marginBottom: space.sm,
+      padding: space.md,
+      gap: space.sm,
+      borderRadius: radius.md,
+      backgroundColor: alpha(colors.warning, 0.12),
+    },
+    askText: { fontSize: 13, fontWeight: '600', color: colors.text },
+    askRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+    askChip: {
+      minHeight: 40,
+      justifyContent: 'center',
+      paddingHorizontal: space.lg,
+      borderRadius: radius.pill,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    askChipText: { fontSize: 14, fontWeight: '600', color: colors.text },
+
+    more: {
+      marginLeft: 52,
+      marginRight: space.sm,
+      marginBottom: space.sm,
+      paddingTop: space.md,
+      borderTopWidth: 1,
+      borderTopColor: colors.border,
+    },
+  }),
+);

@@ -52,14 +52,14 @@ type Tint = 'sky' | 'peach' | 'mint' | 'lilac' | 'pink' | 'butter' | 'coral';
 
 /** The two most-used places, drawn large. */
 const HEROES: { icon: IconName; title: string; detail: string; href: Href; tint: Tint }[] = [
-  { icon: 'manage_search', title: 'Recall', detail: 'Find what was said, word for word', href: '/recall', tint: 'sky' },
+  { icon: 'manage_search', title: 'Recall', detail: 'Find what was said, word for word', href: '/ask?mode=recall&open=1', tint: 'sky' },
   { icon: 'sync_alt', title: 'Open loops', detail: 'What you owe, and are owed', href: '/loops', tint: 'peach' },
 ];
 
 /** Everything else, all visible at once, nothing behind a menu. */
 const FEATURES: { icon: IconName; title: string; href: Href; tint: Tint }[] = [
   { icon: 'forum', title: 'Talks', href: '/conversations', tint: 'lilac' },
-  { icon: 'chat', title: 'Chat', href: '/chat', tint: 'pink' },
+  { icon: 'chat', title: 'Ask', href: '/ask?mode=ask&open=1', tint: 'pink' },
   { icon: 'group', title: 'People', href: '/people', tint: 'mint' },
   { icon: 'person', title: 'About you', href: '/profile', tint: 'butter' },
   { icon: 'psychology', title: 'Memory', href: '/memory', tint: 'lilac' },
@@ -292,7 +292,7 @@ export default function RecordScreen() {
                 accessibilityLabel={recording ? 'Stop recording' : 'Start recording'}
                 onPress={recording ? onStop : start}
                 disabled={busy}
-                scaleTo={0.9}
+               
                 style={[
                   styles.recordButton,
                   {
@@ -399,7 +399,7 @@ export default function RecordScreen() {
             <Tap
               accessibilityLabel="Open your Lifeline"
               onPress={() => router.push('/lifeline')}
-              scaleTo={0.98}
+             
               style={styles.today}
             >
               <View style={{ flex: 1, gap: 4 }}>

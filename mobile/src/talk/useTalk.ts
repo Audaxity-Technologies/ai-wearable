@@ -9,6 +9,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { AudioModule } from 'expo-audio';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { liveVoice } from '../../modules/live-voice';
 import { useApi } from '@/api/hooks';
@@ -17,6 +18,7 @@ import { useSession } from '@/store/session';
 import { useSettings } from '@/store/settings';
 
 import { EMPTY, liveAddress, step, type Message } from './conversation';
+import { newLevels, quiet, type Levels } from './levels';
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -33,6 +35,13 @@ export function useTalk() {
   const [paused, setPaused] = useState(false);
   const wasRecording = useRef(false);
   const starting = useRef(false);
+  // Loudness lives on the UI thread: ~12 updates a second would otherwise
+  // re-render the whole screen each time.
+  const micLevel = useSharedValue(0);
+  const voiceLevel = useSharedValue(0);
+  // The same, with frequency bands, for the shader orb to read each frame.
+  const levels = useRef<Levels>(newLevels());
+  const [muted, setMutedState] = useState(false);
 
   const resume = useCallback(async () => {
     if (!wasRecording.current || !api || !nativeCapture) return;
@@ -58,16 +67,28 @@ export function useTalk() {
       }
       dispatch(message);
       if (message.type === 'closed') {
+        micLevel.set(withTiming(0));
+        voiceLevel.set(withTiming(0));
+        quiet(levels.current);
+        setMutedState(false);
         void queries.invalidateQueries({ queryKey: ['actions'] });
         void resume();
       }
     });
     const voice = liveVoice.addListener('onSpeaking', (e) => setSpeaking(e.speaking));
+    const level = liveVoice.addListener('onLevel', (e) => {
+      micLevel.set(withTiming(e.mic, { duration: 90 }));
+      voiceLevel.set(withTiming(e.voice, { duration: 90 }));
+      const now = levels.current;
+      now.mic = [e.mic, e.micLow ?? e.mic, e.micMid ?? e.mic, e.micHigh ?? e.mic];
+      now.voice = [e.voice, e.voiceLow ?? e.voice, e.voiceMid ?? e.voice, e.voiceHigh ?? e.voice];
+    });
     return () => {
       messages.remove();
       voice.remove();
+      level.remove();
     };
-  }, [queries, resume]);
+  }, [queries, resume, micLevel, voiceLevel]);
 
   // Leaving the screen ends the talk. Its `closed` arrives after this
   // screen's listener is gone, so the recording is restarted from here.
@@ -112,5 +133,23 @@ export function useTalk() {
 
   const stop = useCallback(() => liveVoice?.stop(), []);
 
-  return { talk, speaking, error, paused, available: !!liveVoice, start, stop };
+  /** Mute keeps the talk open; Audaxity hears silence until unmuted. */
+  const setMuted = useCallback((next: boolean) => {
+    if (liveVoice?.setMuted?.(next)) setMutedState(next);
+  }, []);
+
+  return {
+    talk,
+    speaking,
+    error,
+    paused,
+    available: !!liveVoice,
+    start,
+    stop,
+    micLevel,
+    voiceLevel,
+    levels,
+    muted,
+    setMuted,
+  };
 }

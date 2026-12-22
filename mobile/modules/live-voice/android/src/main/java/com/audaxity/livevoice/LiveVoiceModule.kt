@@ -16,7 +16,7 @@ class LiveVoiceModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("AudaxityLiveVoice")
-    Events("onMessage", "onSpeaking")
+    Events("onMessage", "onSpeaking", "onLevel")
 
     Function("start") { url: String, token: String ->
       val context = requireNotNull(appContext.reactContext).applicationContext
@@ -27,6 +27,16 @@ class LiveVoiceModule : Module() {
           context, url, token,
           onMessage = { sendEvent("onMessage", mapOf("json" to it)) },
           onSpeaking = { sendEvent("onSpeaking", mapOf("speaking" to it)) },
+          onLevel = { mic, voice ->
+            sendEvent(
+              "onLevel",
+              mapOf(
+                "mic" to mic[0], "micLow" to mic[1], "micMid" to mic[2], "micHigh" to mic[3],
+                "voice" to voice[0], "voiceLow" to voice[1], "voiceMid" to voice[2],
+                "voiceHigh" to voice[3],
+              ),
+            )
+          },
           onEnd = {
             val last = synchronized(this@LiveVoiceModule) { talk === mine }
             if (last) keepScreenOn(false)
@@ -37,6 +47,13 @@ class LiveVoiceModule : Module() {
         mine.start()
         true
       }
+    }
+
+    // Mute keeps the talk open and sends silence; false when no talk is open.
+    Function("setMuted") { muted: Boolean ->
+      val open = synchronized(this@LiveVoiceModule) { talk }?.takeIf { it.open }
+      open?.muted = muted
+      open != null
     }
 
     Function("stop") { synchronized(this@LiveVoiceModule) { talk }?.end("done") }

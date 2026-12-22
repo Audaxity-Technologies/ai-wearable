@@ -1,79 +1,331 @@
 /**
- * Ask.
+ * Ask: one place to put a question to your own memory.
  *
- * The answer always travels with its sources. When the backend has nothing
- * relevant it says so and returns `grounded: false` — the app shows that
- * plainly rather than dressing an empty answer up as a result.
+ * The page is the empty state of a conversation. Touch the question box and
+ * the greeting lifts away, the same box travels to the bottom, and the rest
+ * of the screen becomes the conversation. It is never swapped for another
+ * box, so what you typed, the cursor and the keyboard stay put.
  *
- * A question can be asked aloud (tap the mic, ask, tap again). What was
- * heard is shown above the answer, so a misheard question is visible, and
- * a spoken question gets a spoken answer. Any answer can be listened to.
+ * ## Two modes, because there are two kinds of search behind them
+ *
+ * - **Ask** (`POST /ask`) searches by meaning across everything Audaxity
+ *   keeps (conversations, memories, tasks, routines) and writes an answer
+ *   with numbered sources. It can also advise from your own precedents, and
+ *   take a spoken question. Each question stands alone.
+ * - **Recall** (`POST /chat`) turns the question into a filter (who, when,
+ *   where, what kind of thing was said), finds the exact sentences, and
+ *   keeps that filter for the follow-up. Threads are saved on the server.
+ *
+ * The old separate Recall screen (`POST /questions`) ran the same parser and
+ * the same sentence search as Recall mode, without follow-ups; everything it
+ * showed (the filter, the sentences, the verdict) is in every Recall answer
+ * here, under "Search details" and "Show the sentences".
+ *
+ * The filter in force is drawn above the box on every Recall turn, and a
+ * filter carried over from an earlier question looks different from one
+ * just said: a narrowed search that reads as a full one is the app
+ * inventing scope, which is as wrong as inventing a fact.
  */
 
 import {
   AudioModule,
   RecordingPresets,
   useAudioRecorder,
+  useAudioRecorderState,
 } from 'expo-audio';
-import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useIsFocused, useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
+import type React from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  BackHandler,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
-import { Text } from '@/ui/Text';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  interpolate,
+  ReduceMotion,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useAsk, useAskByVoice } from '@/api/hooks';
-import type { AskResult } from '@/api/types';
-import { useSpokenAnswer, type SpeakingState } from '@/recording/useSpokenAnswer';
+import { useApi, useAsk, useAskByVoice, useChat, useChatThreads } from '@/api/hooks';
+import type { ActiveFilter, AskResult, ChatTurn, ClarificationOption } from '@/api/types';
+import { useSpokenAnswer } from '@/recording/useSpokenAnswer';
+import { useSession } from '@/store/session';
+import { newLevels, quiet, type Levels } from '@/talk/levels';
+import { ErrorBanner, Screen } from '@/ui/components';
+import { Composer, type AskMode } from '@/ui/Composer';
 import {
-  Badge,
-  Button,
-  Card,
-  EmptyState,
-  ErrorBanner,
-  Quote,
-  Row,
-  Screen,
-} from '@/ui/components';
-import { FeedbackRow } from '@/ui/FeedbackRow';
-import { colors, formatDate, radius, space, type, themed } from '@/ui/theme';
+  Arrive,
+  AskAnswer,
+  Failed,
+  RecallAnswer,
+  UserMessage,
+  Working,
+} from '@/ui/conversation';
+import { Ambient } from '@/ui/glow';
+import { Icon, type IconName } from '@/ui/Icon';
+import { Logo } from '@/ui/Logo';
+import { Appear, Tap } from '@/ui/motion';
+import { PlasmaOrb } from '@/ui/PlasmaOrb';
+import { floatingTabBar, sceneBelowTabBar } from '@/ui/tabBar';
+import { Text } from '@/ui/Text';
+import { alpha, colors, font, radius, space, type, themed } from '@/ui/theme';
 
-const SUGGESTIONS = [
+type Message =
+  | { id: string; kind: 'user'; text: string; heard?: boolean }
+  | { id: string; kind: 'ask'; result: AskResult }
+  | { id: string; kind: 'recall'; turn: ChatTurn }
+  | { id: string; kind: 'failed'; text: string; question: string; mode: AskMode; userId: string };
+
+/** A window dragged on the day ring; narrows the first Recall question. */
+interface Frame {
+  since: string;
+  until: string;
+  label?: string;
+}
+
+const ASK_PROMPTS = [
   'What did I promise this week?',
   'What is still pending?',
+  'What do I need to follow up on?',
   'Kal maine kya promise kiya tha?',
-  'Is hafte kya pending hai?',
 ];
+const RECALL_PROMPTS = [
+  'What did we decide yesterday?',
+  'What do I owe?',
+  'Did I ever mention the exam?',
+  'Kal kya karna hai?',
+];
+/** None of these names a time: the chip above the box is the time. */
+const FRAMED_PROMPTS = ['What was going on?', 'Did I agree to anything?', 'Who was I talking to?'];
+const PLAN = 'Help me plan my day';
+
+const HINT: Record<AskMode, string> = {
+  ask: 'A written answer from everything Audaxity knows. Each question stands alone.',
+  recall: 'The exact words, found by person, day and place. Follow-ups keep what the last one found.',
+};
+
+function greeting(hour: number): string {
+  if (hour < 5) return 'Up late';
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/** expo-audio metering is dBFS (-160..0); speech sits around -45..-10. */
+function levelFromDb(db: number | undefined): number {
+  if (db === undefined || !Number.isFinite(db)) return 0;
+  return Math.min(1, Math.max(0, (db + 50) / 40));
+}
+
+let next = 0;
+const newId = () => `m${Date.now()}-${next++}`;
 
 export default function AskScreen() {
-  const [question, setQuestion] = useState('');
-  const [result, setResult] = useState<AskResult | null>(null);
-  const [heard, setHeard] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
+  const [mode, setMode] = useState<AskMode>('ask');
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [title, setTitle] = useState<string | null>(null);
+  const [frame, setFrame] = useState<Frame | null>(null);
+  const [pending, setPending] = useState<AskMode | 'voice' | null>(null);
   const [listening, setListening] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [focusedInput, setFocusedInput] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [showJump, setShowJump] = useState(false);
+  const [composerHeight, setComposerHeight] = useState(132);
+
+  const api = useApi();
   const ask = useAsk();
   const askByVoice = useAskByVoice();
+  const chat = useChat();
+  const threads = useChatThreads();
   const voice = useSpokenAnswer();
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true });
+  const recorderState = useAudioRecorderState(recorder, 90);
+  const level = useSharedValue(0);
+  const levels = useRef<Levels>(newLevels());
   const router = useRouter();
-  const busy = ask.isPending || askByVoice.isPending;
+  const navigation = useNavigation();
+  const onScreen = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const name = useSession((s) => s.account?.displayName ?? '').split(' ')[0];
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const feed = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const nearBottom = useRef(true);
+  const lastRecall = useRef('');
+  const hour = new Date().getHours();
+  const busy = pending !== null;
 
-  async function submit(text: string) {
-    const trimmed = text.trim();
-    if (!trimmed) return;
+  // --- arriving from elsewhere (the day ring, Home, the old routes) ---------
+  const params = useLocalSearchParams<{
+    mode?: string;
+    open?: string;
+    since?: string;
+    until?: string;
+    label?: string;
+  }>();
+  const arrival = [params.mode, params.open, params.since, params.until].join('|');
+  const [seen, setSeen] = useState('|||');
+  if (arrival !== seen) {
+    setSeen(arrival);
+    if (params.mode === 'ask' || params.mode === 'recall') setMode(params.mode);
+    if (params.since && params.until) {
+      // A new window is a new thread: an old thread's filter would fight it.
+      setFrame({ since: params.since, until: params.until, label: params.label });
+      setThreadId(null);
+      setMessages([]);
+      setTitle(null);
+    }
+    if (params.open) setOpen(true);
+  }
+
+  // Consumed: cleared so the same link opens the conversation next time too.
+  const arrived = !!(params.open || params.mode || params.since);
+  useEffect(() => {
+    if (arrived) {
+      router.setParams({
+        mode: undefined,
+        open: undefined,
+        since: undefined,
+        until: undefined,
+        label: undefined,
+      });
+    }
+  }, [arrived, router]);
+
+  // --- the move between landing and conversation ----------------------------
+  const progress = useSharedValue(0);
+  const pageHeight = useSharedValue(0);
+  const boxHeight = useSharedValue(132);
+  const slotY = useSharedValue(0);
+  const scrollY = useSharedValue(0);
+  const bottomGap = Math.max(insets.bottom, space.sm) + space.sm;
+
+  useEffect(() => {
+    progress.set(
+      withTiming(open ? 1 : 0, {
+        duration: 400,
+        easing: Easing.bezier(0.22, 0.8, 0.24, 1),
+        reduceMotion: ReduceMotion.System,
+      }),
+    );
+    // Reading needs the room, and the tab bar would sit on the box.
+    navigation.setOptions({
+      tabBarStyle: open ? { display: 'none' as const } : floatingTabBar(insets.bottom),
+      sceneStyle: open
+        ? { backgroundColor: colors.bg, paddingBottom: 0 }
+        : sceneBelowTabBar(insets.bottom),
+    });
+  }, [open, progress, navigation, insets.bottom]);
+
+  useEffect(() => {
+    if (!open) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      input.current?.blur();
+      setShowHistory(false);
+      setOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [open]);
+
+  const boxStyle = useAnimatedStyle(() => {
+    const top = slotY.get() - scrollY.get();
+    const bottom = pageHeight.get() - boxHeight.get() - bottomGap;
+    return {
+      opacity: pageHeight.get() > 0 ? 1 : 0,
+      transform: [{ translateY: top + (bottom - top) * progress.get() }],
+    };
+  });
+  const landingStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0, 0.5], [1, 0], 'clamp'),
+    transform: [{ translateY: -28 * progress.get() }],
+  }));
+  const talkStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0.45, 1], [0, 1], 'clamp'),
+  }));
+  const onLandingScroll = useAnimatedScrollHandler((e) => {
+    scrollY.set(e.contentOffset.y);
+  });
+
+  // The recorder reports loudness only, so it stands in for every band.
+  useEffect(() => {
+    const now = listening ? levelFromDb(recorderState.metering) : 0;
+    level.set(withTiming(now, { duration: 90 }));
+    if (listening) levels.current.mic = [now, now, now, now * 0.7];
+    else quiet(levels.current);
+  }, [listening, recorderState.metering, level]);
+
+  // --- asking -----------------------------------------------------------------
+  const add = (message: Message) => setMessages((prev) => [...prev, message]);
+
+  async function send(
+    text: string,
+    as: AskMode = mode,
+    options?: { drop?: string[]; replaces?: string[] },
+  ) {
+    const question = text.trim();
+    if (!question || busy) return;
     voice.stop();
-    setQuestion(trimmed);
-    setHeard(null);
+    setMicError(null);
+    setOpen(true);
+    setDraft('');
+    nearBottom.current = true;
+    const userId = newId();
+    setMessages((prev) => [
+      ...prev.filter((m) => !options?.replaces?.includes(m.id)),
+      // Shown at once: waiting for the server before the question appears
+      // makes the app feel like it did not hear you.
+      { id: userId, kind: 'user', text: question },
+    ]);
+    setPending(as);
     try {
-      setResult(await ask.mutateAsync(trimmed));
-    } catch {
-      setResult(null);
+      if (as === 'ask') {
+        add({ id: newId(), kind: 'ask', result: await ask.mutateAsync(question) });
+      } else {
+        lastRecall.current = question;
+        const reply = await chat.mutateAsync({
+          text: question,
+          thread_id: threadId,
+          drop: options?.drop,
+          // First turn only. After that the thread carries the window
+          // itself, and re-sending it would make its chip impossible to drop.
+          ...(threadId === null && frame
+            ? { since: frame.since, until: frame.until, time_label: frame.label }
+            : null),
+        });
+        setThreadId(reply.thread_id);
+        setTitle(reply.title || null);
+        setFrame(null);
+        add({ id: newId(), kind: 'recall', turn: reply.turn });
+      }
+    } catch (e) {
+      add({
+        id: newId(),
+        kind: 'failed',
+        text: e instanceof Error ? e.message : String(e),
+        question,
+        mode: as,
+        userId,
+      });
+    } finally {
+      setPending(null);
     }
   }
 
@@ -89,12 +341,11 @@ export default function AskScreen() {
       try {
         await recorder.prepareToRecordAsync();
         recorder.record();
+        setOpen(true);
         setListening(true);
       } catch {
         // Most often the always-on recording holds the microphone.
-        setMicError(
-          'The microphone is busy - if your recording is on, type the question instead.',
-        );
+        setMicError('The microphone is busy. If your recording is on, type the question instead.');
       }
       return;
     }
@@ -109,279 +360,596 @@ export default function AskScreen() {
       setMicError('Nothing was recorded. Please try again.');
       return;
     }
+    setPending('voice');
+    nearBottom.current = true;
     try {
       const spoken = await askByVoice.mutateAsync(uri);
-      setHeard(spoken.transcript);
-      setQuestion('');
-      setResult(spoken.result);
+      add({ id: newId(), kind: 'user', text: spoken.transcript, heard: true });
+      add({ id: newId(), kind: 'ask', result: spoken.result });
       // Asked aloud, answered aloud.
       void voice.speak(spoken.result.speech_parts ?? []);
     } catch (e) {
-      setResult(null);
+      setMicError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  /** Removing a chip re-runs the same question without that filter. */
+  function dropFilter(filter: ActiveFilter) {
+    if (lastRecall.current) void send(lastRecall.current, 'recall', { drop: [filter.dimension] });
+  }
+
+  /** "That day" becomes "on 21 November", in the user's own question. */
+  function clarify(phrase: string, option: ClarificationOption) {
+    const question = lastRecall.current;
+    if (!question) return;
+    const rewritten =
+      phrase && question.includes(phrase)
+        ? question.replace(phrase, option.label)
+        : `${question} (${option.label})`;
+    void send(rewritten, 'recall');
+  }
+
+  function startNew() {
+    voice.stop();
+    setMessages([]);
+    setThreadId(null);
+    setTitle(null);
+    setFrame(null);
+    setMicError(null);
+    setShowHistory(false);
+  }
+
+  function leave() {
+    input.current?.blur();
+    setShowHistory(false);
+    setOpen(false);
+  }
+
+  function goLive() {
+    voice.stop();
+    router.push('/talk');
+  }
+
+  async function openThread(id: string) {
+    setShowHistory(false);
+    if (!api) return;
+    try {
+      const thread = await api.chatThread(id);
+      setMessages(
+        thread.turns.map((turn) =>
+          turn.role === 'user'
+            ? { id: newId(), kind: 'user', text: turn.text }
+            : { id: newId(), kind: 'recall', turn },
+        ),
+      );
+      lastRecall.current = [...thread.turns].reverse().find((t) => t.role === 'user')?.text ?? '';
+      setThreadId(thread.id);
+      setTitle(thread.title || null);
+      setFrame(null);
+      setMode('recall');
+      nearBottom.current = true;
+    } catch (e) {
       setMicError(e instanceof Error ? e.message : String(e));
     }
   }
 
+  // The filter in force is whatever the newest Recall answer reported.
+  const lastTurn = [...messages].reverse().find((m) => m.kind === 'recall');
+  const filters =
+    mode === 'recall' && threadId && lastTurn?.kind === 'recall' ? lastTurn.turn.filters : [];
+  const showScope = open && mode === 'recall' && (filters.length > 0 || !!frame);
+
+  const prompts = frame
+    ? FRAMED_PROMPTS
+    : mode === 'recall'
+      ? RECALL_PROMPTS
+      : hour < 12
+        ? [PLAN, ...ASK_PROMPTS.slice(0, 3)]
+        : ASK_PROMPTS;
+
+  const placeholder = listening
+    ? ''
+    : mode === 'recall'
+      ? filters.length > 0
+        ? 'Follow up, or ask something new…'
+        : 'A person, a day, a place, a decision…'
+      : messages.length > 0
+        ? 'Ask another question…'
+        : hour < 12
+          ? 'Ask about today, or anything…'
+          : 'Ask about anything you said…';
+
+  const saved = threads.data ?? [];
+
   return (
     <Screen>
+      <Ambient width={Math.min(width, 900)} level={focusedInput || listening || busy ? 1 : 0.25} />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
       >
-        <ScrollView contentContainerStyle={styles.container}>
-          {ask.isError ? <ErrorBanner message={String(ask.error)} /> : null}
-          {micError ? <ErrorBanner message={micError} /> : null}
+        <View
+          style={{ flex: 1 }}
+          onLayout={(e) => pageHeight.set(e.nativeEvent.layout.height)}
+        >
+          {/* The landing page: what the conversation looks like before it starts. */}
+          <Animated.View
+            pointerEvents={open ? 'none' : 'auto'}
+            accessibilityElementsHidden={open}
+            importantForAccessibility={open ? 'no-hide-descendants' : 'auto'}
+            style={[StyleSheet.absoluteFill, landingStyle]}
+          >
+            <Animated.ScrollView
+              onScroll={onLandingScroll}
+              scrollEventThrottle={16}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={[styles.landing, { paddingTop: insets.top + space.lg }]}
+            >
+              {/* The orb is the way into a live voice conversation. */}
+              <Appear style={{ alignItems: 'center' }}>
+                <Tap
+                 
+                  accessibilityRole="button"
+                  accessibilityLabel="Talk live: start a voice conversation"
+                  onPress={goLive}
+                  style={styles.orb}
+                >
+                  <PlasmaOrb size={148} mode="idle" compact paused={!onScreen || open} />
+                </Tap>
+                <Text style={styles.greeting}>
+                  {greeting(hour)}
+                  {name ? `, ${name}` : ''}
+                </Text>
+                <Text style={styles.hero}>What’s on your mind?</Text>
+              </Appear>
 
-          <Card>
-            <Text style={type.heading}>Talk it through</Text>
-            <Text style={[type.dim, { marginTop: space.xs }]}>
-              A live conversation, in Hindi or English. Speak, listen, cut in.
-            </Text>
-            <Button
-              title="Start talking"
-              onPress={() => {
-                voice.stop();
-                router.push('/talk');
-              }}
-              style={{ marginTop: space.md }}
-            />
-          </Card>
-
-          {/* This screen answers one question at a time. Most real
-              recall is a narrowing - "what did Pulkit say", then "and
-              last week" - which needs the search to remember what the
-              last question found. */}
-          <Card>
-            <Row style={{ justifyContent: 'space-between' }}>
-              <Text style={type.heading}>Follow-up questions</Text>
-            </Row>
-            <Text style={[type.dim, { marginTop: space.xs }]}>
-              Ask, then narrow it: each question keeps the people, days and
-              places the last one found, so you never repeat yourself.
-            </Text>
-            <Button
-              title="Open chat"
-              variant="secondary"
-              onPress={() => router.push('/chat')}
-              style={{ marginTop: space.md }}
-            />
-          </Card>
-
-          {!result && !busy && !listening ? (
-            <>
-              <EmptyState
-                title="Ask about your conversations"
-                detail="Answers come only from what you actually recorded, and always cite their sources."
+              {/* Where the question box rests. The box itself floats above. */}
+              <View
+                style={{ height: composerHeight }}
+                onLayout={(e) => slotY.set(e.nativeEvent.layout.y)}
               />
-              <View style={{ gap: space.sm }}>
-                {SUGGESTIONS.map((s) => (
-                  <Pressable
-                    key={s}
-                    onPress={() => void submit(s)}
-                    style={styles.suggestion}
+
+              <Appear index={2} style={[styles.column, { alignItems: 'center', gap: space.sm }]}>
+                {messages.length > 0 ? (
+                  <Tap
+                    accessibilityRole="button"
+                    accessibilityLabel="Continue your conversation"
+                    onPress={() => setOpen(true)}
+                    style={styles.resume}
                   >
-                    <Text style={type.body}>{s}</Text>
-                  </Pressable>
-                ))}
+                    <Icon name="forum" size={18} color={colors.accent} />
+                    <Text style={[type.body, { flex: 1 }]} numberOfLines={1}>
+                      Continue{title ? `: ${title}` : ' your conversation'}
+                    </Text>
+                    <Icon name="chevron_right" size={18} color={colors.textFaint} />
+                  </Tap>
+                ) : null}
+                <Text style={[type.tiny, { textAlign: 'center' }]}>
+                  Tap the orb to talk live. Answers come only from what you recorded.
+                </Text>
+              </Appear>
+            </Animated.ScrollView>
+          </Animated.View>
+
+          {/* The conversation. */}
+          <Animated.View
+            pointerEvents={open ? 'auto' : 'none'}
+            accessibilityElementsHidden={!open}
+            importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+            style={[StyleSheet.absoluteFill, talkStyle]}
+          >
+            <View style={[styles.header, { paddingTop: insets.top + space.sm }]}>
+              <View style={[styles.column, styles.headerRow]}>
+                <HeaderButton icon="arrow_back" label="Back to Ask" onPress={leave} />
+                <Text style={styles.title} numberOfLines={1}>
+                  {title ?? (mode === 'recall' ? 'Recall' : 'Ask')}
+                </Text>
+                <HeaderButton
+                  icon="history"
+                  label="Saved Recall conversations"
+                  onPress={() => setShowHistory(!showHistory)}
+                  on={showHistory}
+                />
+                <HeaderButton icon="edit_square" label="New conversation" onPress={startNew} />
               </View>
-            </>
-          ) : null}
+            </View>
 
-          {listening ? (
-            <Card>
-              <Text style={type.dim}>Listening… tap Done when you have asked.</Text>
-            </Card>
-          ) : null}
+            <ScrollView
+              ref={feed}
+              keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={64}
+              onScroll={(e) => {
+                const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+                const near = contentSize.height - contentOffset.y - layoutMeasurement.height < 140;
+                nearBottom.current = near;
+                if (showJump === near) setShowJump(!near);
+              }}
+              // Follow new messages only for someone already at the bottom.
+              onContentSizeChange={() => {
+                if (nearBottom.current) feed.current?.scrollToEnd({ animated: true });
+              }}
+              contentContainerStyle={[
+                styles.feed,
+                { paddingBottom: composerHeight + bottomGap + space.xl },
+              ]}
+            >
+              <View style={[styles.column, { gap: space.lg }]}>
+                {micError ? <ErrorBanner message={micError} /> : null}
 
-          {busy ? (
-            <Card>
-              <Text style={type.dim}>
-                {askByVoice.isPending
-                  ? 'Hearing your question…'
-                  : 'Searching your conversations…'}
-              </Text>
-            </Card>
-          ) : null}
+                {messages.length === 0 && !busy && !listening ? (
+                  <View style={styles.empty}>
+                    <Logo size={36} />
+                    <Text style={styles.emptyTitle}>
+                      {frame ? `Ask about ${frame.label ?? 'that stretch'}` : 'What would you like to remember?'}
+                    </Text>
+                    <Text style={[type.dim, { textAlign: 'center', maxWidth: 420 }]}>{HINT[mode]}</Text>
+                    <View style={{ marginTop: space.md }}>
+                      <Prompts items={prompts} from={0} centred onPick={(text) => void send(text)} />
+                    </View>
+                  </View>
+                ) : null}
 
-          {result ? (
-            <Answer
-              result={result}
-              heard={heard}
-              router={router}
-              speaking={voice.state}
-              onListen={() => void voice.speak(result.speech_parts ?? [])}
-              onStop={voice.stop}
-            />
-          ) : null}
-        </ScrollView>
+                {messages.map((m) => (
+                  <Arrive key={m.id}>
+                    {m.kind === 'user' ? (
+                      <UserMessage text={m.text} heard={m.heard} />
+                    ) : m.kind === 'ask' ? (
+                      <AskAnswer
+                        result={m.result}
+                        speaking={voice.state}
+                        onListen={() => void voice.speak(m.result.speech_parts ?? [])}
+                        onStop={voice.stop}
+                      />
+                    ) : m.kind === 'recall' ? (
+                      <RecallAnswer turn={m.turn} onClarify={clarify} />
+                    ) : (
+                      <Failed
+                        message={m.text}
+                        onRetry={() => void send(m.question, m.mode, { replaces: [m.id, m.userId] })}
+                      />
+                    )}
+                  </Arrive>
+                ))}
 
-        <View style={styles.composer}>
-          <TextInput
-            value={question}
-            onChangeText={setQuestion}
-            placeholder="Ask anything about your week…"
-            placeholderTextColor={colors.textFaint}
-            style={styles.input}
-            multiline
-            onSubmitEditing={() => void submit(question)}
-            returnKeyType="send"
-          />
-          {question.trim() ? (
-            <Button
-              title="Ask"
-              onPress={() => void submit(question)}
-              loading={ask.isPending}
-            />
-          ) : (
-            <Button
-              title={listening ? 'Done' : 'Speak'}
-              variant={listening ? 'danger' : 'secondary'}
-              onPress={() => void toggleMic()}
-              loading={askByVoice.isPending}
-              disabled={ask.isPending}
-            />
-          )}
+                {listening ? (
+                  <Working label="Listening…" mode="listening" levels={levels} paused={!onScreen} />
+                ) : pending ? (
+                  <Working
+                    paused={!onScreen}
+                    label={
+                      pending === 'voice'
+                        ? 'Hearing your question…'
+                        : pending === 'recall'
+                          ? 'Searching what you recorded…'
+                          : 'Searching your memories…'
+                    }
+                  />
+                ) : null}
+              </View>
+            </ScrollView>
+
+            {showJump && messages.length > 0 ? (
+              <Animated.View
+                entering={FadeIn.duration(160)}
+                exiting={FadeOut.duration(120)}
+                style={[styles.jump, { bottom: composerHeight + bottomGap + space.md }]}
+              >
+                <HeaderButton
+                  icon="arrow_downward"
+                  label="Jump to the latest message"
+                  onPress={() => feed.current?.scrollToEnd({ animated: true })}
+                />
+              </Animated.View>
+            ) : null}
+
+            {showHistory ? (
+              <Animated.View
+                entering={FadeIn.duration(180)}
+                exiting={FadeOut.duration(120)}
+                style={[styles.historyWrap, { top: insets.top + 64 }]}
+              >
+                <View style={[styles.column, styles.history]}>
+                  <Text style={type.label}>Saved Recall conversations</Text>
+                  {threads.isLoading ? <Text style={type.dim}>Loading…</Text> : null}
+                  {!threads.isLoading && saved.length === 0 ? (
+                    <Text style={type.dim}>
+                      None yet. Recall conversations are saved as you have them; Ask answers are not.
+                    </Text>
+                  ) : null}
+                  <ScrollView style={{ maxHeight: 320 }}>
+                    {saved.slice(0, 30).map((thread) => (
+                      <Tap
+                        key={thread.id}
+                       
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${thread.title || 'conversation'}`}
+                        onPress={() => void openThread(thread.id)}
+                        style={styles.historyRow}
+                      >
+                        <Text style={[type.body, { flex: 1 }]} numberOfLines={1}>
+                          {thread.title || 'Untitled'}
+                        </Text>
+                        {thread.id === threadId ? <Text style={type.tiny}>open</Text> : null}
+                      </Tap>
+                    ))}
+                  </ScrollView>
+                </View>
+              </Animated.View>
+            ) : null}
+          </Animated.View>
+
+          {/* The question box: one instance, moved, never replaced. */}
+          <Animated.View
+            style={[styles.boxWrap, boxStyle]}
+            onLayout={(e) => {
+              const h = e.nativeEvent.layout.height;
+              boxHeight.set(h);
+              // The landing slot follows the box at rest, not the scope bar.
+              if (!showScope && Math.abs(h - composerHeight) > 1) setComposerHeight(h);
+              if (showScope && Math.abs(h - composerHeight) > 1) setComposerHeight(h);
+            }}
+          >
+            {/* In a conversation the messages pass behind the box, not through it. */}
+            <Animated.View pointerEvents="none" style={[styles.boxBack, talkStyle]} />
+            <View style={styles.column}>
+              {showScope ? (
+                <Animated.View entering={FadeIn.duration(200)} style={styles.scope}>
+                  <Text style={type.tiny}>Searching within (tap one to remove it)</Text>
+                  <View style={styles.scopeRow}>
+                    {frame ? (
+                      <ScopeChip label={frame.label ?? 'the time you picked'} onPress={() => setFrame(null)} />
+                    ) : null}
+                    {filters.map((filter) => (
+                      <ScopeChip
+                        key={filter.dimension}
+                        label={filter.label}
+                        inherited={filter.origin === 'inherited'}
+                        onPress={() => dropFilter(filter)}
+                      />
+                    ))}
+                    {filters.length > 0 ? (
+                      <Tap
+                        accessibilityRole="button"
+                        accessibilityLabel="Start over with no filters"
+                        onPress={() => {
+                          setThreadId(null);
+                          setTitle(null);
+                        }}
+                        style={styles.scopeReset}
+                      >
+                        <Text style={type.dim}>Start over</Text>
+                      </Tap>
+                    ) : null}
+                  </View>
+                  {filters.some((f) => f.origin === 'inherited') ? (
+                    <Text style={type.tiny}>Amber ones carried over from an earlier question.</Text>
+                  ) : null}
+                </Animated.View>
+              ) : null}
+              <Composer
+                inputRef={input}
+                value={draft}
+                onChange={setDraft}
+                onSubmit={() => void send(draft)}
+                onMic={mode === 'ask' ? () => void toggleMic() : undefined}
+                onLive={goLive}
+                onFocus={(focused) => {
+                  setFocusedInput(focused);
+                  if (focused) setOpen(true);
+                }}
+                mode={mode}
+                onMode={setMode}
+                listening={listening}
+                busy={busy}
+                level={level}
+                placeholder={placeholder}
+              />
+            </View>
+          </Animated.View>
         </View>
       </KeyboardAvoidingView>
     </Screen>
   );
 }
 
-function Answer({
-  result,
-  heard,
-  router,
-  speaking,
-  onListen,
-  onStop,
+function Prompts({
+  items,
+  from,
+  centred,
+  onPick,
 }: {
-  result: AskResult;
-  heard: string | null;
-  router: ReturnType<typeof useRouter>;
-  speaking: SpeakingState;
-  onListen: () => void;
-  onStop: () => void;
+  items: string[];
+  from: number;
+  centred?: boolean;
+  onPick: (text: string) => void;
 }) {
-  const canSpeak = (result.speech_parts?.length ?? 0) > 0;
   return (
-    <>
-      <Card>
-        <Text style={type.dim}>
-          {heard ? `Heard: “${heard}”` : result.question}
-        </Text>
-        <Text style={[type.body, { marginTop: space.md, fontSize: 16 }]}>
-          {result.answer}
-        </Text>
-
-        <Row style={{ marginTop: space.md, flexWrap: 'wrap' }}>
-          {result.no_precedent ? (
-            <Badge label="no precedent" color={colors.warning} />
-          ) : !result.grounded ? (
-            <Badge label="nothing found" color={colors.warning} />
-          ) : !result.confident ? (
-            <Badge label="uncertain" color={colors.warning} />
-          ) : result.mode === 'advice' ? (
-            <Badge label="from your experience" color={colors.success} />
-          ) : (
-            <Badge label="from your conversations" color={colors.success} />
-          )}
-          {result.degraded ? (
-            <Badge label="partial" color={colors.danger} />
-          ) : null}
-        </Row>
-
-        {canSpeak ? (
-          <Row style={{ marginTop: space.sm, alignItems: 'center' }}>
-            {speaking === 'speaking' || speaking === 'preparing' ? (
-              <Button
-                title={speaking === 'preparing' ? 'Preparing voice…' : 'Stop'}
-                variant="secondary"
-                onPress={onStop}
-              />
-            ) : (
-              <Button title="Listen" variant="secondary" onPress={onListen} />
-            )}
-            {speaking === 'unavailable' ? (
-              <Text style={[type.tiny, { marginLeft: space.sm }]}>
-                The voice is unavailable just now.
-              </Text>
-            ) : null}
-          </Row>
-        ) : null}
-
-        {!result.grounded && result.retrieved_count === 0 ? (
-          <Text style={[type.tiny, { marginTop: space.sm }]}>
-            Nothing in your recordings matched, so no answer was generated.
-          </Text>
-        ) : (
-          // Keyed, so a rating never carries over to the next answer.
-          <FeedbackRow key={`${result.question}|${result.answer}`} target="answer" />
-        )}
-      </Card>
-
-      {result.sources.length > 0 ? (
-        <>
-          <Text style={[type.dim, { marginVertical: space.sm }]}>
-            Based on {result.sources.length} source
-            {result.sources.length === 1 ? '' : 's'}
-          </Text>
-          {result.sources.map((source) => (
-            <Pressable
-              key={`${source.kind}-${source.id}`}
-              disabled={!source.session_id}
-              onPress={() =>
-                source.session_id &&
-                router.push(`/conversation/${source.session_id}`)
-              }
-            >
-              <Card>
-                <Row style={{ justifyContent: 'space-between' }}>
-                  <Badge label={source.kind} color={colors.accent} />
-                  <Text style={type.tiny}>
-                    {formatDate(source.occurred_at)}
-                  </Text>
-                </Row>
-                <Text style={[type.body, { marginTop: space.xs }]}>
-                  {source.title}
-                </Text>
-                {source.quotes.slice(0, 2).map((quote, index) => (
-                  <Quote key={index} text={quote} />
-                ))}
-              </Card>
-            </Pressable>
-          ))}
-        </>
-      ) : null}
-    </>
+    <View style={[styles.chips, centred && { justifyContent: 'center' }]}>
+      {items.map((text, i) => (
+        <Appear key={text} index={from + i}>
+          <Tap accessibilityRole="button" accessibilityLabel={text} onPress={() => onPick(text)} style={styles.chip}>
+            <Text style={styles.chipText}>{text}</Text>
+          </Tap>
+        </Appear>
+      ))}
+    </View>
   );
 }
 
-const styles = themed(() => StyleSheet.create({
-  container: { padding: space.lg, paddingBottom: space.xl, gap: space.sm },
-  suggestion: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    padding: space.md,
-  },
-  composer: {
-    flexDirection: 'row',
-    gap: space.sm,
-    padding: space.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.surface,
-    alignItems: 'flex-end',
-  },
-  input: {
-    flex: 1,
-    color: colors.text,
-    backgroundColor: colors.surfaceAlt,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    maxHeight: 110,
-    fontSize: 15,
-  },
-}));
+function HeaderButton({
+  icon,
+  label,
+  onPress,
+  on,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  on?: boolean;
+}) {
+  return (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={[styles.headerButton, on && { backgroundColor: colors.accentSoft }]}
+    >
+      <Icon name={icon} size={20} color={on ? colors.accent : colors.text} />
+    </Tap>
+  );
+}
+
+function ScopeChip({
+  label,
+  inherited,
+  onPress,
+}: {
+  label: string;
+  inherited?: boolean;
+  onPress: () => void;
+}) {
+  const tone = inherited ? colors.warning : colors.accent;
+  return (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={`Stop searching within ${label}`}
+      onPress={onPress}
+      style={[styles.scopeChip, { borderColor: alpha(tone, 0.55), backgroundColor: alpha(tone, 0.12) }]}
+    >
+      <Text style={[styles.scopeText, { color: tone }]} numberOfLines={1}>
+        {label}
+      </Text>
+      <Icon name="close" size={14} color={tone} />
+    </Tap>
+  );
+}
+
+const glass = () => ({
+  backgroundColor: alpha(colors.surface, 0.72),
+  borderWidth: 1,
+  borderColor: alpha(colors.border, 0.9),
+});
+
+const styles = themed(() =>
+  StyleSheet.create({
+    /** A comfortable reading width, centred on a wide screen. */
+    column: { width: '100%', maxWidth: 760, alignSelf: 'center' },
+
+    landing: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      paddingHorizontal: space.lg,
+      paddingBottom: space.xl,
+      gap: space.lg,
+    },
+    orb: { width: 148, height: 148, marginBottom: space.md },
+    greeting: { fontFamily: font.bodyMedium, fontSize: 15, color: colors.textDim, textAlign: 'center' },
+    hero: {
+      fontFamily: font.serif,
+      fontSize: 36,
+      lineHeight: 42,
+      color: colors.text,
+      textAlign: 'center',
+      marginTop: space.xs,
+    },
+    resume: {
+      ...glass(),
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      alignSelf: 'stretch',
+      minHeight: 52,
+      paddingHorizontal: space.md,
+      borderRadius: radius.lg,
+    },
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+    chip: {
+      ...glass(),
+      minHeight: 44,
+      justifyContent: 'center',
+      paddingHorizontal: space.md,
+      borderRadius: radius.pill,
+    },
+    chipText: { fontFamily: font.bodyMedium, fontSize: 14, color: colors.text },
+
+    header: { paddingHorizontal: space.md, paddingBottom: space.sm },
+    headerRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+    headerButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    title: {
+      flex: 1,
+      fontFamily: font.displayMedium,
+      fontSize: 17,
+      color: colors.text,
+      marginLeft: space.xs,
+    },
+    feed: { paddingHorizontal: space.lg, paddingTop: space.md, flexGrow: 1 },
+    empty: { alignItems: 'center', gap: space.sm, paddingTop: space.xxl },
+    emptyTitle: {
+      fontFamily: font.serif,
+      fontSize: 28,
+      lineHeight: 34,
+      color: colors.text,
+      textAlign: 'center',
+      marginTop: space.sm,
+    },
+    jump: {
+      position: 'absolute',
+      alignSelf: 'center',
+      borderRadius: 22,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      boxShadow: `0 4px 14px ${alpha('#000000', 0.16)}`,
+    },
+    historyWrap: { position: 'absolute', left: space.md, right: space.md },
+    history: {
+      gap: space.sm,
+      padding: space.lg,
+      borderRadius: radius.lg,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      boxShadow: `0 12px 32px ${alpha('#000000', 0.2)}`,
+    },
+    historyRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      minHeight: 48,
+      borderTopWidth: 1,
+      borderTopColor: alpha(colors.border, 0.7),
+    },
+
+    boxWrap: { position: 'absolute', top: 0, left: 0, right: 0, paddingHorizontal: space.lg },
+    boxBack: {
+      position: 'absolute',
+      top: -space.md,
+      left: 0,
+      right: 0,
+      bottom: -80,
+      backgroundColor: alpha(colors.bg, 0.94),
+    },
+    scope: { gap: space.xs, paddingBottom: space.sm, paddingHorizontal: space.xs },
+    scopeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+    scopeChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.xs,
+      minHeight: 36,
+      maxWidth: 240,
+      paddingHorizontal: space.md,
+      borderRadius: radius.pill,
+      borderWidth: 1,
+    },
+    scopeText: { fontFamily: font.bodySemi, fontSize: 13 },
+    scopeReset: { minHeight: 36, justifyContent: 'center', paddingHorizontal: space.sm },
+  }),
+);

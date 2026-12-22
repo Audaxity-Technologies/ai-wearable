@@ -138,12 +138,15 @@ function BranchRow({
         <Trunk />
         <BranchCurve tint={tint} index={index} />
       </View>
-      <Tap
-        accessibilityLabel={branch.title ?? 'Conversation'}
-        onPress={() => onOpen(branch.session_id)}
-        scaleTo={0.98}
-        style={[styles.card, { backgroundColor: tint }]}
-      >
+      {/* The card is not itself a button: the chips inside it are, and a
+          button inside a button is one tap target fighting another. */}
+      <View style={[styles.card, { backgroundColor: tint }]}>
+        <Tap
+          accessibilityLabel={`Open ${branch.title ?? 'conversation'}`}
+          onPress={() => onOpen(branch.session_id)}
+         
+          style={{ gap: 6 }}
+        >
         <View style={styles.cardTop}>
           {branch.live ? (
             <View style={styles.live}>
@@ -179,6 +182,7 @@ function BranchRow({
             ) : null}
           </View>
         ) : null}
+        </Tap>
         {branch.items.length ? (
           <View style={styles.chips}>
             {branch.items.slice(0, 4).map((item, i) => {
@@ -203,7 +207,7 @@ function BranchRow({
             })}
           </View>
         ) : null}
-      </Tap>
+      </View>
     </Appear>
   );
 }

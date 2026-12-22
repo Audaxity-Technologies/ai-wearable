@@ -294,7 +294,7 @@ export default function RootLayout() {
                 app: an undeclared route still renders, just with no title
                 and no place in the stack. */}
             <Stack.Screen name="chat" options={{ title: 'Chat' }} />
-            <Stack.Screen name="talk" options={{ title: 'Talk' }} />
+            <Stack.Screen name="talk" options={{ title: 'Talk', headerShown: false }} />
             <Stack.Screen name="saved" options={{ title: 'Saved' }} />
             <Stack.Screen
               name="brief/[id]"

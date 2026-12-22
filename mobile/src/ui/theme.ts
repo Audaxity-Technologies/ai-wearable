@@ -294,6 +294,12 @@ export const languageName = (code: string): string => LANGUAGES[code] ?? code;
 
 export function formatDuration(seconds: number): string {
   const total = Math.max(0, Math.round(seconds));
+  if (total >= 3600) {
+    // "160:30" reads as a clock time; a long recording reads in hours.
+    const h = Math.floor(total / 3600);
+    const min = Math.floor((total % 3600) / 60);
+    return min ? `${h} h ${min} min` : `${h} h`;
+  }
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;

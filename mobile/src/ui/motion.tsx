@@ -1,10 +1,11 @@
 /**
  * Motion, in three pieces and no more.
  *
- * - `Appear`: content rises in once when a screen opens, staggered by
- *   `index`, so the eye is led down the page in reading order.
- * - `Tap`: anything pressable sinks slightly under the finger, so a
- *   tap is felt before the next screen arrives.
+ * - `Appear`: content fades in once when a screen opens. No movement:
+ *   cards that slid or bounced into place every time a screen opened
+ *   made the whole app feel restless.
+ * - `Tap`: anything pressable dims a little under the finger. No spring,
+ *   no hover lift: buttons stay where they are.
  * - `Pulse`: the one looping animation, kept for the record button
  *   while recording. If several things pulsed, none of them would
  *   catch the eye.
@@ -17,13 +18,12 @@ import { type ReactNode, useEffect } from 'react';
 import { Pressable, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
-  FadeInDown,
+  FadeIn,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
   withRepeat,
-  withSpring,
   withTiming,
 } from 'react-native-reanimated';
 
@@ -38,10 +38,8 @@ export function Appear({
 }) {
   return (
     <Animated.View
-      entering={FadeInDown.duration(380)
-        .delay(Math.min(index, 8) * 55)
-        .springify()
-        .damping(18)
+      entering={FadeIn.duration(160)
+        .delay(Math.min(index, 4) * 25)
         .reduceMotion(ReduceMotion.System)}
       style={style}
     >
@@ -55,26 +53,29 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 export function Tap({
   children,
   style,
-  scaleTo = 0.97,
+  scaleTo = 0.985,
   ...props
 }: Omit<PressableProps, 'style'> & {
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
   scaleTo?: number;
 }) {
-  const scale = useSharedValue(1);
-  const animated = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }));
-  const spring = { damping: 15, stiffness: 320, reduceMotion: ReduceMotion.System };
+  const press = useSharedValue(0);
+  const animated = useAnimatedStyle(() => ({
+    opacity: 1 - press.get() * 0.15,
+    transform: [{ scale: 1 - press.get() * (1 - scaleTo) }],
+  }));
+  const timing = { duration: 90, reduceMotion: ReduceMotion.System };
   return (
     <AnimatedPressable
       accessibilityRole="button"
       {...props}
       onPressIn={(e) => {
-        scale.set(withSpring(scaleTo, spring));
+        press.set(withTiming(1, timing));
         props.onPressIn?.(e);
       }}
       onPressOut={(e) => {
-        scale.set(withSpring(1, spring));
+        press.set(withTiming(0, { ...timing, duration: 140 }));
         props.onPressOut?.(e);
       }}
       style={[style, animated]}

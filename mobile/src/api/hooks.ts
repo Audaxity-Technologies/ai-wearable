@@ -122,11 +122,28 @@ export function useAnalysis(sessionId: string, status?: SessionStatus) {
   const api = useApi();
   const ready = status === 'ready' || status === 'analyzed';
   return useQuery({
-    queryKey: ['analysis', sessionId],
+    // The status is in the key so a re-analysis that finishes is fetched
+    // fresh instead of showing the result it replaced.
+    queryKey: ['analysis', sessionId, status],
     queryFn: () => api!.getAnalysis(sessionId),
     // 404 until the pipeline reaches analysis, so don't ask before then.
     enabled: !!api && !!sessionId && ready,
     retry: false,
+  });
+}
+
+/** Ask the server to analyse a conversation again, e.g. after the model
+ * was busy and the summary could not be made. */
+export function useReanalyze() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => api!.reanalyze(sessionId),
+    onSuccess: (_data, sessionId) => {
+      void queryClient.invalidateQueries({ queryKey: ['session', sessionId] });
+      void queryClient.invalidateQueries({ queryKey: ['analysis', sessionId] });
+      void queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    },
   });
 }
 

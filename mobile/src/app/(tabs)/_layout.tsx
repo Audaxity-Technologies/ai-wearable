@@ -8,6 +8,7 @@
  * Lifeline, without a tab of their own.
  */
 
+import { floatingTabBar, sceneBelowTabBar } from '@/ui/tabBar';
 import { Tabs } from 'expo-router';
 import { type ColorValue, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -49,32 +50,12 @@ export default function TabsLayout() {
         headerTintColor: colors.text,
         headerTitleStyle: { fontFamily: font.display, fontSize: 22 },
         tabBarShowLabel: false,
-        tabBarStyle: {
-          position: 'absolute',
-          left: 16,
-          right: 16,
-          bottom: Math.max(insets.bottom, 8) + 6,
-          marginHorizontal: 16,
-          height: 66,
-          paddingTop: 10,
-          paddingBottom: 10,
-          borderRadius: 33,
-          borderTopWidth: 0,
-          backgroundColor: colors.tabBar,
-          elevation: 12,
-          shadowColor: '#000',
-          shadowOpacity: 0.25,
-          shadowRadius: 18,
-          shadowOffset: { width: 0, height: 8 },
-        },
+        tabBarStyle: floatingTabBar(insets.bottom),
         tabBarItemStyle: { height: 46 },
         tabBarActiveTintColor: colors.onPastel,
         tabBarInactiveTintColor: colors.tabIcon,
         // The bar floats, so scenes stop above it.
-        sceneStyle: {
-          backgroundColor: colors.bg,
-          paddingBottom: 66 + Math.max(insets.bottom, 8) + 16,
-        },
+        sceneStyle: sceneBelowTabBar(insets.bottom),
         animation: 'shift',
       }}
     >
@@ -98,6 +79,7 @@ export default function TabsLayout() {
         name="ask"
         options={{
           title: 'Ask',
+          headerShown: false,
           tabBarIcon: tabIcon('auto_awesome', colors.pink),
         }}
       />
@@ -109,6 +91,7 @@ export default function TabsLayout() {
         name="tasks"
         options={{
           title: 'Tasks',
+          headerShown: false,
           tabBarIcon: tabIcon('task_alt', colors.mint),
         }}
       />
@@ -116,6 +99,7 @@ export default function TabsLayout() {
         name="approvals"
         options={{
           title: 'Approvals',
+          headerShown: false,
           tabBarIcon: tabIcon('inbox', colors.butter),
           tabBarBadge: waiting > 0 ? (waiting > 99 ? '99+' : waiting) : undefined,
           tabBarBadgeStyle: { backgroundColor: colors.coral, color: colors.onPastel, fontSize: 10 },

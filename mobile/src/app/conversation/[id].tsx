@@ -7,12 +7,13 @@
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Alert, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Text } from '@/ui/Text';
 
 import {
   useAnalysis,
   useDeleteSession,
+  useReanalyze,
   useReceipt,
   useSession,
   useSessionUtterances,
@@ -32,6 +33,9 @@ import {
 } from '@/ui/components';
 import { placeName } from '@/api/types';
 import { ConversationAssistant } from '@/ui/ConversationAssistant';
+import { Icon } from '@/ui/Icon';
+import { Tap } from '@/ui/motion';
+import { NotesCard } from '@/ui/NotesCard';
 import { ParticipantsCard } from '@/ui/ParticipantsCard';
 import { ReceiptCard } from '@/ui/ReceiptCard';
 import { UtteranceTimeline } from '@/ui/UtteranceTimeline';
@@ -60,6 +64,7 @@ export default function ConversationScreen() {
   const receipt = useReceipt(sessionId);
   const utterances = useSessionUtterances(sessionId);
   const remove = useDeleteSession();
+  const reanalyze = useReanalyze();
   const [showTranscript, setShowTranscript] = useState(false);
 
   if (session.isLoading) return <Loading />;
@@ -75,6 +80,9 @@ export default function ConversationScreen() {
 
   const data = session.data!;
   const settled = data.status === 'ready' || data.status === 'failed';
+  const notes = analysis.data?.notes ?? [];
+  const learning = analysis.data?.kind === 'learning';
+  const writing = data.status === 'analyzing' || reanalyze.isPending;
 
   function confirmDelete() {
     Alert.alert(
@@ -102,6 +110,10 @@ export default function ConversationScreen() {
       `${formatDate(data.started_at)} · ${formatTime(data.started_at)}`,
     ];
     if (a?.summary) lines.push('', a.summary);
+    for (const note of a?.notes ?? []) {
+      lines.push('', note.heading);
+      for (const point of note.points) lines.push(`  • ${point}`);
+    }
     if (a && a.items.length > 0) {
       lines.push('');
       for (const item of a.items) {
@@ -145,9 +157,11 @@ export default function ConversationScreen() {
           <Text style={[type.title, { marginTop: space.sm, fontSize: 20 }]}>
             {analysis.data?.title || data.title || 'Untitled conversation'}
           </Text>
-          <Text style={[type.dim, { marginTop: space.xs }]}>
-            {formatDuration(data.duration_s)}
-          </Text>
+          <Row style={{ marginTop: space.xs, gap: space.sm }}>
+            <Text style={type.dim}>{formatDuration(data.duration_s)}</Text>
+            {learning ? <Badge label="Lecture or talk" color={colors.accent} /> : null}
+            {analysis.data?.kind === 'meeting' ? <Badge label="Meeting" /> : null}
+          </Row>
 
           {/* Names only. Coordinates are an index, not an answer - nobody
               asks what they said at 28.524, 77.186. */}
@@ -170,22 +184,51 @@ export default function ConversationScreen() {
           ) : null}
         </Card>
 
-        <ParticipantsCard
-          sessionId={sessionId}
-          participants={data.participants ?? []}
-          heard={(analysis.data?.participants ?? []).filter((p) => p.speaking).map((p) => p.name)}
-        />
+        {/* A lecture or video has no one to name; asking would only push
+            the notes down. */}
+        {learning ? null : (
+          <ParticipantsCard
+            sessionId={sessionId}
+            participants={data.participants ?? []}
+            heard={(analysis.data?.participants ?? []).filter((p) => p.speaking).map((p) => p.name)}
+          />
+        )}
 
         {/* Placed above the summary deliberately: whether to believe the
             analysis is prior to reading it. */}
         {receipt.data ? <ReceiptCard receipt={receipt.data} /> : null}
 
-        {analysis.data?.degraded ? (
-          <ErrorBanner
-            message={`The transcript was kept, but it could not be analysed: ${
-              analysis.data.degraded_reason ?? 'unknown reason'
-            }`}
-          />
+        {writing ? (
+          <Card>
+            <Row style={{ gap: space.sm }}>
+              <Icon name="hourglass_top" size={18} color={colors.textDim} />
+              <Text style={type.body}>Writing the summary and notes… this updates on its own.</Text>
+            </Row>
+          </Card>
+        ) : analysis.data?.degraded ? (
+          <Card>
+            <Row style={{ gap: space.sm, alignItems: 'flex-start' }}>
+              <Icon name="cloud_off" size={20} color={colors.warning} />
+              <View style={{ flex: 1 }}>
+                <Text style={[type.body, { fontWeight: '600' }]}>No summary yet</Text>
+                <Text style={[type.dim, { marginTop: space.xs }]}>
+                  {busyReason(analysis.data.degraded_reason)} The transcript is safe; nothing
+                  was lost.
+                </Text>
+              </View>
+            </Row>
+            <Button
+              title="Try again"
+              onPress={() => reanalyze.mutate(sessionId)}
+              loading={reanalyze.isPending}
+              style={{ marginTop: space.md }}
+            />
+            {reanalyze.isError ? (
+              <Text style={[type.tiny, { marginTop: space.sm, color: colors.danger }]}>
+                Could not ask the server. Check your connection and try again.
+              </Text>
+            ) : null}
+          </Card>
         ) : null}
 
         {analysis.data?.summary ? (
@@ -214,6 +257,8 @@ export default function ConversationScreen() {
           </Card>
         ) : null}
 
+        {notes.length > 0 ? <NotesCard notes={notes} learning={learning} /> : null}
+
         {analysis.data?.summary || (analysis.data && analysis.data.items.length > 0) ? (
           <Button title="Share notes" variant="secondary" onPress={() => void shareNotes()} />
         ) : null}
@@ -225,7 +270,7 @@ export default function ConversationScreen() {
         {analysis.data && analysis.data.items.length > 0 ? (
           <>
             <Text style={[type.heading, styles.sectionHeading]}>
-              What was said
+              Commitments and decisions
             </Text>
             {analysis.data.items.map((item, index) => (
               <Card key={`${item.title}-${index}`}>
@@ -256,8 +301,9 @@ export default function ConversationScreen() {
               </Card>
             ))}
           </>
-        ) : settled && analysis.isFetched && !analysis.data?.degraded ? (
+        ) : settled && analysis.isFetched && !analysis.data?.degraded && notes.length === 0 ? (
           <EmptyState
+            icon="notes"
             title="Nothing worth remembering"
             detail="No commitments or decisions were found in this conversation."
           />
@@ -265,11 +311,18 @@ export default function ConversationScreen() {
 
         {transcript.data?.transcript ? (
           <>
-            <Pressable onPress={() => setShowTranscript((v) => !v)}>
-              <Text style={[type.heading, styles.sectionHeading]}>
-                Transcript {showTranscript ? '▾' : '▸'}
-              </Text>
-            </Pressable>
+            <Tap
+              onPress={() => setShowTranscript((v) => !v)}
+              style={styles.toggle}
+              accessibilityLabel={showTranscript ? 'Hide the transcript' : 'Show the transcript'}
+            >
+              <Text style={type.heading}>Transcript</Text>
+              <Icon
+                name={showTranscript ? 'expand_less' : 'expand_more'}
+                size={22}
+                color={colors.textDim}
+              />
+            </Tap>
             {showTranscript ? (
               <Card>
                 {transcript.data.segments.map((segment) => (
@@ -311,4 +364,22 @@ export default function ConversationScreen() {
 const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
   sectionHeading: { marginTop: space.lg, marginBottom: space.sm },
+  toggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: 48,
+    marginTop: space.md,
+  },
 }));
+
+/** Why the summary could not be made, in words a person can act on. */
+function busyReason(reason: string | null): string {
+  const r = (reason ?? '').toLowerCase();
+  if (r.includes('503') || r.includes('high demand') || r.includes('429') || r.includes('rate'))
+    return 'The AI service was overloaded when this recording finished.';
+  if (r.includes('timed out') || r.includes('timeout'))
+    return 'The AI service took too long on this recording.';
+  if (r.includes('too short')) return 'There was too little speech to summarise.';
+  return 'The summary could not be written this time.';
+}

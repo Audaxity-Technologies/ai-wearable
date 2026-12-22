@@ -58,7 +58,8 @@
         }
       ],
       "./plugins/withShareIntent",
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      "./plugins/withKeepGLView"
     ],
     "experiments": {
       "typedRoutes": true,

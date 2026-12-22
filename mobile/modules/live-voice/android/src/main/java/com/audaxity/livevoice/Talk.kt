@@ -38,7 +38,29 @@ class Talk(
   private val onMessage: (String) -> Unit,
   private val onSpeaking: (Boolean) -> Unit,
   private val onEnd: () -> Unit,
+  /**
+   * What the microphone and Audaxity's voice sound like right now, each as
+   * [loudness, low, mid, high], all 0..1. For drawing only.
+   */
+  private val onLevel: (DoubleArray, DoubleArray) -> Unit = { _, _ -> },
 ) {
+  private val micBands = Bands(MIC_RATE)
+  private val voiceBands = Bands(VOICE_RATE)
+  @Volatile private var micLevel = DoubleArray(4)
+  @Volatile private var voiceLevel = DoubleArray(4)
+  @Volatile private var lastLevelAt = 0L
+
+  /** Muted: the talk stays open, but silence is sent in place of the room. */
+  @Volatile var muted = false
+
+  /** At most ~12 a second: enough for a smooth orb, cheap for the bridge. */
+  private fun reportLevel() {
+    val now = System.currentTimeMillis()
+    if (now - lastLevelAt < 80) return
+    lastLevelAt = now
+    onLevel(micLevel, voiceLevel)
+  }
+
   private val ended = AtomicBoolean(false)
   private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
   private val queue = LinkedBlockingQueue<ByteArray>()
@@ -168,7 +190,12 @@ class Talk(
       while (open) {
         val count = record.read(frame, 0, frame.size)
         if (count < 0) return end("microphone")
-        if (count > 0) socket?.send(frame.toByteString(0, count))
+        if (count > 0) {
+          if (muted) java.util.Arrays.fill(frame, 0, count, 0.toByte())
+          socket?.send(frame.toByteString(0, count))
+          micLevel = micBands.analyse(frame, count)
+          reportLevel()
+        }
       }
     } finally {
       echo?.release()
@@ -199,9 +226,13 @@ class Talk(
         val chunk = queue.poll(300, TimeUnit.MILLISECONDS)
         if (chunk == null) {
           if (speaking) { speaking = false; onSpeaking(false) }
+          voiceLevel = DoubleArray(4)
+          reportLevel()
           continue
         }
         if (!speaking) { speaking = true; onSpeaking(true) }
+        voiceLevel = voiceBands.analyse(chunk, chunk.size)
+        reportLevel()
         output.write(chunk, 0, chunk.size)
       }
     } finally {
@@ -262,5 +293,98 @@ class Talk(
     audio.mode = modeBefore
     focus?.let { audio.abandonAudioFocusRequest(it) }
     focus = null
+  }
+}
+
+/**
+ * 16-bit little-endian PCM to [loudness, low, mid, high], each 0..1.
+ *
+ * Loudness is RMS in decibels (quiet room about -50 dB is 0, loud speech
+ * -10 dB is 1). The bands come from one 512-point FFT of the newest audio
+ * in the buffer: low is the voice's body (60-300 Hz), mid its vowels
+ * (300-2000 Hz), high its consonants and breath (2000 Hz up). Speech has far
+ * less energy up high, so each band has its own floor.
+ */
+internal class Bands(private val rate: Int) {
+  private val n = 512
+  private val re = DoubleArray(n)
+  private val im = DoubleArray(n)
+  private val hann = DoubleArray(n) { 0.5 - 0.5 * Math.cos(2 * Math.PI * it / (n - 1)) }
+
+  fun analyse(pcm: ByteArray, count: Int): DoubleArray {
+    val out = DoubleArray(4)
+    val samples = count / 2
+    if (samples == 0) return out
+    var sum = 0.0
+    val from = maxOf(0, samples - n)
+    for (i in 0 until samples) {
+      val lo = pcm[2 * i].toInt() and 0xFF
+      val hi = pcm[2 * i + 1].toInt()
+      val v = ((hi shl 8) or lo).toShort() / 32768.0
+      sum += v * v
+      if (i >= from) re[i - from] = v * hann[i - from]
+    }
+    for (i in (samples - from) until n) re[i] = 0.0
+    java.util.Arrays.fill(im, 0.0)
+    out[0] = scaled(Math.sqrt(sum / samples), -50.0, -10.0)
+    fft()
+    val perBin = rate.toDouble() / n
+    out[1] = scaled(band(60.0, 300.0, perBin), -52.0, -14.0)
+    out[2] = scaled(band(300.0, 2000.0, perBin), -55.0, -16.0)
+    out[3] = scaled(band(2000.0, minOf(8000.0, rate / 2.0), perBin), -68.0, -30.0)
+    return out
+  }
+
+  /** The band's amplitude, where a full-scale tone in it reads about 1. */
+  private fun band(fromHz: Double, toHz: Double, perBin: Double): Double {
+    val a = maxOf(1, (fromHz / perBin).toInt())
+    val b = minOf(n / 2 - 1, (toHz / perBin).toInt())
+    var sum = 0.0
+    for (k in a..b) sum += re[k] * re[k] + im[k] * im[k]
+    return Math.sqrt(sum) / (n / 4.0)
+  }
+
+  private fun scaled(amplitude: Double, floorDb: Double, topDb: Double): Double {
+    if (amplitude <= 0.0) return 0.0
+    val db = 20 * Math.log10(amplitude)
+    return ((db - floorDb) / (topDb - floorDb)).coerceIn(0.0, 1.0)
+  }
+
+  /** In-place radix-2 FFT of `re`/`im`. */
+  private fun fft() {
+    var j = 0
+    for (i in 1 until n) {
+      var bit = n shr 1
+      while (j and bit != 0) { j = j xor bit; bit = bit shr 1 }
+      j = j xor bit
+      if (i < j) {
+        val tr = re[i]; re[i] = re[j]; re[j] = tr
+        val ti = im[i]; im[i] = im[j]; im[j] = ti
+      }
+    }
+    var len = 2
+    while (len <= n) {
+      val angle = -2 * Math.PI / len
+      val wr = Math.cos(angle)
+      val wi = Math.sin(angle)
+      var i = 0
+      while (i < n) {
+        var cr = 1.0
+        var ci = 0.0
+        for (k in 0 until len / 2) {
+          val a = i + k
+          val b = a + len / 2
+          val xr = re[b] * cr - im[b] * ci
+          val xi = re[b] * ci + im[b] * cr
+          re[b] = re[a] - xr; im[b] = im[a] - xi
+          re[a] += xr; im[a] += xi
+          val nr = cr * wr - ci * wi
+          ci = cr * wi + ci * wr
+          cr = nr
+        }
+        i += len
+      }
+      len = len shl 1
+    }
   }
 }

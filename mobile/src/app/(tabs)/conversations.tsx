@@ -75,6 +75,8 @@ export default function ConversationsScreen() {
 
         {data.length === 0 ? (
           <EmptyState
+            icon="forum"
+            tint={colors.lilac}
             title="No conversations yet"
             detail="Tap the record button on Home. Each conversation appears here once it has been transcribed."
           />

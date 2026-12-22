@@ -159,6 +159,8 @@ export default function ChangesScreen() {
     return (
       <Screen>
         <EmptyState
+          icon="history"
+          tint={colors.peach}
           title="Nothing has changed yet"
           detail="When a date, an owner or a plan is revised in a later conversation, both versions are kept and the change appears here."
         />

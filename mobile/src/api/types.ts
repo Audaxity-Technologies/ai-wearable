@@ -94,6 +94,16 @@ export interface AnalysisItem {
   supersedes: string | null;
 }
 
+export type RecordingKind = 'conversation' | 'meeting' | 'learning';
+
+export interface Note {
+  heading: string;
+  points: string[];
+  /** Words from the transcript the note rests on; empty when none could
+   * be found. */
+  quote: string;
+}
+
 export interface AnalysisResponse {
   session_id: string;
   title: string;
@@ -102,6 +112,11 @@ export interface AnalysisResponse {
   projects: string[];
   topics: string[];
   items: AnalysisItem[];
+  /** conversation, meeting, or learning (a lecture, talk, podcast, video).
+   * Older analyses have no kind. */
+  kind?: RecordingKind;
+  /** The recording's content as topics and short points. */
+  notes?: Note[];
   actionable_count: number;
   needs_clarification_count: number;
   dropped: { title: string; reason: string; source_quote: string | null }[];
