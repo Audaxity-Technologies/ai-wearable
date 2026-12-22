@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1 import (
+    account,
     actions,
     ask,
     auth,
@@ -256,6 +257,7 @@ def create_app(
     app.include_router(people.router, prefix="/v1")
     app.include_router(utterances.router, prefix="/v1")
     app.include_router(questions.router, prefix="/v1")
+    app.include_router(account.router, prefix="/v1")
     return app
 
 

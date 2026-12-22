@@ -13,7 +13,15 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Query, Response, status
 
-from app.api.deps import CurrentUserId, SessionServiceDep
+from pydantic import BaseModel, Field
+
+from app.api.deps import ContainerDep, CurrentUserId, SessionServiceDep
+from app.core.errors import NotFoundError
+from app.services.conversation_ask import (
+    SUGGESTED,
+    ConversationAnswer,
+    ConversationAskService,
+)
 from app.models.dto import (
     AnalysisResponse,
     OpenSessionRequest,
@@ -115,6 +123,44 @@ async def get_analysis(
 ) -> AnalysisResponse:
     return AnalysisResponse.from_domain(
         await service.get_analysis(session_id, user_id=user_id)
+    )
+
+
+class ConversationQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+
+
+@router.get(
+    "/{session_id}/ask/suggestions",
+    response_model=list[str],
+    summary="One-tap questions for this conversation",
+)
+async def ask_suggestions(
+    session_id: str, service: SessionServiceDep, user_id: CurrentUserId
+) -> list[str]:
+    await service.get_session(session_id, user_id=user_id)
+    return list(SUGGESTED)
+
+
+@router.post(
+    "/{session_id}/ask",
+    response_model=ConversationAnswer,
+    summary="Ask about, or draft from, this one conversation",
+)
+async def ask_conversation(
+    session_id: str,
+    body: ConversationQuestion,
+    service: SessionServiceDep,
+    container: ContainerDep,
+    user_id: CurrentUserId,
+) -> ConversationAnswer:
+    session = await service.get_session(session_id, user_id=user_id)
+    try:
+        analysis = await service.get_analysis(session_id, user_id=user_id)
+    except NotFoundError:
+        analysis = None
+    return await ConversationAskService(driver=container.llm).ask(
+        session, analysis, body.question
     )
 
 

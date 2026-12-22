@@ -71,9 +71,14 @@ class SpeakerVerdict(StrEnum):
 
 
 class VoiceProfile(StoredModel):
-    """The owner's voiceprint. `id` is the user id: one profile per account."""
+    """A voiceprint. The owner's has `id` = user id and no `person_id`.
+
+    A person the user has told us about (by saying who spoke a line) has
+    one too: `id` = "person:{user_id}:{person_id}", `person_id` set.
+    """
 
     user_id: str
+    person_id: str | None = None
 
     #: Mean of the enrolment clip embeddings, L2-normalised.
     centroid: list[float] = Field(default_factory=list)
@@ -97,14 +102,17 @@ class VoiceProfile(StoredModel):
     def is_usable(self) -> bool:
         return bool(self.centroid) and self.dim > 0
 
-    def thresholds(self) -> tuple[float, float]:
+    def thresholds(
+        self, default: tuple[float, float] = (OWNER_THRESHOLD, OTHER_THRESHOLD)
+    ) -> tuple[float, float]:
+        """This profile's override, else the model's own (`default`)."""
         return (
             self.owner_threshold
             if self.owner_threshold is not None
-            else OWNER_THRESHOLD,
+            else default[0],
             self.other_threshold
             if self.other_threshold is not None
-            else OTHER_THRESHOLD,
+            else default[1],
         )
 
 

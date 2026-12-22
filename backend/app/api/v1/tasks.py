@@ -187,5 +187,6 @@ async def update_task(
         due_time=body.due_time,
         project=body.project,
         clear_due=body.clear_due,
+        important=body.important,
     )
     return TaskResponse.from_domain(task, overdue=service.is_overdue(task))

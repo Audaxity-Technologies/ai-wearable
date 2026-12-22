@@ -39,14 +39,10 @@ kind of evidence rather than being quietly blended in.
 
 ## What acoustic speaker ID would add
 
-It would turn most `UNRESOLVED` into a real answer, and that is the only
-thing it is needed for - everything else here is already decidable. It is
-deliberately not wired up: see `services/voice/factory` for why an
-unmeasured biometric decision is worse than this.
-
-The shape here is built for it. When a trustworthy embedding driver exists
-it becomes one more evidence source feeding the same function, and nothing
-downstream changes.
+It turns most `UNRESOLVED` into a real answer. Lines recognised by voice
+carry a tag in the transcript (`services/voice/speakers.py`); a first-person
+item on a tagged line belongs to whoever the tag names (`VOICE`). A line
+whose voice could not be told keeps the rules above.
 """
 
 from __future__ import annotations
@@ -63,6 +59,7 @@ from app.models.analysis import (
     ConversationAnalysis,
 )
 from app.models.domain import ParticipationRole, Session
+from app.services.voice.speakers import OTHER_LABEL, YOU_LABEL, speaker_of
 
 
 class OwnerEvidence(StrEnum):
@@ -82,6 +79,8 @@ class OwnerEvidence(StrEnum):
     UNRESOLVED_SPEAKER = "unresolved_speaker"
     #: Nothing to go on.
     UNKNOWN = "unknown"
+    #: The line was recognised by voice: the user's, or a known person's.
+    VOICE = "voice"
 
     #: A person said who it was. The strongest evidence there is, and the
     #: only one no inference may overturn.
@@ -190,6 +189,18 @@ def resolve_owner(
         return item.owner, OwnerEvidence.NAMED, []
 
     others = other_speakers(analysis, session, user_name=user_name)
+
+    # "I will ..." is the speaker's. When the line was recognised by voice,
+    # the voice says who the speaker was - the one thing grammar cannot.
+    voice = speaker_of(session.transcript, item.source_quote)
+    if voice == YOU_LABEL:
+        return OWNER_SELF, OwnerEvidence.VOICE, []
+    if voice and voice != OTHER_LABEL:
+        return voice, OwnerEvidence.VOICE, []
+    if voice == OTHER_LABEL:
+        # Not the user, and nobody we know by voice. Still a question, but
+        # the user is no longer one of the answers.
+        return OWNER_UNKNOWN, OwnerEvidence.UNRESOLVED_SPEAKER, others
 
     if others:
         # Somebody said "I will" and we cannot tell who. The candidates go

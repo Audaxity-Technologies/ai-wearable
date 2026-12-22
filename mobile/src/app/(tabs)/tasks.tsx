@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { Text } from '@/ui/Text';
 
-import { useCompleteTask, useSetTaskOwner, useTasks } from '@/api/hooks';
+import { useCompleteTask, useMarkImportant, useSetTaskOwner, useTasks } from '@/api/hooks';
 import type { OwnerEvidence, TaskResponse } from '@/api/types';
 import {
   ActBadge,
@@ -31,9 +31,13 @@ export default function TasksScreen() {
   const tasks = useTasks(filter);
   const complete = useCompleteTask();
   const setOwner = useSetTaskOwner();
+  const markImportant = useMarkImportant();
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  const data = tasks.data ?? [];
+  // Important first; otherwise the server's order stands (sort is stable).
+  const data = [...(tasks.data ?? [])].sort(
+    (a, b) => Number(!!b.important) - Number(!!a.important),
+  );
   const overdue = data.filter((t) => t.is_overdue);
   const unclear = data.filter((t) => t.needs_clarification);
 
@@ -107,6 +111,9 @@ export default function TasksScreen() {
                     done: task.status !== 'done',
                   })
                 }
+                onToggleImportant={() =>
+                  markImportant.mutate({ id: task.id, important: !task.important })
+                }
                 onSetOwner={(owner) =>
                   setOwner.mutate({ id: task.id, owner })
                 }
@@ -146,6 +153,8 @@ function evidenceNote(evidence: OwnerEvidence): string | null {
       return 'Assumed yours — no one else was speaking in that recording.';
     case 'stated_alone':
       return 'Yours — you said nobody else was there.';
+    case 'voice':
+      return 'Recognised by voice.';
     case 'unresolved_speaker':
       return 'Somebody said “I will”. The app cannot hear who.';
     default:
@@ -166,12 +175,14 @@ function TaskCard({
   expanded,
   onToggleExpand,
   onComplete,
+  onToggleImportant,
   onSetOwner,
 }: {
   task: TaskResponse;
   expanded: boolean;
   onToggleExpand: () => void;
   onComplete: () => void;
+  onToggleImportant: () => void;
   onSetOwner: (owner: string) => void;
 }) {
   const done = task.status === 'done';
@@ -271,6 +282,18 @@ function TaskCard({
               Tap to see where this came from
             </Text>
           ) : null}
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: !!task.important }}
+          accessibilityLabel={task.important ? 'Unmark important' : 'Mark important'}
+          onPress={onToggleImportant}
+          hitSlop={10}
+          style={{ paddingLeft: space.sm }}
+        >
+          <Text style={{ fontSize: 20, color: task.important ? colors.warning : colors.textFaint }}>
+            {task.important ? '★' : '☆'}
+          </Text>
         </Pressable>
       </Row>
     </Card>

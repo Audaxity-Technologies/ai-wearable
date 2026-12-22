@@ -13,7 +13,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Response, status
 
-from app.api.deps import CurrentUserId, PersonServiceDep
+from app.api.deps import CurrentUserId, PersonServiceDep, VoiceServiceDep
 from app.models.people import PeopleList, PersonSummary
 
 router = APIRouter(prefix="/people", tags=["people"])
@@ -130,7 +130,10 @@ async def merge_people(
     summary="Delete a person",
 )
 async def delete_person(
-    person_id: str, service: PersonServiceDep, user_id: CurrentUserId
+    person_id: str,
+    service: PersonServiceDep,
+    voice: VoiceServiceDep,
+    user_id: CurrentUserId,
 ) -> Response:
     """Deletes the identity, not the conversations.
 
@@ -139,4 +142,6 @@ async def delete_person(
     unowned rather than silently reassigned.
     """
     await service.delete(person_id, user_id=user_id)
+    # Their voiceprint is theirs, and goes with the person.
+    await voice.forget_person(user_id, person_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

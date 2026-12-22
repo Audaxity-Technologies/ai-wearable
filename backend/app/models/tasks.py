@@ -29,6 +29,8 @@ class Task(StoredModel):
     owner: str
     act: SpeechAct
     status: TaskStatus = TaskStatus.PENDING
+    #: Marked by the user. Sorts first and is never inferred.
+    important: bool = False
     project: str | None = None
 
     #: The timezone of the conversation that produced this task. Overdue is

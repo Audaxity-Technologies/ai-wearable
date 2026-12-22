@@ -9,6 +9,8 @@
 import { File, UploadType } from 'expo-file-system';
 
 import type {
+  ConversationAnswer,
+  SpeakerResult,
   SpeakResponse,
   VoiceAskResult,
   ChatReply,
@@ -451,6 +453,34 @@ export class AudaxityApi {
   // --- utterances (phase C) ---
   utterancesForSession = (sessionId: string) =>
     this.request<UtteranceList>(`/utterances/by-session/${sessionId}`);
+
+  /** Say who spoke a line; their voice is learned while the audio is kept. */
+  setSpeaker = (utteranceId: string, who: { person_id?: string; me?: boolean }) =>
+    this.request<SpeakerResult>(`/utterances/${utteranceId}/speaker`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(who),
+    });
+
+  askSuggestions = (sessionId: string) =>
+    this.request<string[]>(`/sessions/${sessionId}/ask/suggestions`);
+
+  askConversation = (sessionId: string, question: string) =>
+    this.request<ConversationAnswer>(`/sessions/${sessionId}/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+
+  // --- account ---
+  exportAccount = () => this.request<Record<string, unknown>>('/account/export');
+
+  eraseAccount = (password: string) =>
+    this.request<void>('/account/erase', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
 
   // --- the day ring ---
   /** `date` is a local YYYY-MM-DD; omit it for today in the user's zone. */

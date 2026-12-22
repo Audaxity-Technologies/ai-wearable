@@ -112,6 +112,7 @@ class UtteranceService:
                         offset_start_s=round(span.start_s, 3),
                         offset_end_s=round(end_offset, 3),
                         place=segment.place,
+                        speaker_person_id=span.speaker,
                     )
                 )
                 seq += 1

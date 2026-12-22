@@ -52,6 +52,8 @@ from app.services import redaction
 from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
 from app.services.transcription.vocabulary import segment_vocabulary
+from app.services.voice.enrolment import VoiceService
+from app.services.voice.speakers import has_speakers, tagged_lines
 
 logger = get_logger(__name__)
 
@@ -87,6 +89,7 @@ class PipelineService:
         follow_ups: FollowUpService | None = None,
         briefing=None,
         people: PersonService | None = None,
+        voice: VoiceService | None = None,
         worker_count: int = 1,
         max_attempts: int = 3,
         retry_backoff_s: float = 2.0,
@@ -111,6 +114,9 @@ class PipelineService:
         # Optional: names for the transcriber. Without it each segment is
         # transcribed with only the names heard earlier in its conversation.
         self._people = people
+        # Optional: who said each line, by voice. Without it (or without an
+        # enrolled voice) lines simply carry no speaker.
+        self._voice = voice
         #: Optional: used to tell the user their conversation is ready.
         self._briefing = briefing
         self._worker_count = max(1, worker_count)
@@ -452,6 +458,10 @@ class PipelineService:
             elif segment.text:
                 redacted = redaction.redact(segment.text, context=context)
                 segment.text, secrets = redacted.text, redacted.found
+        if segment.spans and self._voice is not None:
+            segment.spans = await self._voice.label_spans(
+                segment.user_id, audio, segment.spans
+            )
         if result.duration_s:
             segment.duration_s = result.duration_s
         segment.status = SegmentStatus.TRANSCRIBED
@@ -521,6 +531,32 @@ class PipelineService:
             log_event(logger, "transcription.vocabulary_failed", error=repr(exc)[:200])
             return ()
 
+    async def _transcript_of(self, session: Session, transcribed: list[Segment]) -> str:
+        """The conversation's text, with voice tags where voices were told.
+
+        A segment whose spans carry speakers is written as tagged lines
+        ("[You] ...", "[Pulkit] ..."); one without stays its plain text,
+        exactly as before. See `services/voice/speakers.py`.
+        """
+        names: dict[str, str] = {}
+        if self._people is not None and any(has_speakers(s.spans) for s in transcribed):
+            try:
+                names = {
+                    p.id: p.canonical_name
+                    for p in await self._people.list_people(session.user_id)
+                }
+            except Exception:  # noqa: BLE001 - a missing name degrades to "Someone else"
+                names = {}
+        lines: list[str] = []
+        for item in transcribed:
+            if not item.text:
+                continue
+            if has_speakers(item.spans):
+                lines.extend(tagged_lines(item.spans, names.get))
+            else:
+                lines.append(item.text.strip())
+        return "\n".join(line for line in lines if line).strip()
+
     async def _open_items(self, session: Session) -> list[str]:
         """Open tasks this conversation seems to touch. Best effort."""
         try:
@@ -573,9 +609,7 @@ class PipelineService:
             session.touch()
             await self._sessions.put(session)
 
-            session.transcript = "\n".join(
-                item.text.strip() for item in transcribed if item.text
-            ).strip()
+            session.transcript = await self._transcript_of(session, transcribed)
             session.duration_s = sum(item.duration_s for item in segments)
             session.language = next(
                 (item.language for item in transcribed if item.language), None

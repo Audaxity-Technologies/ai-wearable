@@ -157,6 +157,12 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
    must not try to work it out. Resolving "self" to a person happens outside
    this prompt, against who was in the conversation.
 
+   Some lines begin with a voice tag such as "[You]", "[Pulkit]" or
+   "[Someone else]": who was speaking, recognised by voice. Keep using
+   "self" for first-person items on any line - the tag is applied outside
+   this prompt. Never copy a tag into `source_quote`. A tagged name other
+   than "You" and "Someone else" is a participant who was speaking.
+
    This exists because rule 2 was swallowing a real answer. A first-person
    commitment is not an unknown owner - the speaker is right there in the
    sentence - and reporting it as unknown lost the attribution on 83% of

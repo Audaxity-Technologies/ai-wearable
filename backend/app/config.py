@@ -97,6 +97,14 @@ class Settings(BaseSettings):
 
     # Semantic retrieval (docs/PERSONAL_ASSISTANT_MEMORY.md, P1)
     embedding_provider: EmbeddingProvider = "local"
+
+    #: Speaker recognition. "auto" uses the ONNX voice model when its file
+    #: and onnxruntime are present, and the inert development driver
+    #: otherwise; "onnx" and "fake" force one.
+    voice_provider: Literal["auto", "onnx", "fake"] = "auto"
+    voice_model_path: Path = (
+        Path(__file__).resolve().parent.parent / "models/voice/wespeaker_resnet34_lm.onnx"
+    )
     #: The memory bench's winner. Changing it re-embeds everything on the
     #: next query per user, because vectors from two models do not compare.
     embedding_model: str = "BAAI/bge-small-en-v1.5"

@@ -553,6 +553,16 @@ export function useCompleteTask() {
   });
 }
 
+export function useMarkImportant() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, important }: { id: string; important: boolean }) =>
+      api!.updateTask(id, { important }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['tasks'] }),
+  });
+}
+
 /**
  * Answering "who said this?".
  *
@@ -734,4 +744,47 @@ export function useLife() {
     enabled: !!api,
     staleTime: 5 * 60_000,
   });
+}
+
+// --- who said each line, one conversation's assistant, the account ---
+
+export function useSetSpeaker(sessionId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, who }: { id: string; who: { person_id?: string; me?: boolean } }) =>
+      api!.setSpeaker(id, who),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['utterances', sessionId] });
+      void qc.invalidateQueries({ queryKey: ['voice-status'] });
+    },
+  });
+}
+
+export function useAskSuggestions(sessionId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['ask-suggestions', sessionId],
+    queryFn: () => api!.askSuggestions(sessionId),
+    enabled: !!api && !!sessionId,
+    staleTime: Infinity,
+  });
+}
+
+/** A mutation for the same reason Ask is: each question is asked once. */
+export function useAskConversation(sessionId: string) {
+  const api = useApi();
+  return useMutation({
+    mutationFn: (question: string) => api!.askConversation(sessionId, question),
+  });
+}
+
+export function useExportAccount() {
+  const api = useApi();
+  return useMutation({ mutationFn: () => api!.exportAccount() });
+}
+
+export function useEraseAccount() {
+  const api = useApi();
+  return useMutation({ mutationFn: (password: string) => api!.eraseAccount(password) });
 }

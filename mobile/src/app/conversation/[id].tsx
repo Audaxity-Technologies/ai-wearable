@@ -7,7 +7,7 @@
 
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Text } from '@/ui/Text';
 
 import {
@@ -31,6 +31,7 @@ import {
   Screen,
 } from '@/ui/components';
 import { placeName } from '@/api/types';
+import { ConversationAssistant } from '@/ui/ConversationAssistant';
 import { ParticipantsCard } from '@/ui/ParticipantsCard';
 import { ReceiptCard } from '@/ui/ReceiptCard';
 import { UtteranceTimeline } from '@/ui/UtteranceTimeline';
@@ -91,6 +92,35 @@ export default function ConversationScreen() {
         },
       ],
     );
+  }
+
+  /** The notes as plain text, for WhatsApp, email or anything else. */
+  async function shareNotes() {
+    const a = analysis.data;
+    const lines = [
+      a?.title || data.title || 'Conversation',
+      `${formatDate(data.started_at)} · ${formatTime(data.started_at)}`,
+    ];
+    if (a?.summary) lines.push('', a.summary);
+    if (a && a.items.length > 0) {
+      lines.push('');
+      for (const item of a.items) {
+        const owner =
+          item.owner === 'unknown' || item.owner === 'group'
+            ? ''
+            : isMe(item.owner)
+              ? ' (me)'
+              : ` (${item.owner})`;
+        const due = item.due.date ? ` · due ${formatDue(item.due.date, item.due.time)}` : '';
+        lines.push(`• ${item.title}${owner}${due}`);
+      }
+    }
+    lines.push('', 'Shared from Audaxity');
+    try {
+      await Share.share({ message: lines.join('\n') });
+    } catch (error) {
+      Alert.alert('Could not open sharing', String(error));
+    }
   }
 
   return (
@@ -184,6 +214,14 @@ export default function ConversationScreen() {
           </Card>
         ) : null}
 
+        {analysis.data?.summary || (analysis.data && analysis.data.items.length > 0) ? (
+          <Button title="Share notes" variant="secondary" onPress={() => void shareNotes()} />
+        ) : null}
+
+        {data.status === 'ready' && transcript.data?.transcript ? (
+          <ConversationAssistant sessionId={sessionId} />
+        ) : null}
+
         {analysis.data && analysis.data.items.length > 0 ? (
           <>
             <Text style={[type.heading, styles.sectionHeading]}>
@@ -262,7 +300,7 @@ export default function ConversationScreen() {
           supports.
         </Text>
         {utterances.data ? (
-          <UtteranceTimeline utterances={utterances.data.utterances} />
+          <UtteranceTimeline utterances={utterances.data.utterances} sessionId={sessionId} />
         ) : null}
 
       </ScrollView>

@@ -361,6 +361,7 @@ class TaskResponse(BaseModel):
     source_quotes: list[str]
     edited: bool
     completed_at: datetime | None
+    important: bool = False
 
     #: Why we believe the owner, and who else it could have been. Sent to
     #: the client rather than kept server-side: an attribution the user
@@ -391,6 +392,7 @@ class TaskResponse(BaseModel):
             source_quotes=task.source_quotes,
             edited=task.edited,
             completed_at=task.completed_at,
+            important=task.important,
         )
 
 
@@ -407,6 +409,7 @@ class UpdateTaskRequest(BaseModel):
     due_time: time | None = None
     project: str | None = None
     clear_due: bool = False
+    important: bool | None = None
 
 
 class ActionResponse(BaseModel):

@@ -30,6 +30,8 @@ def settings(tmp_path: Path) -> Settings:
         llm_provider="fake",
         # Deterministic and torch-free; the real model is the bench's job.
         embedding_provider="fake",
+        # The real voice model is checked by its own tests.
+        voice_provider="fake",
         speech_provider="fake",
         speech_fallbacks=(),
         pipeline_workers=1,

@@ -31,6 +31,7 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
+import { AccountDataCard } from '@/ui/AccountDataCard';
 import { GoogleCard } from '@/ui/GoogleCard';
 import { StorageCard } from '@/ui/StorageCard';
 import { VoiceCard } from '@/ui/VoiceCard';
@@ -289,6 +290,8 @@ export default function SettingsScreen() {
           />
 
           <StorageCard />
+
+          {account ? <AccountDataCard onErased={() => void signOut()} /> : null}
 
         <VoiceCard
             status={voice.data}

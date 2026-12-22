@@ -4,18 +4,18 @@
  * Three promises are made on this card, and all three are stated where the
  * user actually grants the permission rather than buried in a policy:
  *
- * 1. **Only your voice is enrolled.** There is no route that could enrol
- *    anyone else and no table that could hold them. Enrolling everyone would
- *    be a biometric database of people who never consented - Forth designed
- *    exactly that and then refused to ship it.
+ * 1. **Nobody else is enrolled behind your back.** Another person's voice is
+ *    learned only when the user says who spoke a particular line, one line
+ *    at a time, and it is deleted with that person. Enrolling everyone heard
+ *    automatically would be a biometric database of people who never
+ *    consented - Forth designed exactly that and then refused to ship it.
  * 2. **The recording is not kept.** The clips become one mathematical
  *    average and are then discarded.
  * 3. **It can be deleted, and deleted means deleted.**
  *
- * The card also has to do something harder: say honestly that matching does
- * not work yet. No speaker model is wired up, so `verification_trustworthy`
- * is false and `SpeakerMatch.is_owner` can never be true. Showing a confident
- * "Enrolled ✓" here would be the exact dishonesty the rest of the app avoids.
+ * When the server has no speaker model, `verification_trustworthy` is false
+ * and the card says the voiceprint is stored but unused, rather than showing
+ * a confident "Enrolled ✓".
  */
 
 import { RecordingPresets, useAudioRecorder } from 'expo-audio';
@@ -173,8 +173,9 @@ export function VoiceCard({
         }}
       >
         <Text style={type.tiny}>
-          Only your own voice is enrolled. Audaxity never builds a voiceprint
-          of anyone else you talk to.
+          Nobody else is enrolled automatically. Someone’s voice is learned
+          only when you say who spoke a line, and it is deleted when you delete
+          that person.
         </Text>
         <Text style={[type.tiny, { marginTop: space.xs }]}>
           The recordings are not kept. They are averaged into a single
@@ -196,7 +197,7 @@ export function VoiceCard({
         <View style={{ marginTop: space.md }}>
           <Text style={type.tiny}>
             {status?.clip_count ?? 0} clips ·{' '}
-            {Math.round(status?.total_seconds ?? 0)}s · others enrolled:{' '}
+            {Math.round(status?.total_seconds ?? 0)}s · other voices known:{' '}
             {status?.others_enrolled ?? 0}
           </Text>
         </View>

@@ -1,0 +1,152 @@
+"""Questions about one conversation: "what were the open questions?",
+"help me prep a follow-up", "draft the follow-up email".
+
+The general Ask searches everything the user ever said and cites what it
+finds. This is narrower on purpose: the user is looking at one recording and
+wants to work with it, so the whole transcript and its notes go to the model
+and nothing else does. The model is told to stay inside it - a follow-up
+email that invents a figure the meeting never mentioned is worse than none.
+
+Nothing is stored. A draft is text for the user to copy, edit and send from
+their own app; this never sends anything.
+"""
+
+from __future__ import annotations
+
+import json
+
+from pydantic import BaseModel
+
+from app.core.logging import get_logger, log_event
+from app.core.time_utils import utc_now, zone_of
+from app.models.analysis import ConversationAnalysis
+from app.models.domain import Session
+from app.services.llm.base import LLMDriver
+
+logger = get_logger(__name__)
+
+#: About 45 minutes of speech. Longer conversations keep their start and end,
+#: which is where agendas and wrap-ups are.
+MAX_TRANSCRIPT_CHARS = 40_000
+
+#: Offered as one-tap prompts in the app. Any other question works too.
+SUGGESTED = (
+    "What were the open questions?",
+    "What did we decide?",
+    "Help me prep a follow-up.",
+    "Draft a follow-up email based on what was discussed.",
+)
+
+SYSTEM = """You help the user work with ONE recorded conversation of theirs.
+
+Use only the transcript and notes given. Never add facts, names, numbers or
+dates that are not in them. If the conversation does not contain what is
+asked, say so plainly in one sentence.
+
+Lines may start with a voice tag: [You] is the user; [Name] is that person;
+[Someone else] is another voice. Untagged lines have an unknown speaker.
+
+- Questions: answer in a few short sentences or a short list.
+- Drafts (email, message): write the draft itself, ready to send, in the
+  user's voice, addressed to the other person if the conversation names one.
+  Keep it brief. No placeholders other than [Name] when nobody is named.
+- Prep: the points to raise, open items, and anything promised, as a list.
+
+Reply in the language the question is asked in (Hinglish if it is in
+Hinglish). Return a JSON object: {"answer": "..."}"""
+
+USER = """Today is {today} ({tz}).
+
+CONVERSATION: {title}
+Started: {started}
+
+NOTES
+{notes}
+
+TRANSCRIPT
+----------
+{transcript}
+----------
+
+QUESTION: {question}
+
+Return the JSON object now."""
+
+
+class ConversationAnswer(BaseModel):
+    question: str
+    answer: str
+    provider: str = "unknown"
+    #: False when the model could not be reached; `answer` then says so.
+    ok: bool = True
+
+
+def _clip(transcript: str) -> str:
+    if len(transcript) <= MAX_TRANSCRIPT_CHARS:
+        return transcript
+    half = MAX_TRANSCRIPT_CHARS // 2
+    return f"{transcript[:half]}\n[... middle of the conversation omitted ...]\n{transcript[-half:]}"
+
+
+def _notes(analysis: ConversationAnalysis | None) -> str:
+    if analysis is None:
+        return "(none)"
+    lines = []
+    if analysis.summary:
+        lines.append(f"Summary: {analysis.summary}")
+    for item in analysis.items:
+        due = f" (due {item.due.date.isoformat()})" if item.due.date else ""
+        lines.append(f"- {item.act.value}: {item.title}; owner {item.owner}{due}")
+    return "\n".join(lines) or "(none)"
+
+
+class ConversationAskService:
+    def __init__(self, *, driver: LLMDriver) -> None:
+        self._driver = driver
+
+    async def ask(
+        self,
+        session: Session,
+        analysis: ConversationAnalysis | None,
+        question: str,
+    ) -> ConversationAnswer:
+        question = question.strip()
+        transcript = (session.transcript or "").strip()
+        if not transcript:
+            return ConversationAnswer(
+                question=question,
+                answer="There is no transcript for this conversation yet.",
+                ok=False,
+            )
+        now = utc_now().astimezone(zone_of(session.tz))
+        prompt = USER.format(
+            today=now.date().isoformat(),
+            tz=session.tz,
+            title=(analysis.title if analysis and analysis.title else session.title)
+            or "Untitled",
+            started=session.started_at.astimezone(zone_of(session.tz)).strftime(
+                "%A %d %B %Y, %H:%M"
+            ),
+            notes=_notes(analysis),
+            transcript=_clip(transcript),
+            question=question,
+        )
+        try:
+            # A little warmth for drafts; still no invention allowed.
+            response = await self._driver.complete_json(
+                system=SYSTEM, user=prompt, temperature=0.3, seed=None
+            )
+            answer = str(json.loads(response.text).get("answer") or "").strip()
+        except Exception as exc:  # noqa: BLE001 - an outage is said, not hidden
+            log_event(logger, "conversation_ask.failed", reason=type(exc).__name__)
+            return ConversationAnswer(
+                question=question,
+                answer="Could not reach the assistant just now. Try again in a moment.",
+                ok=False,
+            )
+        log_event(logger, "conversation_ask.answered", provider=response.provider)
+        return ConversationAnswer(
+            question=question,
+            answer=answer or "The conversation does not say.",
+            provider=response.provider,
+        )

@@ -56,6 +56,9 @@ from app.services.transcription.base import TranscriptionResult
 
 logger = logging.getLogger(__name__)
 
+#: A silence this long between words starts a new span.
+PAUSE_SPLIT_S = 0.7
+
 #: Status codes worth retrying: rate limit and transient upstream failures.
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 
@@ -271,7 +274,7 @@ class GeminiTranscriptionDriver:
         carries `text`, `start_offset`, `end_offset` and `language_code`.
 
         Words are grouped back into spans by the language they were tagged
-        with, which is this model's distinctive output: a code-switched
+        with, and split again at a pause of `PAUSE_SPLIT_S` or more, which is this model's distinctive output: a code-switched
         sentence arrives as runs of Hindi and English, and keeping the run
         boundaries preserves what was actually spoken in each. Grouping by
         anything finer would store one span per word.
@@ -295,7 +298,15 @@ class GeminiTranscriptionDriver:
                 languages.append(code)
             start = self._seconds(note.get("start_offset"))
             end = self._seconds(note.get("end_offset"))
-            if current is not None and current["code"] == code:
+            # A pause is where one speaker usually stops and the next
+            # starts, and a span is what voice recognition labels: keeping
+            # two voices out of one span is worth more than long spans.
+            paused = (
+                current is not None
+                and start is not None
+                and start - current["end"] >= PAUSE_SPLIT_S
+            )
+            if current is not None and current["code"] == code and not paused:
                 current["words"].append(word)
                 if end is not None:
                     current["end"] = end

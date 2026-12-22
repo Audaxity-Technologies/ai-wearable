@@ -190,6 +190,7 @@ export type OwnerEvidence =
   | 'stated_alone'
   /** The speaker took it on, and no second speaker was detected. */
   | 'sole_speaker'
+  | 'voice'
   /** Somebody said "I will" and more than one person could have. Ask. */
   | 'unresolved_speaker'
   | 'unknown';
@@ -212,6 +213,8 @@ export interface TaskResponse {
   source_quotes: string[];
   edited: boolean;
   completed_at: string | null;
+  /** Marked by the user; sorts first. */
+  important?: boolean;
   owner_evidence: OwnerEvidence;
   /** Non-empty only for `unresolved_speaker`: who it could have been. */
   owner_candidates: string[];
@@ -540,7 +543,10 @@ export interface UtteranceRow {
   duration_s: number;
   /** A name, never coordinates. */
   place_name: string | null;
+  /** "self", a person id, "other", or null when the voice could not be told. */
   speaker_person_id: string | null;
+  /** "You", a person's name, "Someone else", or null. */
+  speaker_name?: string | null;
   act: SpeechAct | null;
   item_owner: string | null;
   item_title: string | null;
@@ -1049,4 +1055,17 @@ export interface LifeDay {
 export interface LifeSpan {
   first: string | null;
   days: LifeDay[];
+}
+
+export interface ConversationAnswer {
+  question: string;
+  answer: string;
+  provider: string;
+  ok: boolean;
+}
+
+export interface SpeakerResult {
+  utterance: UtteranceRow;
+  learned: boolean;
+  detail: string;
 }

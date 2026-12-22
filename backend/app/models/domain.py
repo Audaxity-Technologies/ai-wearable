@@ -51,6 +51,12 @@ class TranscriptSpan(BaseModel):
     no_speech_prob: float | None = None
     avg_logprob: float | None = None
     compression_ratio: float | None = None
+    #: Who said it, by voice: "self", a person id, "other" (confidently
+    #: neither the user nor anyone known), or None (could not tell). See
+    #: `services/voice/speakers.py`.
+    speaker: str | None = None
+    #: Cosine similarity behind `speaker`, for the receipt and for tuning.
+    speaker_score: float | None = None
 
 
 class ParticipationRole(StrEnum):

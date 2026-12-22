@@ -11,8 +11,11 @@ import math
 from app.core.errors import NotFoundError, ValidationError
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now
+from app.models.domain import TranscriptSpan
 from app.models.voice import (
     MIN_ENROLMENT_CLIPS,
+    OTHER_THRESHOLD,
+    OWNER_THRESHOLD,
     MIN_ENROLMENT_SECONDS,
     SpeakerMatch,
     SpeakerVerdict,
@@ -54,6 +57,28 @@ def cosine(left: list[float], right: list[float]) -> float:
     return max(-1.0, min(1.0, dot / (norm_left * norm_right)))
 
 
+#: How far ahead of the next voice the best match must be. Two similar
+#: voices both clearing the threshold is a tie, and a tie names nobody.
+SPEAKER_MARGIN = 0.05
+#: A learned voiceprint keeps adapting: past this many lines, each new line
+#: still moves it as much as the 20th did.
+MAX_LEARNED_WEIGHT = 20
+SELF_SPEAKER = "self"
+OTHER_SPEAKER = "other"
+#: Long spans are embedded whole only up to this; beyond it, the middle.
+#: Long stretches are where a second voice is likeliest to creep in.
+MAX_CLIP_SECONDS = 12.0
+_RATE = 16_000
+
+
+def _slice(samples, start_s: float, end_s: float):  # noqa: ANN001, ANN202
+    start, end = max(0.0, start_s), max(start_s, end_s)
+    if end - start > MAX_CLIP_SECONDS:
+        middle = (start + end) / 2
+        start, end = middle - MAX_CLIP_SECONDS / 2, middle + MAX_CLIP_SECONDS / 2
+    return samples[int(start * _RATE) : int(end * _RATE)]
+
+
 def _centroid(embeddings: list[list[float]]) -> list[float]:
     """L2-normalised mean. Normalised so cosine against it is comparable
     regardless of how many clips went in."""
@@ -81,6 +106,144 @@ class VoiceService:
     ) -> None:
         self._profiles = profiles
         self._driver = driver
+
+    @property
+    def default_thresholds(self) -> tuple[float, float]:
+        """The model's own (owner_at, other_below), else the module's."""
+        return (
+            getattr(self._driver, "owner_threshold", OWNER_THRESHOLD),
+            getattr(self._driver, "other_threshold", OTHER_THRESHOLD),
+        )
+
+    @property
+    def can_label(self) -> bool:
+        """Whether this driver may say who spoke: real, and able to slice."""
+        return self._driver.trustworthy and hasattr(self._driver, "embed_many")
+
+    async def _prints(self, user_id: str) -> tuple[VoiceProfile | None, list[VoiceProfile]]:
+        """The owner's usable voiceprint and every known person's, this model."""
+        model = self._driver.model_id
+        owner = await self._profiles.get(user_id)
+        if owner is not None and (not owner.is_usable or owner.model_id != model):
+            owner = None
+        people = [
+            p
+            for p in await self._profiles.list(user_id=user_id)
+            if p.person_id and p.is_usable and p.model_id == model
+        ]
+        return owner, people
+
+    async def label_spans(
+        self, user_id: str, audio: bytes, spans: list[TranscriptSpan]
+    ) -> list[TranscriptSpan]:
+        """Mark each span with who said it, by voice. Never raises.
+
+        A span is the user's only when it clears the owner threshold AND
+        beats every known person; a known person likewise. Confidently
+        nobody known is "other". Anything in between stays None: a wrong
+        "you said this" credits someone else's promise to the user.
+        """
+        if not spans or not self.can_label:
+            return spans
+        try:
+            owner, people = await self._prints(user_id)
+            if owner is None and not people:
+                return spans
+            samples = await self._driver.decode(audio)  # type: ignore[attr-defined]
+            clips = [_slice(samples, span.start_s, span.end_s) for span in spans]
+            embeddings = await self._driver.embed_many(clips)  # type: ignore[attr-defined]
+        except Exception as exc:  # noqa: BLE001 - voice is optional evidence
+            log_event(logger, "voice.label_failed", error=type(exc).__name__)
+            return spans
+        owner_at, other_below = (
+            owner.thresholds(self.default_thresholds) if owner else self.default_thresholds
+        )
+        labelled = 0
+        for span, embedding in zip(spans, embeddings, strict=True):
+            if embedding is None:
+                continue
+            scores: list[tuple[float, str]] = []
+            if owner is not None:
+                scores.append((cosine(owner.centroid, embedding), SELF_SPEAKER))
+            scores += [
+                (cosine(p.centroid, embedding), str(p.person_id)) for p in people
+            ]
+            scores.sort(reverse=True)
+            best, who = scores[0]
+            runner_up = scores[1][0] if len(scores) > 1 else -1.0
+            if best >= owner_at and best - runner_up >= SPEAKER_MARGIN:
+                span.speaker, span.speaker_score = who, round(best, 3)
+                labelled += 1
+            elif best < other_below:
+                span.speaker, span.speaker_score = OTHER_SPEAKER, round(best, 3)
+                labelled += 1
+        # Counts only: who said what is the user's, not the log's.
+        log_event(logger, "voice.labelled", spans=len(spans), labelled=labelled)
+        return spans
+
+    async def learn(
+        self,
+        user_id: str,
+        audio: bytes,
+        start_s: float,
+        end_s: float,
+        *,
+        person_id: str | None,
+    ) -> VoiceProfile:
+        """Add one line's voice to a person's voiceprint, or to the user's.
+
+        The user telling us who spoke a line is the best evidence there is:
+        real room, real microphone. A person's voiceprint is created on the
+        first such line; the user's own is refined (it must exist already,
+        from enrolment). Each line weighs as one clip.
+        """
+        if not self.can_label:
+            raise ValidationError("Voice recognition is not available on this server.")
+        samples = await self._driver.decode(audio)  # type: ignore[attr-defined]
+        (embedding,) = await self._driver.embed_many(  # type: ignore[attr-defined]
+            [_slice(samples, start_s, end_s)]
+        )
+        if embedding is None:
+            raise ValidationError("That line is too short to learn a voice from.")
+        key = user_id if person_id is None else f"person:{user_id}:{person_id}"
+        profile = await self._profiles.get(key)
+        if profile is not None and profile.model_id != self._driver.model_id:
+            profile = None
+        if profile is None:
+            if person_id is None:
+                raise ValidationError("Enrol your voice in Settings first.")
+            profile = VoiceProfile(
+                id=key,
+                user_id=user_id,
+                person_id=person_id,
+                centroid=embedding,
+                dim=len(embedding),
+                model_id=self._driver.model_id,
+                clip_count=1,
+                total_seconds=round(end_s - start_s, 2),
+                enrolled_at=utc_now(),
+            )
+        else:
+            weight = min(profile.clip_count, MAX_LEARNED_WEIGHT)
+            profile.centroid = _centroid(
+                [[v * weight for v in profile.centroid], embedding]
+            )
+            profile.clip_count += 1
+            profile.total_seconds = round(profile.total_seconds + end_s - start_s, 2)
+            profile.touch()
+        await self._profiles.put(profile)
+        log_event(
+            logger, "voice.learned", person=person_id is not None, clips=profile.clip_count
+        )
+        return profile
+
+    async def forget_person(self, user_id: str, person_id: str) -> None:
+        await self._profiles.delete(f"person:{user_id}:{person_id}")
+
+    async def known_voices(self, user_id: str) -> set[str]:
+        """Person ids with a usable voiceprint for the current model."""
+        _, people = await self._prints(user_id)
+        return {str(p.person_id) for p in people}
 
     # --- status ---------------------------------------------------------
 
@@ -116,11 +279,11 @@ class VoiceService:
                 else "Enrolled, but voice matching is not trusted yet: "
                 + detail
                 if not trustworthy
-                else "Enrolled. Only your own voice is stored."
+                else "Enrolled. Lines you say are marked as yours; tell us who "
+                "spoke a line and their voice is learned too."
             ),
-            # Stated as a fact, not a promise: there is one row per account
-            # and no table for anyone else.
-            others_enrolled=0,
+            # People the user has named as the speaker of a line.
+            others_enrolled=len((await self._prints(user_id))[1]),
         )
 
     # --- enrolment ------------------------------------------------------
@@ -235,7 +398,7 @@ class VoiceService:
                 detail=f"Could not compare this audio: {exc}",
             )
 
-        owner_at, other_below = profile.thresholds()
+        owner_at, other_below = profile.thresholds(self.default_thresholds)
         if similarity >= owner_at:
             verdict = SpeakerVerdict.OWNER
         elif similarity < other_below:

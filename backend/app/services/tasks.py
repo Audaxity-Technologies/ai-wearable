@@ -541,8 +541,11 @@ class TaskService:
         project: str | None = None,
         owner_person_id: str | None = None,
         clear_due: bool = False,
+        important: bool | None = None,
     ) -> Task:
         task = await self.get(task_id)
+        if important is not None:
+            task.important = important
         # Read before anything is changed: whether we had given an answer is
         # what separates a correction from a first assignment.
         had_answer = (
