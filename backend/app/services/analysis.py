@@ -22,6 +22,7 @@ prompt is byte-identical to what it was before that existed.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
@@ -29,6 +30,7 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError as PydanticValidationError
 
 from app.core.dates import resolve_due
+from app.core.errors import LLMError
 from app.core.logging import get_logger, log_event
 from app.core.text import extract_json_object, normalise, verify_quote
 from app.core.time_utils import session_now
@@ -37,6 +39,7 @@ from app.models.analysis import (
     ConversationAnalysis,
     DroppedItem,
     DueDate,
+    Note,
     Participant,
     RawAnalysis,
 )
@@ -63,6 +66,9 @@ MIN_TRANSCRIPT_CHARS = 20
 #: over a two-hour meeting misses more of what was said the longer it gets,
 #: so a longer conversation is read in windows of this size instead.
 WINDOW_CHARS = 16_000
+
+#: How long a failed window waits before its one more try.
+WINDOW_RETRY_S = 20.0
 
 #: How much of the previous window each window is shown, for context.
 CARRY_CHARS = 1_500
@@ -108,6 +114,14 @@ def tail(text: str, chars: int = CARRY_CHARS) -> str:
     return cut[space + 1 :] if 0 <= space < 40 else cut
 
 
+def _merged_kind(kinds: list[str]) -> str:
+    """A long recording is one kind: the most specific any window saw."""
+    for kind in ("learning", "meeting"):
+        if kind in kinds:
+            return kind
+    return "conversation"
+
+
 def merge_parts(
     session: Session, parts: list[ConversationAnalysis]
 ) -> ConversationAnalysis:
@@ -149,6 +163,8 @@ def merge_parts(
         projects=union([part.projects for part in usable]),
         topics=union([part.topics for part in usable]),
         items=items,
+        kind=_merged_kind([part.kind for part in usable]),
+        notes=[note for part in usable for note in part.notes],
         dropped=[d for part in parts for d in part.dropped],
         # Degraded only when nothing could be read. A failed window is
         # named, so a partial analysis is never mistaken for a full one.
@@ -172,6 +188,7 @@ class AnalysisService:
         rejections: "RejectionService | None" = None,
     ) -> None:
         self._driver = driver
+        self._last_error: LLMError | None = None
         # Optional: without it extraction behaves exactly as it did before
         # rejections were recorded, which is also the behaviour for a user
         # who has never deleted anything.
@@ -234,6 +251,7 @@ class AnalysisService:
         # previous one ended and what was already noted, so a reference
         # back ("that report") still resolves and nothing is noted twice.
         parts: list[ConversationAnalysis] = []
+        self._last_error = None
         for index, window in enumerate(windows):
             context = open_block
             if parts:
@@ -242,7 +260,11 @@ class AnalysisService:
                     tail=tail(windows[index - 1]),
                     noted="\n".join(f"- {title}" for title in noted) or "- (nothing yet)",
                 )
-            parts.append(await self._analyze_part(session, window, context))
+            parts.append(await self._window(session, window, context, index))
+        if all(part.degraded for part in parts) and self._last_error is not None:
+            # Nothing could be read: fail the job so it is tried again
+            # later, rather than storing an empty analysis as the result.
+            raise self._last_error
         merged = merge_parts(session, parts)
         log_event(
             logger,
@@ -253,6 +275,36 @@ class AnalysisService:
             degraded_windows=sum(1 for part in parts if part.degraded),
         )
         return merged
+
+    async def _window(
+        self, session: Session, window: str, context: str, index: int
+    ) -> ConversationAnalysis:
+        """One window of a long recording. A model that is busy or slow for
+        one window costs that window, not the whole recording: it is tried
+        once more after a pause, then recorded as a gap that the merged
+        analysis names."""
+        for attempt in (1, 2):
+            try:
+                return await self._analyze_part(session, window, context)
+            except LLMError as exc:
+                self._last_error = exc
+                log_event(
+                    logger,
+                    "analysis.window_failed",
+                    session_id=session.id,
+                    window=index,
+                    attempt=attempt,
+                    reason=str(exc)[:200],
+                )
+                if attempt == 1:
+                    await asyncio.sleep(WINDOW_RETRY_S)
+        return ConversationAnalysis(
+            id=session.id,
+            session_id=session.id,
+            degraded=True,
+            degraded_reason=str(self._last_error)[:300],
+            provider=self._driver.name,
+        )
 
     async def _analyze_part(
         self, session: Session, transcript: str, context: str
@@ -434,6 +486,26 @@ class AnalysisService:
 
     # --- assembly ---------------------------------------------------------
 
+    @staticmethod
+    def _notes(raw: RawAnalysis, transcript: str) -> list[Note]:
+        """Notes as the model wrote them, each quote held to the transcript.
+
+        A note's points paraphrase, like the summary does. Its quote is the
+        one thing offered as the user's own words, so a quote that cannot be
+        found is removed rather than shown.
+        """
+        notes: list[Note] = []
+        for note in raw.notes:
+            heading = note.heading.strip()
+            points = [p.strip() for p in note.points if p and p.strip()]
+            if not heading or not points:
+                continue
+            quote = note.quote.strip()
+            if quote and not verify_quote(quote, transcript):
+                quote = ""
+            notes.append(Note(heading=heading, points=points[:8], quote=quote))
+        return notes
+
     def _build(
         self,
         *,
@@ -544,6 +616,8 @@ class AnalysisService:
             projects=[value.strip() for value in raw.projects if value.strip()],
             topics=[value.strip() for value in raw.topics if value.strip()],
             items=items,
+            kind=raw.kind,
+            notes=self._notes(raw, transcript),
             dropped=dropped,
             provider=provider,
             model=model,

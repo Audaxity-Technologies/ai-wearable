@@ -14,6 +14,7 @@ from app.models.analysis import (
     ConversationAnalysis,
     DateResolution,
     DroppedItem,
+    Note,
     Participant,
     SpeechAct,
 )
@@ -151,6 +152,10 @@ class AnalysisResponse(BaseModel):
     projects: list[str]
     topics: list[str]
     items: list[AnalysisItem]
+    #: conversation, meeting or learning (a lecture, talk, podcast, video).
+    kind: str = "conversation"
+    #: The recording's content as topics and short points, to skim again.
+    notes: list[Note] = []
     actionable_count: int
     needs_clarification_count: int
     dropped: list[DroppedItem]
@@ -170,6 +175,8 @@ class AnalysisResponse(BaseModel):
             projects=analysis.projects,
             topics=analysis.topics,
             items=analysis.items,
+            kind=analysis.kind,
+            notes=analysis.notes,
             actionable_count=len(analysis.actionable_items),
             needs_clarification_count=sum(
                 1 for item in analysis.items if item.needs_clarification

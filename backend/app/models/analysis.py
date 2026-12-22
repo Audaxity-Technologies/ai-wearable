@@ -229,6 +229,19 @@ class RawParticipant(_NullMeansDefault):
         return value.strip()
 
 
+#: What kind of recording this was. "learning" is a lecture, class, talk,
+#: podcast or video the user listened to: it holds knowledge, rarely tasks.
+RECORDING_KINDS = ("conversation", "meeting", "learning")
+
+
+class RawNote(_NullMeansDefault):
+    """One topic of the recording, as short points the user can skim."""
+
+    heading: str
+    points: list[str] = Field(default_factory=list)
+    quote: str = ""
+
+
 class RawAnalysis(_NullMeansDefault):
     """The LLM's output contract. Extra fields are rejected, not ignored."""
 
@@ -245,6 +258,14 @@ class RawAnalysis(_NullMeansDefault):
     #: (see `DroppedItem`), so that over-suppression is visible instead of
     #: silent. Prompt rule 13 governs what belongs here.
     media_quotes: list[str] = Field(default_factory=list)
+    kind: str = "conversation"
+    notes: list[RawNote] = Field(default_factory=list)
+
+    @field_validator("kind")
+    @classmethod
+    def known_kind(cls, value: str) -> str:
+        folded = (value or "").strip().casefold()
+        return folded if folded in RECORDING_KINDS else "conversation"
 
 
 class AnalysisItem(BaseModel):
@@ -275,6 +296,15 @@ class Participant(BaseModel):
     speaking: bool = True
 
 
+class Note(BaseModel):
+    """A stored note: a heading, short points, and a quote proven to be in
+    the transcript (empty when the model's quote could not be found)."""
+
+    heading: str
+    points: list[str] = Field(default_factory=list)
+    quote: str = ""
+
+
 class DroppedItem(BaseModel):
     """An item the LLM produced that we refused to store, and why.
 
@@ -296,6 +326,8 @@ class ConversationAnalysis(StoredModel):
     projects: list[str] = Field(default_factory=list)
     topics: list[str] = Field(default_factory=list)
     items: list[AnalysisItem] = Field(default_factory=list)
+    kind: str = "conversation"
+    notes: list[Note] = Field(default_factory=list)
 
     dropped: list[DroppedItem] = Field(default_factory=list)
     degraded: bool = False

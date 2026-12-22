@@ -61,6 +61,14 @@ logger = get_logger(__name__)
 #: with the default backoff, one minute and then two.
 DRAFT_PATIENCE = 30
 
+#: Analysis waits much longer between tries than other jobs, and gets more of
+#: them. Its failures are an overloaded or slow model ("503 high demand",
+#: timeouts), which clear in minutes, not seconds. With the default backoff
+#: the waits are 30 s, 1, 2, 4 and 8 minutes. Three tries 2 and 4 seconds
+#: apart gave up on a 2 h 40 min recording, leaving it with no summary.
+ANALYSIS_PATIENCE = 15
+ANALYSIS_ATTEMPTS = 6
+
 #: Segment states that need no further transcription work.
 #: SKIPPED is finished too: the gate decided there was nothing to send. Left
 #: out, a recording made only of skipped audio (two words, then stop) waits
@@ -262,7 +270,12 @@ class PipelineService:
     async def _handle_failure(
         self, job: Job, message: str, *, retryable: bool
     ) -> None:
-        can_retry = retryable and job.attempts < self._max_attempts
+        limit = (
+            max(self._max_attempts, ANALYSIS_ATTEMPTS)
+            if job.type is JobType.ANALYZE_SESSION
+            else self._max_attempts
+        )
+        can_retry = retryable and job.attempts < limit
         job.last_error = message
         job.status = JobStatus.PENDING if can_retry else JobStatus.FAILED
         job.touch()
@@ -293,6 +306,12 @@ class PipelineService:
                 # not hold up a transcription meanwhile. If the server stops
                 # first, the job is PENDING and is picked up on restart.
                 self._requeue_later(job.id, backoff * DRAFT_PATIENCE)
+                return
+            if job.type is JobType.ANALYZE_SESSION and backoff > 0:
+                # Rewind first (see below), then wait without holding up
+                # the queue: transcriptions of other recordings go on.
+                await self._rollback_analysis(job.session_id)
+                self._requeue_later(job.id, backoff * ANALYSIS_PATIENCE)
                 return
             if backoff > 0:
                 log_event(

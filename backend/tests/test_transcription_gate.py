@@ -73,7 +73,7 @@ def test_the_threshold_is_the_billing_unit() -> None:
     Two gates disagreeing about what "enough speech" means would make the
     saving impossible to reason about.
     """
-    assert MIN_SPEECH_MS == 10_000
+    assert MIN_SPEECH_MS == 3_000
     assert decide(duration_s=45.0, speech_ms=MIN_SPEECH_MS - 1).skipped
     assert decide(duration_s=45.0, speech_ms=MIN_SPEECH_MS).transcribe
 

@@ -7,6 +7,7 @@ import uuid
 
 from httpx import AsyncClient
 
+from app.services.pipeline import ANALYSIS_ATTEMPTS
 from app.container import Container
 from app.core.time_utils import utc_now
 from app.models.status import JobStatus, JobType, SessionStatus
@@ -110,7 +111,11 @@ async def test_llm_failure_is_retried(
 
     jobs = await container.jobs_repo.list(session_id=session_id)
     analyze = next(j for j in jobs if j.type is JobType.ANALYZE_SESSION)
-    assert analyze.attempts == container.settings.job_max_attempts
+    # Analysis gets more tries than other jobs: its failures are a busy or
+    # slow model, which clears in minutes.
+    assert analyze.attempts == max(
+        container.settings.job_max_attempts, ANALYSIS_ATTEMPTS
+    )
     assert analyze.status is JobStatus.FAILED
 
 

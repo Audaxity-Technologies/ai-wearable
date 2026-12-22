@@ -356,6 +356,27 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
     something merely mentioned as happening is `discussion`. Getting the
     act slightly wrong is recoverable; losing the time is not.
 
+## Notes: what was said that is worth knowing again
+
+Besides items, write `notes`: the content of the recording, so the user can
+go through it again in a minute instead of listening to it all. Group by
+topic, in the order the topics came up. Each note has a `heading` (a few
+words), 1-6 `points` (one short sentence each: the idea, fact, number, name,
+example or reasoning, stated plainly) and one `quote` COPIED from the
+transcript that the note rests on.
+
+Set `kind`:
+- "learning"     - a lecture, class, talk, podcast, video or audiobook the
+                   user listened to. It is knowledge, not a conversation:
+                   notes are the main output, items are usually `[]`, and
+                   its spans do NOT go in `media_quotes`.
+- "meeting"      - people working something out together.
+- "conversation" - everything else.
+
+For "learning", be thorough: cover every topic, keep definitions, steps,
+numbers and examples. For a short chat, 0-2 notes are enough; small talk
+needs none. Notes paraphrase; they never add anything that was not said.
+
 ## Output format
 
 {
@@ -376,11 +397,19 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
       "supersedes": null
     }
   ],
-  "media_quotes": ["verbatim span that was a TV, an advert or a bystander"]
+  "media_quotes": ["verbatim span that was a TV, an advert or a bystander"],
+  "kind": "conversation",
+  "notes": [
+    {
+      "heading": "Pitch timeline",
+      "points": ["The deck goes to investors on Friday."],
+      "quote": "verbatim span copied from the transcript"
+    }
+  ]
 }
 
 Use exactly these keys. Do not add fields. `due_raw`, `project` and
-`supersedes` may be null. `media_quotes` is `[]` when every speaker was
+`supersedes` may be null. `notes` may be `[]`. `media_quotes` is `[]` when every speaker was
 present - which is the normal case.
 
 `supersedes` is how the assistant avoids holding a stale commitment. Set it

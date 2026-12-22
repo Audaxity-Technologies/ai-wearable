@@ -163,7 +163,9 @@ class Settings(BaseSettings):
     #: The model the Minutes backend runs on.
     gemini_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
-    llm_timeout_s: float = 90.0
+    #: A window of a long recording can take Gemini well over a minute to
+    #: answer; 90 s cut such answers off.
+    llm_timeout_s: float = 180.0
 
     local_whisper_model: str = "base"
     local_whisper_device: str = "cpu"
