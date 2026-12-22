@@ -152,7 +152,8 @@ export function EmptyState({
  */
 export function plainError(message: string): string {
   const text = message.replace(/^(\w*Error|Error):\s*/i, '').trim();
-  if (/cannot reach|failed to fetch|network request failed|timed? ?out/i.test(message)) {
+  if (/took too long/i.test(message)) return 'Audaxity took too long to answer. Please try again.';
+  if (/cannot reach|can.t reach|failed to fetch|network request failed|timed? ?out/i.test(message)) {
     return 'Can’t reach Audaxity right now. Check your connection and try again.';
   }
   if (/^(401|403)\b|unauthor/i.test(text)) return 'Your sign-in has expired. Please sign in again.';

@@ -179,9 +179,11 @@ export default function AskScreen() {
     since?: string;
     until?: string;
     label?: string;
+    /** A question to put in the box, ready to send (e.g. from Places). */
+    q?: string;
   }>();
-  const arrival = [params.mode, params.open, params.since, params.until].join('|');
-  const [seen, setSeen] = useState('|||');
+  const arrival = [params.mode, params.open, params.since, params.until, params.q].join('|');
+  const [seen, setSeen] = useState('||||');
   if (arrival !== seen) {
     setSeen(arrival);
     if (params.mode === 'ask' || params.mode === 'recall') setMode(params.mode);
@@ -193,10 +195,11 @@ export default function AskScreen() {
       setTitle(null);
     }
     if (params.open) setOpen(true);
+    if (params.q) setDraft(params.q);
   }
 
   // Consumed: cleared so the same link opens the conversation next time too.
-  const arrived = !!(params.open || params.mode || params.since);
+  const arrived = !!(params.open || params.mode || params.since || params.q);
   useEffect(() => {
     if (arrived) {
       router.setParams({
@@ -205,6 +208,7 @@ export default function AskScreen() {
         since: undefined,
         until: undefined,
         label: undefined,
+        q: undefined,
       });
     }
   }, [arrived, router]);

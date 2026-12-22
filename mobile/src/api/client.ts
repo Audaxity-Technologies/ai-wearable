@@ -134,7 +134,9 @@ export class AudaxityApi {
     private readonly baseUrl: string,
     /** Bearer token. Null before sign-in: only /health and auth work then. */
     private readonly token: string | null = null,
-    private readonly timeoutMs = 30000,
+    // 60 s: an answer that waits on a busy AI model can take over 30 s,
+    // and being cut off then read as "cannot reach the server".
+    private readonly timeoutMs = 60000,
     /**
      * Called when the server rejects our token.
      *
@@ -154,31 +156,58 @@ export class AudaxityApi {
     return this.token ? { Authorization: `Bearer ${this.token}` } : {};
   }
 
+  private async send(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await fetch(url, {
+        ...init,
+        headers: { ...this.authHeaders(), ...(init.headers ?? {}) },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * "Cannot reach the server" as opposed to "the server said no": the app
+   * keeps recording offline in this case. Said in words a person can act
+   * on; the server's address is not one of them.
+   */
+  private unreachable(error: unknown): NetworkError {
+    const timedOut = error instanceof Error && error.name === 'AbortError';
+    return new NetworkError(
+      timedOut
+        ? 'Audaxity took too long to answer. Please try again.'
+        : 'Can’t reach Audaxity right now. Check your connection and try again.',
+    );
+  }
+
   private async request<T>(
     path: string,
     init: RequestInit = {},
     params?: ListParams,
   ): Promise<T> {
     const url = buildUrl(this.baseUrl, path, params);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const method = (init.method ?? 'GET').toUpperCase();
 
     let response: Response;
     try {
-      response = await fetch(url, {
-        ...init,
-        headers: { ...this.authHeaders(), ...(init.headers ?? {}) },
-        signal: controller.signal,
-      });
-    } catch (error) {
-      // Distinguish "cannot reach the server" from "server said no": the app
-      // keeps recording offline in the first case.
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new NetworkError(
-        `Cannot reach ${this.baseUrl}. ${detail}`,
-      );
-    } finally {
-      clearTimeout(timer);
+      response = await this.send(url, init);
+    } catch (first) {
+      // One quiet retry for reads. The hosted server restarts on every
+      // deploy and wakes from sleep slowly; a read is safe to repeat, and a
+      // second try a moment later usually lands.
+      if (method !== 'GET' || (first instanceof Error && first.name === 'AbortError')) {
+        throw this.unreachable(first);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      try {
+        response = await this.send(url, init);
+      } catch (second) {
+        throw this.unreachable(second);
+      }
     }
 
     if (!response.ok) {

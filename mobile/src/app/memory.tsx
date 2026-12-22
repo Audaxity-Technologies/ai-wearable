@@ -58,11 +58,13 @@ import {
   Screen,
 } from '@/ui/components';
 import { useIsMe } from '@/store/useIsMe';
+import { PlacesView } from '@/ui/PlacesView';
 import { colors, formatDate, formatDay, radius, space, type, themed } from '@/ui/theme';
 
-const FILTERS: { label: string; kind?: MemoryKind; conflicts?: boolean }[] = [
+const FILTERS: { label: string; kind?: MemoryKind; conflicts?: boolean; places?: boolean }[] = [
   { label: 'All' },
   { label: 'People', kind: 'person' },
+  { label: 'Places', places: true },
   { label: 'Projects', kind: 'project' },
   { label: 'Facts', kind: 'fact' },
   { label: 'Conflicts', conflicts: true },
@@ -158,7 +160,11 @@ export default function MemoryScreen() {
     <Screen>
       <FilterChips options={FILTERS.map((f) => f.label)} index={index} onChange={setIndex} />
 
-      {memories.isLoading ? (
+      {filter.places ? (
+        <ScrollView contentContainerStyle={styles.container}>
+          <PlacesView />
+        </ScrollView>
+      ) : memories.isLoading ? (
         <Loading />
       ) : (
         <ScrollView

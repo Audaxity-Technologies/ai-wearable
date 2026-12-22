@@ -29,10 +29,10 @@ export interface Settings {
   /**
    * Attach a coarse place (~110m) to each recording.
    *
-   * Opt-in, and defaulted off deliberately. Location is the most sensitive
-   * thing this app could collect after the audio itself, so it is the user's
-   * decision rather than ours - and a segment with no place is a normal
-   * state everywhere downstream, not a degraded one.
+   * On by default since 2026-12-22, at the user's request: where something
+   * was said is how people look for it. It still collects nothing until the
+   * user grants location permission, which the Home screen asks for once,
+   * and a segment with no place stays a normal state everywhere downstream.
    */
   capturePlace: boolean;
   /** The first-run tour has been seen (or skipped). */
@@ -51,7 +51,9 @@ export const DEFAULT_SETTINGS: Settings = {
     'UTC',
   segmentSeconds: 45,
   deviceId: '',
-  capturePlace: false,
+  // On by default: where something was said is how people look for it.
+  // Nothing is captured until location permission is granted.
+  capturePlace: true,
   welcomed: false,
   themeMode: 'system',
   serverChosen: false,
