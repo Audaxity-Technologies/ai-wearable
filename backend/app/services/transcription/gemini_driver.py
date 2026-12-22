@@ -186,7 +186,9 @@ class GeminiTranscriptionDriver:
             )
         return str(uri)
 
-    def _transcription_config(self) -> dict[str, Any]:
+    def _transcription_config(
+        self, extra: tuple[str, ...] = ()
+    ) -> dict[str, Any]:
         config: dict[str, Any] = {
             # Verbatim is required for timestamps; `smart` mode cannot carry
             # them, and this product needs a quote to point back at an audio
@@ -195,12 +197,20 @@ class GeminiTranscriptionDriver:
         }
         if self._language_codes:
             config["language_codes"] = list(self._language_codes)
-        if self._vocabulary:
-            config["custom_vocabulary"] = list(self._vocabulary)
+        # This conversation's and this user's names first, then any fixed
+        # terms from settings, capped at the documented limit.
+        terms = list(dict.fromkeys([*extra, *self._vocabulary]))[:MAX_VOCABULARY]
+        if terms:
+            config["custom_vocabulary"] = terms
         return config
 
     async def transcribe(
-        self, audio: bytes, *, filename: str, language: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str,
+        language: str | None = None,
+        vocabulary: tuple[str, ...] = (),
     ) -> TranscriptionResult:
         if not self._api_key:
             raise TranscriptionError(
@@ -223,7 +233,9 @@ class GeminiTranscriptionDriver:
                             }
                         ],
                         "generation_config": {
-                            "transcription_config": self._transcription_config()
+                            "transcription_config": self._transcription_config(
+                                vocabulary
+                            )
                         },
                     },
                 )

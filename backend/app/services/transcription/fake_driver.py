@@ -38,11 +38,18 @@ class FakeTranscriptionDriver:
         self._fail = fail
         self._retryable = retryable
         self.calls: list[str] = []
+        self.vocabularies: list[tuple[str, ...]] = []
 
     async def transcribe(
-        self, audio: bytes, *, filename: str, language: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str,
+        language: str | None = None,
+        vocabulary: tuple[str, ...] = (),
     ) -> TranscriptionResult:
         self.calls.append(filename)
+        self.vocabularies.append(vocabulary)
         if self._fail:
             raise TranscriptionError(
                 "fake driver failure", retryable=self._retryable

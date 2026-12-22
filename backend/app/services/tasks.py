@@ -29,7 +29,7 @@ from app.models.people import AttributionQuality, LabelMeans
 from app.models.tasks import Task, TaskStatus
 from app.services.loops import OpenLoopLedger, build_ledger
 from app.services.attribution import OwnerEvidence, resolve_owner
-from app.services.dedupe import dates_agree, same_commitment
+from app.services.dedupe import content_words, dates_agree, same_commitment
 from app.services.people import PersonService
 from app.repositories.base import Repository
 
@@ -100,7 +100,16 @@ class TaskService:
             item = item.model_copy(update={"owner": owner})
 
             key = task_dedupe_key(item.title, item.owner, item.project)
-            current = self._same_thing_already_open(item, existing)
+            # The model was shown this user's open tasks and asked to name
+            # the one an item changes. A named, open task is the same
+            # commitment even when the dates disagree - which is exactly the
+            # case the date gate below refuses, and why a moved deadline
+            # used to become a second task. The date itself is not moved
+            # here: a changed confident date is a memory conflict the user
+            # settles (see `_merge`).
+            current = self._superseded_open_task(item, existing)
+            if current is None:
+                current = self._same_thing_already_open(item, existing)
             if current is None:
                 # The exact-title path, kept for titles that reduce to no
                 # content words at all ("remind me tomorrow"), which the
@@ -246,6 +255,44 @@ class TaskService:
             source_quotes=[item.source_quote],
             dedupe_key=key,
         )
+
+    @staticmethod
+    def _superseded_open_task(
+        item: AnalysisItem, existing: list[Task]
+    ) -> Task | None:
+        """The open task this item says it changes, matched by exact title."""
+        wanted = normalise(item.supersedes or "")
+        if not wanted:
+            return None
+        for task in sorted(existing, key=lambda t: t.created_at):
+            if task.is_open and normalise(task.title) == wanted:
+                return task
+        return None
+
+    async def open_titles_for(
+        self, user_id: str, text: str, *, limit: int = 12
+    ) -> list[str]:
+        """Open tasks this text seems to be about, for the analysis prompt.
+
+        Ranked by shared content words, so a conversation about the Jaipur
+        trip is shown the Jaipur tasks, not the user's whole list. A task
+        sharing no word is left out: showing everything would invite the
+        model to "change" tasks this conversation never mentioned.
+        """
+        spoken = content_words(text)
+        scored: list[tuple[int, Task]] = []
+        for task in await self._tasks.list(user_id=user_id):
+            if not task.is_open:
+                continue
+            shared = len(content_words(task.title) & spoken)
+            if shared:
+                scored.append((shared, task))
+        scored.sort(key=lambda pair: (-pair[0], pair[1].created_at))
+        lines: list[str] = []
+        for _shared, task in scored[:limit]:
+            due = f" (due {task.due_date.isoformat()})" if task.due_date else ""
+            lines.append(f'"{task.title}"{due}')
+        return lines
 
     @staticmethod
     def _same_thing_already_open(

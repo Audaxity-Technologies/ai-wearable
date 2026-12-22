@@ -68,7 +68,12 @@ class LocalWhisperDriver:
             return self._model
 
     async def transcribe(
-        self, audio: bytes, *, filename: str, language: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str,
+        language: str | None = None,
+        vocabulary: tuple[str, ...] = (),
     ) -> TranscriptionResult:
         model = await self._ensure_model()
         suffix = Path(filename).suffix or ".wav"

@@ -23,6 +23,7 @@ prompt is byte-identical to what it was before that existed.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError as PydanticValidationError
@@ -42,6 +43,8 @@ from app.models.analysis import (
 from app.models.domain import Session
 from app.services.llm.base import LLMDriver
 from app.services.llm.prompts import (
+    EARLIER_BLOCK,
+    OPEN_ITEMS_BLOCK,
     REJECTED_BLOCK,
     REPAIR_TEMPLATE,
     SYSTEM_PROMPT,
@@ -55,6 +58,110 @@ logger = get_logger(__name__)
 
 #: Transcripts shorter than this are not worth an LLM call.
 MIN_TRANSCRIPT_CHARS = 20
+
+#: Longest transcript read in one call: about 18 minutes of speech. One call
+#: over a two-hour meeting misses more of what was said the longer it gets,
+#: so a longer conversation is read in windows of this size instead.
+WINDOW_CHARS = 16_000
+
+#: How much of the previous window each window is shown, for context.
+CARRY_CHARS = 1_500
+
+
+def split_windows(transcript: str, limit: int = WINDOW_CHARS) -> list[str]:
+    """Cut a transcript into windows at segment (line) boundaries.
+
+    Segments are joined with newlines, so a cut there never splits a
+    sentence the transcriber kept together. A single line longer than the
+    limit is cut at the last sentence end before it.
+    """
+    lines: list[str] = []
+    for line in transcript.split("\n"):
+        while len(line) > limit:
+            cut = line.rfind(". ", 0, limit)
+            cut = cut + 1 if cut > 0 else limit
+            lines.append(line[:cut].strip())
+            line = line[cut:].strip()
+        if line.strip():
+            lines.append(line.strip())
+
+    windows: list[str] = []
+    current: list[str] = []
+    size = 0
+    for line in lines:
+        if current and size + len(line) + 1 > limit:
+            windows.append("\n".join(current))
+            current, size = [], 0
+        current.append(line)
+        size += len(line) + 1
+    if current:
+        windows.append("\n".join(current))
+    return windows or [transcript]
+
+
+def tail(text: str, chars: int = CARRY_CHARS) -> str:
+    """The end of a window, starting at a word boundary."""
+    if len(text) <= chars:
+        return text
+    cut = text[-chars:]
+    space = cut.find(" ")
+    return cut[space + 1 :] if 0 <= space < 40 else cut
+
+
+def merge_parts(
+    session: Session, parts: list[ConversationAnalysis]
+) -> ConversationAnalysis:
+    """One analysis out of several windows of the same conversation."""
+    usable = [part for part in parts if not part.degraded] or parts
+    items: list[AnalysisItem] = []
+    seen_titles: set[tuple[str, str]] = set()
+    seen_quotes: set[str] = set()
+    for part in usable:
+        for item in part.items:
+            key = (normalise(item.title), item.act.value)
+            quote = normalise(item.source_quote)
+            if key in seen_titles or (quote and quote in seen_quotes):
+                continue
+            seen_titles.add(key)
+            seen_quotes.add(quote)
+            items.append(item)
+
+    participants: dict[str, Participant] = {}
+    for part in usable:
+        for person in part.participants:
+            known = participants.get(person.name)
+            if known is None:
+                participants[person.name] = person.model_copy()
+            elif person.speaking:
+                known.speaking = True
+
+    def union(values: list[list[str]]) -> list[str]:
+        return list(dict.fromkeys(v for group in values for v in group))
+
+    failed = sum(1 for part in parts if part.degraded)
+    last = parts[-1]
+    return ConversationAnalysis(
+        id=session.id,
+        session_id=session.id,
+        title=next((part.title for part in usable if part.title), ""),
+        summary=" ".join(part.summary for part in usable if part.summary),
+        participants=list(participants.values()),
+        projects=union([part.projects for part in usable]),
+        topics=union([part.topics for part in usable]),
+        items=items,
+        dropped=[d for part in parts for d in part.dropped],
+        # Degraded only when nothing could be read. A failed window is
+        # named, so a partial analysis is never mistaken for a full one.
+        degraded=failed == len(parts),
+        degraded_reason=(
+            f"{failed} of {len(parts)} parts of this conversation could not be analysed"
+            if failed
+            else None
+        ),
+        provider=last.provider,
+        model=last.model,
+        repair_attempted=any(part.repair_attempted for part in parts),
+    )
 
 
 class AnalysisService:
@@ -92,7 +199,16 @@ class AnalysisService:
             examples="\n".join(f"- {example}" for example in examples)
         )
 
-    async def analyze(self, session: Session) -> ConversationAnalysis:
+    async def analyze(
+        self, session: Session, *, open_items: Sequence[str] = ()
+    ) -> ConversationAnalysis:
+        """Analyse a conversation, in windows when it is long.
+
+        `open_items` are the user's open commitments from earlier
+        conversations that this transcript seems to touch. They are shown to
+        the model so that "push it to Monday" can name the task it changes
+        (`supersedes`) instead of becoming a second copy of it.
+        """
         transcript = (session.transcript or "").strip()
         if len(transcript) < MIN_TRANSCRIPT_CHARS:
             return ConversationAnalysis(
@@ -103,6 +219,45 @@ class AnalysisService:
                 provider=self._driver.name,
             )
 
+        open_block = (
+            OPEN_ITEMS_BLOCK.format(
+                items="\n".join(f"- {item}" for item in open_items)
+            )
+            if open_items
+            else ""
+        )
+        windows = split_windows(transcript)
+        if len(windows) == 1:
+            return await self._analyze_part(session, transcript, open_block)
+
+        # A long conversation: one call per window, each told how the
+        # previous one ended and what was already noted, so a reference
+        # back ("that report") still resolves and nothing is noted twice.
+        parts: list[ConversationAnalysis] = []
+        for index, window in enumerate(windows):
+            context = open_block
+            if parts:
+                noted = [item.title for part in parts for item in part.items]
+                context += EARLIER_BLOCK.format(
+                    tail=tail(windows[index - 1]),
+                    noted="\n".join(f"- {title}" for title in noted) or "- (nothing yet)",
+                )
+            parts.append(await self._analyze_part(session, window, context))
+        merged = merge_parts(session, parts)
+        log_event(
+            logger,
+            "analysis.windowed",
+            session_id=session.id,
+            windows=len(windows),
+            items=len(merged.items),
+            degraded_windows=sum(1 for part in parts if part.degraded),
+        )
+        return merged
+
+    async def _analyze_part(
+        self, session: Session, transcript: str, context: str
+    ) -> ConversationAnalysis:
+        """One model call over one transcript (or one window of it)."""
         anchor = session_now(session.started_at, session.tz)
         user_prompt = USER_TEMPLATE.format(
             recorded_on=anchor.date().isoformat(),
@@ -110,6 +265,7 @@ class AnalysisService:
             tz=session.tz,
             transcript=transcript,
             rejected=await self._rejected_block(session.user_id),
+            context=context,
         )
 
         response = await self._driver.complete_json(

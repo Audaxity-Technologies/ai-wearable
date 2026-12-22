@@ -61,7 +61,12 @@ class GroqTranscriptionDriver:
         return "translations" if self._translate else "transcriptions"
 
     async def transcribe(
-        self, audio: bytes, *, filename: str, language: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str,
+        language: str | None = None,
+        vocabulary: tuple[str, ...] = (),
     ) -> TranscriptionResult:
         if not self._api_key:
             raise TranscriptionError(

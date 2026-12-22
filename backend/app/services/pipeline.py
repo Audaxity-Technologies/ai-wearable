@@ -44,12 +44,14 @@ from app.services.analysis import AnalysisService
 from app.services.follow_ups import FollowUpService
 from app.services.hindi import searchable
 from app.services.memory import MemoryService
+from app.services.people import PersonService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
 from app.services.embeddings.index import VectorIndex, vector_key
 from app.services import redaction
 from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
+from app.services.transcription.vocabulary import segment_vocabulary
 
 logger = get_logger(__name__)
 
@@ -84,6 +86,7 @@ class PipelineService:
         actions: ActionEngine,
         follow_ups: FollowUpService | None = None,
         briefing=None,
+        people: PersonService | None = None,
         worker_count: int = 1,
         max_attempts: int = 3,
         retry_backoff_s: float = 2.0,
@@ -105,6 +108,9 @@ class PipelineService:
         self._vectors = vectors
         self._actions = actions
         self._follow_ups = follow_ups
+        # Optional: names for the transcriber. Without it each segment is
+        # transcribed with only the names heard earlier in its conversation.
+        self._people = people
         #: Optional: used to tell the user their conversation is ready.
         self._briefing = briefing
         self._worker_count = max(1, worker_count)
@@ -369,7 +375,11 @@ class PipelineService:
 
         audio = await self._blobs.get(segment.blob_key)
         filename = segment.blob_key.rsplit("/", 1)[-1]
-        result = await self._driver.transcribe(audio, filename=filename)
+        result = await self._driver.transcribe(
+            audio,
+            filename=filename,
+            vocabulary=await self._vocabulary_for(segment),
+        )
 
         # Whisper does not return nothing for silence - it invents. A quiet
         # segment comes back as ". Thank you." or, observed on the first
@@ -474,6 +484,53 @@ class PipelineService:
 
         await self._maybe_finalize(segment.session_id)
 
+    async def _vocabulary_for(self, segment: Segment) -> tuple[str, ...]:
+        """Names this segment is likely to contain; see `vocabulary.py`.
+
+        Best effort by design: a failure here costs accuracy on names, never
+        the transcription itself.
+        """
+        try:
+            earlier = sorted(
+                (
+                    item
+                    for item in await self._segments.list(
+                        session_id=segment.session_id
+                    )
+                    if item.seq < segment.seq
+                    and item.status is SegmentStatus.TRANSCRIBED
+                    and item.text
+                ),
+                key=lambda item: item.seq,
+            )
+            known: list[str] = []
+            if self._people is not None:
+                session = await self._sessions.get(segment.session_id)
+                if session is not None:
+                    known = [
+                        person.canonical_name
+                        for person in await self._people.list_people(
+                            session.user_id
+                        )
+                    ]
+            return segment_vocabulary(
+                earlier_texts=[item.text or "" for item in earlier],
+                known_names=known,
+            )
+        except Exception as exc:  # noqa: BLE001 - never block transcription
+            log_event(logger, "transcription.vocabulary_failed", error=repr(exc)[:200])
+            return ()
+
+    async def _open_items(self, session: Session) -> list[str]:
+        """Open tasks this conversation seems to touch. Best effort."""
+        try:
+            return await self._tasks.open_titles_for(
+                session.user_id, session.transcript or ""
+            )
+        except Exception as exc:  # noqa: BLE001 - never block analysis
+            log_event(logger, "analysis.open_items_failed", error=repr(exc)[:200])
+            return []
+
     async def _maybe_finalize(self, session_id: str) -> None:
         """Finalize if the session is closed and all segments are terminal."""
         session = await self._sessions.get(session_id)
@@ -568,7 +625,9 @@ class PipelineService:
 
         # The LLM call happens outside the lock: it is slow, and nothing else
         # touches this session while it sits in ANALYZING.
-        analysis = await self._analysis.analyze(session)
+        analysis = await self._analysis.analyze(
+            session, open_items=await self._open_items(session)
+        )
         await self._analyses.put(analysis)
 
         async with self._session_locks[session_id]:

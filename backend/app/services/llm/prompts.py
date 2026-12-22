@@ -393,7 +393,7 @@ TRANSCRIPT
 ----------
 {transcript}
 ----------
-{rejected}
+{rejected}{context}
 Return the JSON object now.
 """
 
@@ -445,4 +445,37 @@ Your previous response:
 Return a corrected JSON object that satisfies the schema exactly. Same rules:
 verbatim source_quote, no invented owners, due_raw copied verbatim and never
 converted to a date. Return ONLY the JSON object.
+"""
+
+
+#: Context for a window of a long conversation (see `analysis.split_windows`).
+#: Like `REJECTED_BLOCK`, it follows the transcript and is absent - leaving
+#: the prompt byte-identical - for an ordinary, short conversation.
+EARLIER_BLOCK = """
+EARLIER IN THIS SAME CONVERSATION
+---------------------------------
+The transcript above continues a longer conversation. The previous part
+ended like this - for context only, to understand who or what "he", "it"
+or "that" refers to. Do not extract items from it: they are already noted.
+
+...{tail}
+
+Already noted from earlier parts (do not repeat these):
+{noted}
+---------------------------------
+"""
+
+
+#: The user's open commitments that this conversation seems to touch, from
+#: earlier conversations. Without them "push it to Monday" cannot name what
+#: it moves, and the moved commitment becomes a second, duplicate task.
+OPEN_ITEMS_BLOCK = """
+ALREADY OPEN FROM EARLIER CONVERSATIONS
+---------------------------------------
+If this transcript changes one of these (new date, new owner, cancelled),
+set that item's `supersedes` to the title below, copied exactly. Do not
+create an item just because it is listed here.
+
+{items}
+---------------------------------------
 """

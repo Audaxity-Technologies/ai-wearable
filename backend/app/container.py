@@ -408,6 +408,7 @@ def build_container(
             feedback=feedback_service,
         ),
         briefing=briefing_service,
+        people=person_service,
         worker_count=settings.pipeline_workers,
         max_attempts=settings.job_max_attempts,
         retry_backoff_s=settings.job_retry_backoff_s,
