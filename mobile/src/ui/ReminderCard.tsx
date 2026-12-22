@@ -87,6 +87,8 @@ export function ReminderCard({
   const [calendar, setCalendar] = useState(true);
 
   const { date, time, due_raw: raw } = action.payload;
+  // A later conversation moved an existing task; approving takes the date.
+  const moved = action.payload.kind === 'reschedule';
   const clock = alarmTimeFrom(action.payload);
   const guesses = action.edited ? [] : readings(raw, time);
   const unsettled = guesses.length > 0;
@@ -110,7 +112,10 @@ export function ReminderCard({
   return (
     <Card>
       <Row style={{ justifyContent: 'space-between' }}>
-        <Badge label={TYPE_LABEL[action.type] ?? action.type} color={colors.accent} />
+        <Badge
+          label={moved ? 'Date change' : TYPE_LABEL[action.type] ?? action.type}
+          color={colors.accent}
+        />
         {!date || unsettled || past ? (
           <Badge label={past ? 'time has passed' : unsettled ? 'am or pm?' : 'needs a day'} color={colors.warning} />
         ) : null}
@@ -121,6 +126,11 @@ export function ReminderCard({
         <Text style={[type.body, { marginTop: space.xs }]}>
           {dayLabel(date)}
           {clock && !unsettled ? `, ${asSaid(clock)}` : ''}
+        </Text>
+      ) : null}
+      {moved && action.payload.previous_date ? (
+        <Text style={[type.dim, { marginTop: space.xs }]}>
+          {`Was ${dayLabel(action.payload.previous_date)}`}
         </Text>
       ) : null}
       {edit.isError ? <ErrorBanner message={String(edit.error)} /> : null}

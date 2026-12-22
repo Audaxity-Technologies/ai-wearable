@@ -237,3 +237,64 @@ async def test_a_moved_deadline_attaches_to_the_existing_task(
     assert "I'll send the hotel booking on Monday instead" in task.source_quotes
     # The confident date is not moved silently: memory raises the conflict.
     assert task.due_date == dt.date(2026, 12, 25)
+
+
+# --- 4. a moved date becomes an approval, and approving moves it -------------
+
+
+def _moved_analysis(session, title: str, new: dt.date) -> ConversationAnalysis:
+    return ConversationAnalysis(
+        id=session.id,
+        session_id=session.id,
+        items=[
+            AnalysisItem(
+                title="Book offsite venue",
+                # As seen live: the change read as a decision, not a new
+                # commitment, so no task came of it and the move was lost.
+                act=SpeechAct.DECISION,
+                owner="self",
+                source_quote="I will do it on Saturday instead of Thursday",
+                due=DueDate(raw="Saturday", date=new, resolution=DateResolution.CONFIDENT),
+                confidence=0.9,
+                supersedes=title,
+            )
+        ],
+    )
+
+
+async def test_a_moved_date_is_proposed_not_applied(container: Container) -> None:
+    task = _task(container, "Book the venue for the offsite", dt.date(2026, 12, 24))
+    await container.tasks_repo.put(task)
+    session = make_session("I will do it on Saturday instead of Thursday.")
+    session.user_id = "dev-user"
+    analysis = _moved_analysis(session, task.title, dt.date(2026, 12, 26))
+
+    moves = await container.task_service.moves_in(session, analysis)
+    actions = await container.action_engine.propose_moves(session, moves)
+
+    (action,) = actions
+    assert action.task_id == task.id
+    assert action.payload["kind"] == "reschedule"
+    assert action.payload["date"] == "2026-12-26"
+    assert action.payload["previous_date"] == "2026-12-24"
+    assert "Sat, 26 Dec" in action.reason and "Thu, 24 Dec" in action.reason
+    # Nothing moves until the user says so.
+    assert (await container.tasks_repo.get(task.id)).due_date == dt.date(2026, 12, 24)
+
+    # Hearing it again does not ask twice.
+    again = await container.action_engine.propose_moves(
+        session, await container.task_service.moves_in(session, analysis)
+    )
+    assert again == []
+
+    await container.approval_service.approve(action.id, user_id="dev-user")
+    assert (await container.tasks_repo.get(task.id)).due_date == dt.date(2026, 12, 26)
+
+
+async def test_the_same_date_said_again_is_not_a_move(container: Container) -> None:
+    task = _task(container, "Book the venue for the offsite", dt.date(2026, 12, 24))
+    await container.tasks_repo.put(task)
+    session = make_session("Still Thursday for the venue.")
+    session.user_id = "dev-user"
+    analysis = _moved_analysis(session, task.title, dt.date(2026, 12, 24))
+    assert await container.task_service.moves_in(session, analysis) == []

@@ -698,6 +698,9 @@ class PipelineService:
             actions = await self._actions.propose_from_analysis(
                 session, analysis, tasks
             )
+            actions += await self._actions.propose_moves(
+                session, await self._tasks.moves_in(session, analysis)
+            )
         except Exception as exc:  # pragma: no cover - defensive
             logger.exception("action stage failed for session %s", session_id)
             session.failed_stage = "actions"

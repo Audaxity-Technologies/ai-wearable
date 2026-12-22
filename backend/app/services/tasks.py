@@ -269,6 +269,38 @@ class TaskService:
                 return task
         return None
 
+    async def moves_in(
+        self, session: Session, analysis: ConversationAnalysis
+    ) -> list[tuple[Task, AnalysisItem]]:
+        """Open tasks this conversation gives a new, certain date.
+
+        The model names the task it changes (`supersedes`, matched by exact
+        title against what it was shown). The task is not moved here: a
+        certain date only changes when the user approves it, so each move
+        goes on to `ActionEngine.propose_moves` as an approval. Any act
+        counts - "I'll do it Saturday instead" often reads as an update,
+        not as a new commitment.
+        """
+        if analysis.degraded:
+            return []
+        existing = await self._tasks.list(user_id=session.user_id)
+        moves: list[tuple[Task, AnalysisItem]] = []
+        for item in analysis.items:
+            if (
+                item.due.resolution is not DateResolution.CONFIDENT
+                or item.due.date is None
+            ):
+                continue
+            task = self._superseded_open_task(item, existing)
+            if task is None:
+                continue
+            if task.due_date == item.due.date and (
+                item.due.time is None or task.due_time == item.due.time
+            ):
+                continue  # said again, not moved
+            moves.append((task, item))
+        return moves
+
     async def open_titles_for(
         self, user_id: str, text: str, *, limit: int = 12
     ) -> list[str]:

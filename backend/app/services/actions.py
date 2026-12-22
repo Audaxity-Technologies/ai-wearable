@@ -19,6 +19,7 @@ an LLM call and sending needs Gmail, both of which belong to phase 10.
 
 from __future__ import annotations
 
+import datetime as dt
 from collections.abc import Collection
 
 from app.core.logging import get_logger, log_event
@@ -50,6 +51,11 @@ LIVE_STATUSES = frozenset(
 )
 
 MIN_ACTION_CONFIDENCE = 0.4
+
+
+def _day(date: dt.date) -> str:
+    """"Sat, 26 Dec": how a date is said on an approval card."""
+    return f"{date:%a}, {date.day} {date:%b}"
 
 
 def action_dedupe_key(action_type: ActionType, title: str, owner: str) -> str:
@@ -145,6 +151,74 @@ class ActionEngine:
                 needs_clarification=sum(
                     1 for a in proposed if a.needs_clarification
                 ),
+            )
+        return proposed
+
+    async def propose_moves(
+        self, session: Session, moves: list[tuple[Task, AnalysisItem]]
+    ) -> list[Action]:
+        """An approval for each task a conversation moved to a new date.
+
+        A `TASK` action pointing at the task, carrying the new date:
+        approving it runs `LocalTaskExecutor`, which moves the task's date.
+        `kind=reschedule` lets the app label it as a date change; an older
+        app still reads the reason, which says what moved and from when.
+        """
+        if not moves:
+            return []
+        existing = await self._actions.list(user_id=session.user_id)
+        taken = {
+            action.dedupe_key
+            for action in existing
+            if action.dedupe_key
+            and (
+                action.status in LIVE_STATUSES
+                or action.status is ActionStatus.REJECTED
+            )
+        }
+        proposed: list[Action] = []
+        for task, item in moves:
+            assert item.due.date is not None
+            key = f"move|{task.id}|{item.due.date.isoformat()}"
+            if key in taken:
+                continue
+            payload: dict[str, str] = {
+                "kind": "reschedule",
+                "owner": task.owner,
+                "act": task.act.value,
+                "date": item.due.date.isoformat(),
+                "tz": session.tz,
+            }
+            if item.due.time:
+                payload["time"] = item.due.time.strftime("%H:%M")
+            if task.due_date:
+                payload["previous_date"] = task.due_date.isoformat()
+            was = (
+                f" It was due {_day(task.due_date)}."
+                if task.due_date
+                else ""
+            )
+            action = Action(
+                user_id=session.user_id,
+                type=ActionType.TASK,
+                title=task.title,
+                reason=f"A later conversation moved this to {_day(item.due.date)}.{was}",
+                payload=payload,
+                source_session_id=session.id,
+                source_quote=item.source_quote,
+                task_id=task.id,
+                project=task.project,
+                dedupe_key=key,
+            )
+            await self._actions.put(action)
+            taken.add(key)
+            proposed.append(action)
+        if proposed:
+            log_event(
+                logger,
+                "actions.moves_proposed",
+                session_id=session.id,
+                count=len(proposed),
             )
         return proposed
 
