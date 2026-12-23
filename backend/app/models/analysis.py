@@ -133,10 +133,26 @@ MEANS_GROUP = frozenset(
 #: A NUMBERED speaker is different and stays unknown: "speaker 1" really
 #: is a diarization artifact and says nothing about who.
 MEANS_SELF = frozenset(
-    {"speaker", "the speaker", "me", "myself", "i", "self", "the user"}
+    {"speaker", "the speaker", "me", "myself", "i", "self", "user", "the user"}
 )
 
 NUMBERED_SPEAKER = re.compile(r"^speaker[\s_-]*\d+$")
+
+
+def is_placeholder_name(value: str) -> bool:
+    """A word a model writes when it has no name to give.
+
+    "Who said it? Me / User / Unknown" reached a real task list: the model
+    listed "User" as a participant, and every participant is offered as a
+    possible speaker.
+    """
+    folded = (value or "").strip().casefold()
+    return (
+        folded in NOT_A_NAME
+        or folded in MEANS_SELF
+        or folded in MEANS_GROUP
+        or bool(NUMBERED_SPEAKER.match(folded))
+    )
 
 
 
@@ -336,6 +352,13 @@ class ConversationAnalysis(StoredModel):
     provider: str = "unknown"
     model: str = "unknown"
     repair_attempted: bool = False
+
+    @field_validator("participants")
+    @classmethod
+    def real_names_only(cls, value: list[Participant]) -> list[Participant]:
+        """On the stored model, so conversations saved earlier are cleaned
+        when they are read."""
+        return [p for p in value if not is_placeholder_name(p.name)]
 
     @property
     def actionable_items(self) -> list[AnalysisItem]:

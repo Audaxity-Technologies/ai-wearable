@@ -11,9 +11,9 @@ from __future__ import annotations
 import datetime as dt
 from enum import StrEnum
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from app.models.analysis import DateResolution, SpeechAct
+from app.models.analysis import DateResolution, SpeechAct, is_placeholder_name
 from app.models.domain import StoredModel
 
 
@@ -50,6 +50,12 @@ class Task(StoredModel):
     #: Non-empty only for `unresolved_speaker`, where the app can ask in
     #: one tap instead of guessing or going silent.
     owner_candidates: list[str] = Field(default_factory=list)
+
+    @field_validator("owner_candidates")
+    @classmethod
+    def real_names_only(cls, value: list[str]) -> list[str]:
+        """"Who said it? User" is not a question anyone can answer."""
+        return [name for name in value if not is_placeholder_name(name)]
 
     tz: str = "UTC"
     due_date: dt.date | None = None

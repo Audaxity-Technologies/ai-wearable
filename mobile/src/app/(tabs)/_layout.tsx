@@ -14,6 +14,8 @@ import { type ColorValue, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePendingActions } from '@/api/hooks';
+import { useCallImport } from '@/recording/useCallImport';
+import { useIsRecording } from '@/recording/useIsRecording';
 import { Icon, type IconName } from '@/ui/Icon';
 import { colors, font, radius } from '@/ui/theme';
 
@@ -41,6 +43,11 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const pending = usePendingActions();
   const waiting = pending.data?.total ?? pending.data?.actions.length ?? 0;
+  // A red mark on Home from every tab while the microphone is on, so
+  // nobody has to wonder whether it is still listening.
+  const recording = useIsRecording();
+  // Calls the phone recorded become conversations while the app is open.
+  useCallImport();
 
   return (
     <Tabs
@@ -65,6 +72,14 @@ export default function TabsLayout() {
           title: 'Home',
           headerShown: false,
           tabBarIcon: tabIcon('home', colors.peach),
+          tabBarBadge: recording ? 'REC' : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: colors.coral,
+            color: colors.onPastel,
+            fontFamily: font.bodySemi,
+            fontSize: 9,
+          },
+          tabBarAccessibilityLabel: recording ? 'Home, recording' : 'Home',
         }}
       />
       <Tabs.Screen

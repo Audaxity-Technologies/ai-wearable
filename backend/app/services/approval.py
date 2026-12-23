@@ -205,6 +205,21 @@ class ApprovalService:
         log_event(logger, "action.rejected", action_id=action_id)
         return action
 
+    async def withdraw_for_task(self, task_id: str, *, user_id: str) -> int:
+        """Drop what is still waiting for approval about a removed task.
+
+        Without this, removing "Call Rohan" would leave "Remind you to call
+        Rohan" asking for a decision that has just been made.
+        """
+        waiting = [
+            action
+            for action in await self.list_pending(user_id=user_id)
+            if action.task_id == task_id
+        ]
+        for action in waiting:
+            await self.reject(action.id, reason="Task removed", user_id=user_id)
+        return len(waiting)
+
     async def approve(self, action_id: str, *, user_id: str | None = None) -> Action:
         """Approve and execute. Safe to call more than once.
 

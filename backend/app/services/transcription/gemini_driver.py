@@ -51,6 +51,7 @@ import httpx
 
 from app.core.errors import TranscriptionError
 from app.core.logging import log_event
+from app.services import usage
 from app.models.domain import TranscriptSpan
 from app.services.transcription.base import TranscriptionResult
 
@@ -252,7 +253,19 @@ class GeminiTranscriptionDriver:
         if response.status_code != httpx.codes.OK:
             raise self._fail(response, "interaction")
 
-        return self._parse(response.json())
+        body = response.json()
+        result = self._parse(body)
+        seconds = float(result.duration_s or 0.0)
+        tokens_in, tokens_out = usage.interaction_tokens(body)
+        await usage.meter.record(
+            provider="gemini", model=self._model, kind="transcription",
+            # Audio is about 32 tokens a second when the response does not
+            # say; the transcript about one token per 4 characters.
+            input_tokens=tokens_in or int(seconds * 32),
+            output_tokens=tokens_out or len(result.text or "") // 4,
+            audio_seconds=seconds,
+        )
+        return result
 
     @staticmethod
     def _seconds(value: Any) -> float | None:

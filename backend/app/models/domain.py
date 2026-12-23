@@ -184,6 +184,9 @@ class Session(StoredModel):
     failed_stage: str | None = None
     error: str | None = None
     retry_count: int = 0
+    #: Times the server re-ran a failed analysis on its own. Capped, so a
+    #: transcript the models cannot handle is not paid for forever.
+    analysis_auto_retries: int = 0
 
     @property
     def is_open(self) -> bool:

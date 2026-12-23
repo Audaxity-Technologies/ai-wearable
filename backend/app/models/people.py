@@ -77,6 +77,11 @@ NON_NAMES = frozenset(
         # them a Person would give the user a relationship history with
         # themselves - and a "Self" entry in their contacts list.
         OWNER_SELF,
+        # Words a model writes when it has no name to give.
+        "user",
+        "the user",
+        "speaker",
+        "unknown speaker",
         "",
         "none",
         "null",

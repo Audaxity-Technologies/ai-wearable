@@ -14,13 +14,16 @@ their own app; this never sends anything.
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 
 from pydantic import BaseModel
 
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now, zone_of
-from app.models.analysis import ConversationAnalysis
+from app.core.text import normalise
+from app.models.analysis import ConversationAnalysis, SpeechAct
 from app.models.domain import Session
+from app.models.people import is_name
 from app.services.llm.base import LLMDriver
 
 logger = get_logger(__name__)
@@ -29,13 +32,66 @@ logger = get_logger(__name__)
 #: which is where agendas and wrap-ups are.
 MAX_TRANSCRIPT_CHARS = 40_000
 
-#: Offered as one-tap prompts in the app. Any other question works too.
+#: Offered when nothing is known about the conversation yet. Any other
+#: question works too; see `suggest`.
 SUGGESTED = (
     "What were the open questions?",
     "What did we decide?",
     "Help me prep a follow-up.",
     "Draft a follow-up email based on what was discussed.",
 )
+
+#: A lecture has nobody to follow up with; it has something to learn.
+SUGGESTED_LEARNING = (
+    "Quiz me on this.",
+    "Explain the main ideas simply.",
+    "What should I revise first?",
+    "What was left unclear?",
+)
+
+#: More than this is a menu, and nobody reads a menu after a meeting.
+MAX_SUGGESTED = 5
+
+
+def suggest(
+    analysis: ConversationAnalysis | None, *, self_names: Sequence[str] = ()
+) -> list[str]:
+    """One-tap prompts that fit this conversation.
+
+    Chosen from what the analysis already found, with no model call: opening
+    a conversation should not cost anything or wait for anything. A prompt is
+    offered only when there is something to answer it with, so "What did we
+    decide?" never leads to "nothing was decided".
+    """
+    if analysis is None or analysis.degraded:
+        return list(SUGGESTED)
+    if analysis.kind == "learning":
+        return list(SUGGESTED_LEARNING)
+
+    acts = {item.act for item in analysis.items}
+    mine = {normalise(name) for name in self_names if name}
+    # First names count as the user too: "Manan" is "Manan Dudeja".
+    mine |= {name.split()[0] for name in mine if name.split()}
+    others = [
+        person.name
+        for person in analysis.participants
+        if person.speaking and is_name(person.name) and normalise(person.name) not in mine
+    ]
+
+    prompts: list[str] = []
+    if len(others) == 1:
+        prompts.append(f"Draft a WhatsApp message to {others[0]}.")
+    prompts.append("Draft a follow-up email based on what was discussed.")
+    if SpeechAct.DECISION in acts:
+        prompts.append("What did we decide?")
+    prompts.append("What were the open questions?")
+    if len(others) == 1:
+        prompts.append(f"Help me prepare for my next talk with {others[0]}.")
+    else:
+        prompts.append("Help me prep a follow-up.")
+    if analysis.kind == "meeting":
+        prompts.append("What could I have done better?")
+    return prompts[:MAX_SUGGESTED]
 
 SYSTEM = """You help the user work with ONE recorded conversation of theirs.
 
@@ -51,6 +107,11 @@ Lines may start with a voice tag: [You] is the user; [Name] is that person;
   user's voice, addressed to the other person if the conversation names one.
   Keep it brief. No placeholders other than [Name] when nobody is named.
 - Prep: the points to raise, open items, and anything promised, as a list.
+- Coaching ("what could I have done better?", "improve my pitch"): two or
+  three specific suggestions, each tied to a moment in the transcript. Judge
+  only what the transcript shows; if you cannot tell which lines are the
+  user's, say so.
+- Quizzes: five short questions, then the answers, all from the transcript.
 
 Reply in the language the question is asked in (Hinglish if it is in
 Hinglish). Return a JSON object: {"answer": "..."}"""

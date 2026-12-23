@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import ValidationError as PydanticValidationError
 
-from app.core.dates import resolve_due
+from app.core.dates import part_of_day, resolve_due
 from app.core.errors import LLMError
 from app.core.logging import get_logger, log_event
 from app.core.text import extract_json_object, normalise, verify_quote
@@ -37,6 +37,7 @@ from app.core.time_utils import session_now
 from app.models.analysis import (
     AnalysisItem,
     ConversationAnalysis,
+    DateResolution,
     DroppedItem,
     DueDate,
     Note,
@@ -45,6 +46,7 @@ from app.models.analysis import (
 )
 from app.models.domain import Session
 from app.services.llm.base import LLMDriver
+from app.services.meant import fold_alarms, is_example
 from app.services.llm.prompts import (
     EARLIER_BLOCK,
     OPEN_ITEMS_BLOCK,
@@ -564,6 +566,16 @@ class AnalysisService:
                 )
                 continue
 
+            if is_example(candidate.source_quote, transcript):
+                dropped.append(
+                    DroppedItem(
+                        title=candidate.title,
+                        reason="example: said to show what could be said",
+                        source_quote=candidate.source_quote,
+                    )
+                )
+                continue
+
             key = (candidate.title.strip().lower(), candidate.owner.lower())
             if key in seen:
                 dropped.append(
@@ -577,6 +589,14 @@ class AnalysisService:
             seen.add(key)
 
             resolved = resolve_due(candidate.due_raw, anchor)
+            if resolved.time and resolved.resolution is DateResolution.AMBIGUOUS:
+                # "शाम को 6 बजे" is often copied as "6 बजे". The quote still
+                # says which half of the day it was.
+                part = part_of_day(candidate.source_quote)
+                if part and part_of_day(candidate.due_raw or "") is None:
+                    fuller = resolve_due(f"{part} {candidate.due_raw}", anchor)
+                    if fuller.time:
+                        resolved = fuller
             items.append(
                 AnalysisItem(
                     title=candidate.title,
@@ -594,6 +614,16 @@ class AnalysisService:
                     ),
                 )
             )
+
+        items, folded = fold_alarms(items)
+        dropped += [
+            DroppedItem(
+                title=item.title,
+                reason="duplicate of an earlier item",
+                source_quote=item.source_quote,
+            )
+            for item in folded
+        ]
 
         if dropped:
             log_event(

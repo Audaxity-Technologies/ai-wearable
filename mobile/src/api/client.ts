@@ -69,6 +69,12 @@ export class ApiError extends Error {
 }
 
 /** Network failure, as opposed to the server rejecting the request. */
+/** Pauses between read retries: about 50 seconds in all, the time the
+ *  free host takes to wake. */
+const WAKE_WAITS_MS = [2500, 5000, 10000, 15000, 15000];
+/** What the host's proxy answers while the server is not up. */
+const WAKING_STATUS = [502, 503, 504];
+
 export class NetworkError extends Error {
   constructor(message: string) {
     super(message);
@@ -184,6 +190,15 @@ export class AudaxityApi {
     );
   }
 
+  /** The host's proxy answering for a server that is not up. Our own
+   *  server's errors are JSON; the proxy's are not. */
+  private waking(response: Response): boolean {
+    return (
+      WAKING_STATUS.includes(response.status) &&
+      !(response.headers.get('content-type') ?? '').includes('json')
+    );
+  }
+
   private async request<T>(
     path: string,
     init: RequestInit = {},
@@ -192,22 +207,24 @@ export class AudaxityApi {
     const url = buildUrl(this.baseUrl, path, params);
     const method = (init.method ?? 'GET').toUpperCase();
 
-    let response: Response;
-    try {
-      response = await this.send(url, init);
-    } catch (first) {
-      // One quiet retry for reads. The hosted server restarts on every
-      // deploy and wakes from sleep slowly; a read is safe to repeat, and a
-      // second try a moment later usually lands.
-      if (method !== 'GET' || (first instanceof Error && first.name === 'AbortError')) {
-        throw this.unreachable(first);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+    // Reads are retried while the server is waking or restarting: the free
+    // host sleeps after 15 idle minutes and answers 502/503 (or not at all)
+    // for up to a minute while it starts. A read is safe to repeat; writes
+    // are not, so they fail at once and say so.
+    const waits = method === 'GET' ? WAKE_WAITS_MS : [];
+    let response: Response | null = null;
+    for (let attempt = 0; ; attempt++) {
       try {
         response = await this.send(url, init);
-      } catch (second) {
-        throw this.unreachable(second);
+        if (!this.waking(response) || attempt >= waits.length) break;
+      } catch (error) {
+        const timedOut = error instanceof Error && error.name === 'AbortError';
+        if (timedOut || attempt >= waits.length) throw this.unreachable(error);
       }
+      await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
+    }
+    if (this.waking(response)) {
+      throw new NetworkError('Audaxity is starting up. Try again in a minute.');
     }
 
     if (!response.ok) {
@@ -476,6 +493,66 @@ export class AudaxityApi {
 
     return JSON.parse(result.body) as IngestAccepted;
   };
+
+  /**
+   * Import a whole recording made elsewhere (a phone call). The server cuts
+   * it into pieces and treats it like a recording. No time limit: a long
+   * call can take minutes to upload on a phone connection.
+   */
+  importRecording = async (args: {
+    uri: string;
+    mimeType: string;
+    tz: string;
+    startedAt?: string | null;
+    /** When the recording ended, if its start is unknown. */
+    endedAt?: string | null;
+    title?: string | null;
+    isCall: boolean;
+  }): Promise<SessionSummary> => {
+    const url = buildUrl(this.baseUrl, '/sessions/import');
+    let result: { status: number; body: string };
+    try {
+      result = await new File(args.uri).upload(url, {
+        httpMethod: 'POST',
+        headers: this.authHeaders(),
+        uploadType: UploadType.MULTIPART,
+        fieldName: 'file',
+        mimeType: args.mimeType || 'audio/mp4',
+        parameters: {
+          tz: args.tz,
+          source: args.isCall ? 'call' : 'import',
+          ...(args.startedAt ? { started_at: args.startedAt } : {}),
+          ...(args.endedAt ? { ended_at: args.endedAt } : {}),
+          ...(args.title ? { title: args.title } : {}),
+        },
+      });
+    } catch {
+      throw new NetworkError(
+        'Can’t reach Audaxity right now. Check your connection and try again.',
+      );
+    }
+    if (result.status < 200 || result.status >= 300) {
+      let message = `Import failed (${result.status})`;
+      try {
+        message = JSON.parse(result.body)?.message ?? message;
+      } catch {
+        // keep the status message
+      }
+      throw new ApiError(message, result.status);
+    }
+    return JSON.parse(result.body) as SessionSummary;
+  };
+
+  // --- "how would you feel without it?" ---
+  surveyState = () =>
+    this.request<{ due: boolean; answer: string | null; active_days: number }>('/account/survey');
+
+  answerSurvey = (answer: 'very' | 'somewhat' | 'not') =>
+    this.request<{ due: boolean; answer: string | null; active_days: number }>('/account/survey', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answer }),
+    });
 
   // --- capture integrity ---
   /** Available at any status, including a failed session: the one call whose

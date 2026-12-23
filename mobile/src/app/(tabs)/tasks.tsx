@@ -6,36 +6,30 @@
  * rest. Every task keeps the words it came from one tap away.
  */
 
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 
-import { useCompleteTask, useMarkImportant, useSetTaskOwner, useTasks } from '@/api/hooks';
-import type { OwnerEvidence, TaskResponse } from '@/api/types';
-import { useIsMe } from '@/store/useIsMe';
+import { useTasks } from '@/api/hooks';
 import {
-  ActBadge,
   EmptyState,
   ErrorBanner,
   Loading,
   PageHeader,
-  Quote,
   Screen,
   Segmented,
 } from '@/ui/components';
-import { Icon } from '@/ui/Icon';
-import { Appear, Tap } from '@/ui/motion';
+import { Appear } from '@/ui/motion';
+import { TaskCard } from '@/ui/TaskCard';
 import { Text } from '@/ui/Text';
-import { alpha, colors, formatDue, radius, space, type, themed } from '@/ui/theme';
+import { colors, space, type, themed } from '@/ui/theme';
 
 type Filter = 'pending' | 'done';
 
 export default function TasksScreen() {
+  const router = useRouter();
   const [filter, setFilter] = useState<Filter>('pending');
   const tasks = useTasks(filter);
-  const complete = useCompleteTask();
-  const setOwner = useSetTaskOwner();
-  const markImportant = useMarkImportant();
   const [expanded, setExpanded] = useState<string | null>(null);
 
   // Important first; otherwise the server's order stands (sort is stable).
@@ -136,13 +130,14 @@ export default function TasksScreen() {
                       task={task}
                       expanded={expanded === task.id}
                       onToggleExpand={() => setExpanded(expanded === task.id ? null : task.id)}
-                      onComplete={() =>
-                        complete.mutate({ id: task.id, done: task.status !== 'done' })
+                      onOpen={
+                        task.source_session_ids.length > 0
+                          ? () =>
+                              router.push(
+                                `/conversation/${task.source_session_ids[task.source_session_ids.length - 1]}`,
+                              )
+                          : undefined
                       }
-                      onToggleImportant={() =>
-                        markImportant.mutate({ id: task.id, important: !task.important })
-                      }
-                      onSetOwner={(owner) => setOwner.mutate({ id: task.id, owner })}
                     />
                   </Appear>
                 ))}
@@ -152,198 +147,6 @@ export default function TasksScreen() {
         </ScrollView>
       )}
     </Screen>
-  );
-}
-
-/**
- * How an owner reads, and how sure we are.
- *
- * `self` is the account holder. It stays the literal string "self" all the
- * way from extraction so that nothing has to know the user's name, and is
- * rendered here - the one place that should decide what it looks like.
- */
-function ownerLabel(task: TaskResponse, isMe: (name: string) => boolean): string {
-  if (task.owner === 'self' || isMe(task.owner)) return 'You';
-  if (task.owner === 'group') return 'Everyone';
-  if (!task.owner || task.owner === 'unknown') return 'Owner unclear';
-  return task.owner;
-}
-
-/**
- * The sentence under an attribution.
- *
- * Only shown where it changes how much the user should trust it. "Pulkit
- * said so" needs no footnote; "we think this was you because yours was the
- * only voice" very much does.
- */
-function evidenceNote(evidence: OwnerEvidence): string | null {
-  switch (evidence) {
-    case 'sole_speaker':
-      return 'Assumed yours: no one else was speaking in that recording.';
-    case 'stated_alone':
-      return 'Yours: you said nobody else was there.';
-    case 'voice':
-      return 'Recognised by voice.';
-    case 'unresolved_speaker':
-      return 'Somebody said “I will”. The app cannot hear who.';
-    default:
-      return null;
-  }
-}
-
-function TaskCard({
-  task,
-  expanded,
-  onToggleExpand,
-  onComplete,
-  onToggleImportant,
-  onSetOwner,
-}: {
-  task: TaskResponse;
-  expanded: boolean;
-  onToggleExpand: () => void;
-  onComplete: () => void;
-  onToggleImportant: () => void;
-  onSetOwner: (owner: string) => void;
-}) {
-  const done = task.status === 'done';
-  const note = evidenceNote(task.owner_evidence);
-  const isMe = useIsMe();
-  // Amber for an attribution resting on inference rather than on something
-  // the user told us, so a glance distinguishes them.
-  const guessed = task.owner_evidence === 'sole_speaker';
-  const unknown = !task.owner || task.owner === 'unknown';
-  const due = task.due_date
-    ? formatDue(task.due_date, task.needs_clarification ? null : task.due_time)
-    : task.due_raw
-      ? `“${task.due_raw}”`
-      : null;
-  const dueTone = task.is_overdue
-    ? colors.danger
-    : task.needs_clarification
-      ? colors.warning
-      : colors.textDim;
-  const hasMore = task.source_quotes.length > 0 || !!note;
-
-  return (
-    <Animated.View
-      layout={LinearTransition.duration(200)}
-      style={[
-        styles.card,
-        task.is_overdue && !done && { borderColor: alpha(colors.danger, 0.45) },
-        task.important && !done && { borderColor: alpha(colors.warning, 0.6) },
-      ]}
-    >
-      <View style={styles.top}>
-        <Tap
-         
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: done }}
-          accessibilityLabel={done ? `Mark “${task.title}” as not done` : `Mark “${task.title}” as done`}
-          onPress={onComplete}
-          style={styles.checkHit}
-        >
-          <View style={[styles.check, done && styles.checkDone]}>
-            {done ? <Icon name="check" size={18} color={colors.onPastel} /> : null}
-          </View>
-        </Tap>
-
-        <Tap
-         
-          accessibilityRole="button"
-          accessibilityState={{ expanded }}
-          accessibilityLabel={`${task.title}. ${expanded ? 'Hide' : 'Show'} where this came from`}
-          disabled={!hasMore}
-          onPress={onToggleExpand}
-          style={styles.body}
-        >
-          <Text style={[styles.title, done && styles.struck]}>{task.title}</Text>
-
-          <View style={styles.meta}>
-            <View style={styles.metaItem}>
-              <Icon name="event" size={15} color={dueTone} />
-              <Text style={[styles.metaText, { color: dueTone }]}>
-                {task.is_overdue && due
-                  ? `Overdue · ${due}`
-                  : task.needs_clarification && due
-                    ? `${due}, to confirm`
-                    : (due ?? 'No deadline')}
-              </Text>
-            </View>
-            <View style={styles.metaItem}>
-              <Icon
-                name={unknown ? 'help' : 'person'}
-                size={15}
-                color={guessed ? colors.warning : colors.textDim}
-              />
-              <Text style={[styles.metaText, guessed && { color: colors.warning }]}>
-                {ownerLabel(task, isMe)}
-                {guessed ? ' (assumed)' : ''}
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.tags}>
-            <ActBadge act={task.act} />
-            {task.project ? <Text style={type.tiny}>{task.project}</Text> : null}
-            <View style={{ flex: 1 }} />
-            {hasMore ? (
-              <Icon name={expanded ? 'expand_less' : 'expand_more'} size={20} color={colors.textFaint} />
-            ) : null}
-          </View>
-        </Tap>
-
-        <Tap
-         
-          accessibilityRole="button"
-          accessibilityState={{ selected: !!task.important }}
-          accessibilityLabel={task.important ? 'Unmark important' : 'Mark important'}
-          onPress={onToggleImportant}
-          style={[styles.star, task.important && { backgroundColor: colors.butter }]}
-        >
-          <Icon
-            name="star"
-            size={20}
-            color={task.important ? colors.onPastel : colors.textFaint}
-          />
-        </Tap>
-      </View>
-
-      {/* An unresolved speaker is a question, not a dead end. One tap
-          settles it with certain evidence, which is worth more than any
-          inference the app could have made instead. */}
-      {task.owner_candidates.length > 0 ? (
-        <View style={styles.ask}>
-          <Text style={styles.askText}>Who said it?</Text>
-          <View style={styles.askRow}>
-            {task.owner_candidates.map((name) => (
-              <Tap
-                key={name}
-                accessibilityLabel={`It was ${name}`}
-                onPress={() => onSetOwner(name === 'you' ? 'self' : name)}
-                style={styles.askChip}
-              >
-                <Text style={styles.askChipText}>{name === 'you' ? 'Me' : name}</Text>
-              </Tap>
-            ))}
-          </View>
-        </View>
-      ) : null}
-
-      {expanded ? (
-        <Animated.View entering={FadeIn.duration(220)} style={styles.more}>
-          {task.source_quotes.length > 0 ? <Text style={type.label}>Where this came from</Text> : null}
-          {task.source_quotes.map((quote, index) => (
-            <Quote key={index} text={quote} />
-          ))}
-          {note ? (
-            <Text style={[type.tiny, { marginTop: space.sm }, guessed && { color: colors.warning }]}>
-              {note}
-            </Text>
-          ) : null}
-        </Animated.View>
-      ) : null}
-    </Animated.View>
   );
 }
 
@@ -359,72 +162,5 @@ const styles = themed(() =>
       paddingHorizontal: space.xs,
     },
     sectionDot: { width: 8, height: 8, borderRadius: 4 },
-
-    card: {
-      backgroundColor: colors.surface,
-      borderRadius: radius.lg,
-      borderWidth: 1,
-      borderColor: 'transparent',
-      paddingVertical: space.sm,
-      paddingRight: space.sm,
-    },
-    top: { flexDirection: 'row', alignItems: 'flex-start' },
-    checkHit: { width: 52, height: 48, alignItems: 'center', justifyContent: 'center' },
-    check: {
-      width: 26,
-      height: 26,
-      borderRadius: 13,
-      borderWidth: 2,
-      borderColor: colors.textFaint,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    checkDone: { backgroundColor: colors.mint, borderColor: colors.mint },
-    body: { flex: 1, paddingVertical: space.sm + 2, gap: space.sm },
-    title: { fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text },
-    struck: { textDecorationLine: 'line-through', color: colors.textDim },
-    meta: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.lg, rowGap: space.xs },
-    metaItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    metaText: { fontSize: 13, lineHeight: 18, color: colors.textDim },
-    tags: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-    star: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: 2,
-    },
-
-    ask: {
-      marginLeft: 52,
-      marginRight: space.sm,
-      marginBottom: space.sm,
-      padding: space.md,
-      gap: space.sm,
-      borderRadius: radius.md,
-      backgroundColor: alpha(colors.warning, 0.12),
-    },
-    askText: { fontSize: 13, fontWeight: '600', color: colors.text },
-    askRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-    askChip: {
-      minHeight: 40,
-      justifyContent: 'center',
-      paddingHorizontal: space.lg,
-      borderRadius: radius.pill,
-      backgroundColor: colors.surface,
-      borderWidth: 1,
-      borderColor: colors.border,
-    },
-    askChipText: { fontSize: 14, fontWeight: '600', color: colors.text },
-
-    more: {
-      marginLeft: 52,
-      marginRight: space.sm,
-      marginBottom: space.sm,
-      paddingTop: space.md,
-      borderTopWidth: 1,
-      borderTopColor: colors.border,
-    },
   }),
 );

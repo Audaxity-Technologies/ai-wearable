@@ -33,6 +33,8 @@ import {
 } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/Icon';
 import { Logo } from '@/ui/Logo';
+import { SurveyCard } from '@/ui/SurveyCard';
+import { JustCaught } from '@/ui/JustCaught';
 import { talkTime } from '@/ui/Lifeline';
 import { Appear, Beacon, Pulse, Tap, Waveform } from '@/ui/motion';
 import {
@@ -254,6 +256,8 @@ export default function RecordScreen() {
 
         {status.error ? <ErrorBanner message={status.error} /> : null}
 
+        {!recording ? <SurveyCard /> : null}
+
         {wakeReason && !recording ? (
           <Card style={{ backgroundColor: colors.butter }}>
             <Row>
@@ -379,17 +383,17 @@ export default function RecordScreen() {
           </Card>
         ) : null}
 
-        {lastSession && !recording ? (
-          <Card style={{ backgroundColor: colors.sky }}>
-            <Text style={[styles.cardTitle, { color: colors.onPastel }]}>Processing your conversation</Text>
-            <Text style={[type.dim, { marginTop: space.xs, color: alpha(colors.onPastel, 0.7) }]}>
-              Transcribing, then finding tasks and promises.
+        {lastSession && !recording ? <JustCaught sessionId={lastSession} /> : null}
+
+        {/* The first day: one short talk is enough to see what it does. */}
+        {!lastSession && !recording && sessions.isSuccess && (sessions.data ?? []).length === 0 ? (
+          <Card style={{ backgroundColor: colors.butter }}>
+            <Text style={[styles.cardTitle, { color: colors.onPastel }]}>Try it with one talk</Text>
+            <Text style={[type.dim, { marginTop: space.xs, color: alpha(colors.onPastel, 0.75) }]}>
+              Record two minutes of a real conversation: a plan with someone, a call on speaker,
+              or just tell it what you need to do this week. A few minutes after you stop, you
+              will see the summary, the tasks it found, and a drafted follow-up.
             </Text>
-            <Button
-              title="Open it"
-              onPress={() => router.push(`/conversation/${lastSession}`)}
-              style={{ marginTop: space.md }}
-            />
           </Card>
         ) : null}
 

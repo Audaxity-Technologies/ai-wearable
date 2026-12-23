@@ -82,6 +82,14 @@ class TaskService:
 
         existing = await self._tasks.list(user_id=session.user_id)
         by_key = {task.dedupe_key: task for task in existing if task.dedupe_key}
+        # A conversation read a second time ("Try again", or the hourly
+        # retry) must not bring back what the user already removed or ticked
+        # off from it. A *later* conversation still can: that is a new mention.
+        settled = [
+            task
+            for task in existing
+            if not task.is_open and session.id in task.source_session_ids
+        ]
         touched: list[Task] = []
 
         for item in analysis.items:
@@ -129,6 +137,18 @@ class TaskService:
                     current = exact
 
             person_id = await self._resolve_owner(session, item)
+
+            if current is None and any(
+                key == task.dedupe_key
+                or same_commitment(
+                    item.title,
+                    task.title,
+                    left_due=item.due.date,
+                    right_due=task.due_date,
+                )
+                for task in settled
+            ):
+                continue
 
             if current is None:
                 task = self._build(item, session, key)
@@ -394,9 +414,11 @@ class TaskService:
 
     # --- reading ----------------------------------------------------------
 
-    async def get(self, task_id: str) -> Task:
+    async def get(self, task_id: str, *, user_id: str | None = None) -> Task:
+        """`user_id` limits it to that person's own. Somebody else's task is
+        "not found", so an id says nothing about whether it exists."""
         task = await self._tasks.get(task_id)
-        if task is None:
+        if task is None or (user_id is not None and task.user_id != user_id):
             raise NotFoundError(f"Task not found: {task_id}")
         return task
 
@@ -542,8 +564,9 @@ class TaskService:
         owner_person_id: str | None = None,
         clear_due: bool = False,
         important: bool | None = None,
+        user_id: str | None = None,
     ) -> Task:
-        task = await self.get(task_id)
+        task = await self.get(task_id, user_id=user_id)
         if important is not None:
             task.important = important
         # Read before anything is changed: whether we had given an answer is

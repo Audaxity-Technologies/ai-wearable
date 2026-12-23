@@ -22,6 +22,7 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 from collections import Counter, defaultdict
 
 from app.core.errors import LLMError, TranscriptionError
@@ -76,6 +77,16 @@ ANALYSIS_ATTEMPTS = 6
 _TERMINAL_SEGMENT = frozenset(
     {SegmentStatus.TRANSCRIBED, SegmentStatus.FAILED, SegmentStatus.SKIPPED}
 )
+
+
+#: Finished states a failed summary can be re-run from.
+_RERUNNABLE = frozenset({SessionStatus.READY, SessionStatus.ANALYZED_DEGRADED})
+
+#: Waiting for a summary: some job must be on its way to them.
+_AWAITING_SUMMARY = frozenset({SessionStatus.TRANSCRIBED, SessionStatus.ANALYZING})
+
+#: How long a session must have been still before it counts as stranded.
+RESCUE_AFTER = dt.timedelta(minutes=5)
 
 
 class PipelineService:
@@ -168,11 +179,92 @@ class PipelineService:
                 job.status = JobStatus.PENDING
                 job.touch()
                 await self._jobs.put(job)
+                if job.type is JobType.ANALYZE_SESSION:
+                    # The stopped server left the session in ANALYZING, and
+                    # the job would see that, do nothing and call itself
+                    # done. A 2 h 40 min recording stayed on "Understanding"
+                    # for a day this way.
+                    await self._rollback_analysis(job.session_id)
                 self._queue.put_nowait(job.id)
                 requeued += 1
         if requeued:
             log_event(logger, "pipeline.requeued", count=requeued)
         return requeued
+
+    async def rescue_stranded(self) -> int:
+        """Restart summaries that no job is working on. Returns how many.
+
+        A session waiting for its summary (TRANSCRIBED or ANALYZING) must
+        have a live job. One without will wait for ever, whatever the cause,
+        so this looks for the state itself rather than for a known cause.
+        """
+        waiting = [
+            session
+            for session in await self._sessions.list()
+            if session.status in _AWAITING_SUMMARY and session.transcript
+        ]
+        if not waiting:
+            return 0
+        live = {
+            job.session_id
+            for job in await self._jobs.list()
+            if job.status in (JobStatus.PENDING, JobStatus.RUNNING)
+        }
+        rescued = 0
+        for session in waiting:
+            if session.id in live:
+                continue
+            # A job is stored just after its session changes, and finishes
+            # just before: leave anything that moved moments ago.
+            if utc_now() - session.updated_at < RESCUE_AFTER:
+                continue
+            await self._rollback_analysis(session.id)
+            await self.enqueue_analysis(session.id)
+            rescued += 1
+            log_event(logger, "pipeline.rescued", session_id=session.id)
+        return rescued
+
+    async def retry_degraded(
+        self, *, max_retries: int = 4, within: dt.timedelta = dt.timedelta(days=3)
+    ) -> int:
+        """Run a failed analysis again, without anyone pressing Try again.
+
+        A summary that failed because a provider was down or busy usually
+        works an hour later. Recent conversations only, and at most
+        `max_retries` times each. Returns how many were re-queued.
+        """
+        cutoff = dt.datetime.now(dt.UTC) - within
+        queued = 0
+        for session in await self._sessions.list():
+            if (
+                session.status not in _RERUNNABLE
+                or not session.transcript
+                or session.analysis_auto_retries >= max_retries
+                or session.updated_at < cutoff
+            ):
+                continue
+            analysis = await self._analyses.get(session.id)
+            if analysis is None or not analysis.degraded:
+                continue
+            async with self._session_locks[session.id]:
+                fresh = await self._sessions.get(session.id)
+                if fresh is None or fresh.status not in _RERUNNABLE:
+                    continue
+                fresh.status = SessionStatus.TRANSCRIBED
+                fresh.failed_stage = None
+                fresh.error = None
+                fresh.analysis_auto_retries += 1
+                fresh.touch()
+                await self._sessions.put(fresh)
+            await self.enqueue_analysis(session.id)
+            queued += 1
+            log_event(
+                logger,
+                "pipeline.analysis_auto_retry",
+                session_id=session.id,
+                attempt=fresh.analysis_auto_retries,
+            )
+        return queued
 
     @property
     def pending_jobs(self) -> int:
@@ -732,6 +824,8 @@ class PipelineService:
             await self._enqueue(
                 Job(type=JobType.DRAFT_FOLLOW_UPS, session_id=session_id)
             )
+        elif not actions:
+            await self._notify_notes(session_id, analysis)
 
     async def _propose_actions(
         self, session_id: str, analysis: ConversationAnalysis
@@ -787,9 +881,23 @@ class PipelineService:
         analysis = await self._analyses.get(session_id)
         if self._follow_ups is None or session is None or analysis is None:
             return
-        await self._notify(
-            session_id, await self._follow_ups.propose(session, analysis)
-        )
+        drafts = await self._follow_ups.propose(session, analysis)
+        await self._notify(session_id, drafts)
+        if not drafts:
+            # Only now is it certain there is nothing to approve.
+            await self._notify_notes(session_id, analysis)
+
+    async def _notify_notes(
+        self, session_id: str, analysis: ConversationAnalysis
+    ) -> None:
+        """Best-effort, like `_notify`."""
+        session = await self._sessions.get(session_id)
+        if self._briefing is None or session is None:
+            return
+        try:
+            await self._briefing.notify_notes_ready(session, analysis)
+        except Exception:  # pragma: no cover - defensive
+            logger.exception("failed to notify about session %s", session_id)
 
     async def _notify(self, session_id: str, actions: list[Action]) -> None:
         # Best-effort: a failed notification must never fail a conversation

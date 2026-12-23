@@ -11,16 +11,21 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Query, Response, status
+import shutil
+import tempfile
+from pathlib import Path
+
+from fastapi import APIRouter, Body, File, Form, Query, Response, UploadFile, status
 
 from pydantic import BaseModel, Field
 
 from app.api.deps import ContainerDep, CurrentUserId, SessionServiceDep
-from app.core.errors import NotFoundError
+from app.core.errors import NotFoundError, ValidationError
+from app.services import importing
 from app.services.conversation_ask import (
-    SUGGESTED,
     ConversationAnswer,
     ConversationAskService,
+    suggest,
 )
 from app.models.dto import (
     AnalysisResponse,
@@ -54,6 +59,50 @@ async def open_session(
         title=body.title,
         user_id=user_id,
     )
+    return SessionSummary.from_domain(session)
+
+
+#: Larger than one segment: a whole call. About 2 hours of m4a, or 1 of wav.
+MAX_IMPORT_BYTES = 120 * 1024 * 1024
+
+
+@router.post(
+    "/import",
+    response_model=SessionSummary,
+    status_code=status.HTTP_201_CREATED,
+    summary="Import a recording made elsewhere (a phone call, a voice note)",
+)
+async def import_recording(
+    service: SessionServiceDep,
+    user_id: CurrentUserId,
+    file: Annotated[UploadFile, File(description="The whole recording")],
+    tz: Annotated[str, Form()],
+    started_at: Annotated[datetime | None, Form()] = None,
+    ended_at: Annotated[
+        datetime | None, Form(description="When the recording ended, if the start is unknown")
+    ] = None,
+    title: Annotated[str | None, Form()] = None,
+    source: Annotated[str, Form()] = "import",
+) -> SessionSummary:
+    """Cut into 45 s pieces on the server, then handled like a recording."""
+    if source not in ("import", "call"):
+        raise ValidationError("source must be 'import' or 'call'")
+    with tempfile.TemporaryDirectory(prefix="audaxity-upload-") as folder:
+        path = Path(folder) / "upload"
+        with path.open("wb") as out:
+            shutil.copyfileobj(file.file, out, 1024 * 1024)
+        if path.stat().st_size > MAX_IMPORT_BYTES:
+            raise ValidationError("That file is too large to import (120 MB at most).")
+        session = await importing.import_recording(
+            service,
+            audio_path=path,
+            user_id=user_id,
+            tz=tz,
+            started_at=started_at,
+            ended_at=ended_at,
+            title=(title or "").strip()[:120] or None,
+            source=source,
+        )
     return SessionSummary.from_domain(session)
 
 
@@ -136,10 +185,20 @@ class ConversationQuestion(BaseModel):
     summary="One-tap questions for this conversation",
 )
 async def ask_suggestions(
-    session_id: str, service: SessionServiceDep, user_id: CurrentUserId
+    session_id: str,
+    service: SessionServiceDep,
+    container: ContainerDep,
+    user_id: CurrentUserId,
 ) -> list[str]:
     await service.get_session(session_id, user_id=user_id)
-    return list(SUGGESTED)
+    try:
+        analysis = await service.get_analysis(session_id, user_id=user_id)
+    except NotFoundError:
+        analysis = None
+    # So the user is never offered a message to themselves.
+    user = await container.users_repo.get(user_id)
+    names = [user.display_name] if user and user.display_name else []
+    return suggest(analysis, self_names=names)
 
 
 @router.post(

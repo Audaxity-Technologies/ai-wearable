@@ -41,6 +41,8 @@ export interface Settings {
   themeMode: 'system' | 'light' | 'dark';
   /** Someone pointed the app at their own server on purpose. */
   serverChosen: boolean;
+  /** Import every call the phone's own recorder saves (see recording/calls.ts). */
+  importCalls: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -57,6 +59,7 @@ export const DEFAULT_SETTINGS: Settings = {
   welcomed: false,
   themeMode: 'system',
   serverChosen: false,
+  importCalls: false,
 };
 
 interface SettingsState extends Settings {
@@ -101,6 +104,7 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
       welcomed,
       themeMode,
       serverChosen,
+      importCalls,
     } = getState();
     try {
       await AsyncStorage.setItem(
@@ -115,6 +119,7 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
           welcomed,
           themeMode,
           serverChosen,
+          importCalls,
         }),
       );
     } catch {

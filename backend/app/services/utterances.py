@@ -157,7 +157,15 @@ class UtteranceService:
                 (link_score(quote, utterance.text), utterance)
                 for utterance in utterances
             ]
+            # A sentence that holds the whole quote is where it was said.
+            # Others only share its words: "what do I tell her?" was tagged
+            # with a promise made ten seconds later, over "what" and "I".
+            whole = normalise(quote)
             matches = [
+                utterance
+                for utterance in utterances
+                if f" {whole} " in f" {normalise(utterance.text)} "
+            ] or [
                 utterance
                 for score, utterance in scored
                 if score >= LINK_THRESHOLD

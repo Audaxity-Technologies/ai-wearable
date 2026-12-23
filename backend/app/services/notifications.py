@@ -28,6 +28,7 @@ MAX_BATCH = 100
 
 class NotificationKind(StrEnum):
     ACTIONS_READY = "actions_ready"
+    NOTES_READY = "notes_ready"
     WAKE_REQUEST = "wake_request"
     DAILY_BRIEFING = "daily_briefing"
     TASK_DUE = "task_due"

@@ -21,6 +21,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { requestPlacePermission } from '@/recording/place';
 import { useSettings } from '@/store/settings';
 import { Button } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/Icon';
@@ -42,6 +43,13 @@ const PAGES: { icon: IconName | null; tint: 'lilac' | 'coral' | 'sky' | 'mint'; 
     title: 'Tap once to record',
     body: 'The big button on Home. It keeps going with the screen locked, and a notification lets you stop it.',
     points: ['Quiet stretches are skipped', 'Works offline and uploads later', 'Tell people when it is on'],
+  },
+  {
+    icon: 'location_on',
+    tint: 'mint',
+    title: 'Remember where',
+    body: 'Each recording keeps roughly where it happened, so later you can ask what was said at the office, or find every talk at one place.',
+    points: ['About a building’s width, never your exact spot', 'Only while recording', 'Turn it off any time in Settings'],
   },
   {
     icon: 'auto_awesome',
@@ -79,6 +87,18 @@ export default function Welcome() {
   }
 
   const last = page === PAGES.length - 1;
+  const asksPlace = PAGES[page]?.icon === 'location_on';
+
+  function next() {
+    scrollRef.current?.scrollTo({ x: (page + 1) * width, animated: true });
+  }
+
+  async function allowPlace() {
+    // The answer is honoured either way; the tour simply moves on.
+    const result = await requestPlacePermission();
+    await setSettings({ capturePlace: result.granted });
+    next();
+  }
 
   return (
     <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom + space.lg }]}>
@@ -122,12 +142,16 @@ export default function Welcome() {
 
       <Appear index={2} style={{ paddingHorizontal: space.xl }}>
         <Button
-          title={last ? 'Get started' : 'Next'}
+          title={last ? 'Record your first talk' : asksPlace ? 'Allow location' : 'Next'}
           onPress={() => {
             if (last) void finish();
-            else scrollRef.current?.scrollTo({ x: (page + 1) * width, animated: true });
+            else if (asksPlace) void allowPlace();
+            else next();
           }}
         />
+        {asksPlace ? (
+          <Button title="Not now" variant="ghost" onPress={next} style={{ marginTop: space.xs }} />
+        ) : null}
       </Appear>
     </View>
   );

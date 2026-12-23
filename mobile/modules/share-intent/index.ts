@@ -29,11 +29,38 @@ export interface SharedPayload {
    * rather than appearing to have saved something.
    */
   unsupported: boolean;
+  /** A shared audio file (a call recording), as a content URI. */
+  audioUri?: string | null;
+}
+
+/** A call the phone's own recorder saved. */
+export interface CallRecording {
+  id: string;
+  uri: string;
+  name: string;
+  size: number;
+  /** When the file was last written: when the call ended. */
+  modifiedAt: number;
+  durationMs: number;
+  mimeType: string;
+}
+
+/** An audio file copied into the app's cache, ready to upload. */
+export interface CopiedAudio {
+  uri: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  /** When the file was last changed, ms since epoch: the call's end. */
+  modifiedAt: number | null;
 }
 
 interface ShareIntentNativeModule {
   getPending(): SharedPayload | null;
   hasPending(): boolean;
+  pickAudio(): Promise<string | null>;
+  copyAudio(uri: string): Promise<CopiedAudio>;
+  findCallRecordings(sinceMs: number): Promise<CallRecording[]>;
   addListener(
     event: 'onShare',
     listener: (payload: SharedPayload) => void,
@@ -127,5 +154,30 @@ export function onShared(
     return () => subscription.remove();
   } catch {
     return () => {};
+  }
+}
+
+/** Whether this build can pick and import audio files. */
+export const audioImportAvailable = native != null && typeof native.pickAudio === 'function';
+
+/** Open Android's file chooser for audio. Null when the user backs out. */
+export async function pickAudio(): Promise<string | null> {
+  if (!audioImportAvailable) return null;
+  return native!.pickAudio();
+}
+
+/** Copy a picked or shared audio file somewhere it can be uploaded from. */
+export async function copyAudio(uri: string): Promise<CopiedAudio> {
+  if (!native) throw new Error('Importing audio needs the Android app.');
+  return native.copyAudio(uri);
+}
+
+/** Calls the phone recorded after `sinceMs`, oldest first. */
+export async function findCallRecordings(sinceMs: number): Promise<CallRecording[]> {
+  if (!native || typeof native.findCallRecordings !== 'function') return [];
+  try {
+    return await native.findCallRecordings(sinceMs);
+  } catch {
+    return [];
   }
 }

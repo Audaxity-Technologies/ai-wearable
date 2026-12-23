@@ -183,6 +183,7 @@ async def resolve_user_id(
     if header.lower().startswith("bearer "):
         token = header[7:].strip()
         user = await container.auth_service.user_from_token(token)
+        await container.activity.touch(user.id, request.url.path)
         return user.id
 
     if container.settings.auth_required:

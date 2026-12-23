@@ -17,6 +17,7 @@ import {
   useReceipt,
   useSession,
   useSessionUtterances,
+  useTasks,
   useTranscript,
 } from '@/api/hooks';
 import {
@@ -38,6 +39,7 @@ import { Tap } from '@/ui/motion';
 import { NotesCard } from '@/ui/NotesCard';
 import { ParticipantsCard } from '@/ui/ParticipantsCard';
 import { ReceiptCard } from '@/ui/ReceiptCard';
+import { TaskCard } from '@/ui/TaskCard';
 import { UtteranceTimeline } from '@/ui/UtteranceTimeline';
 import {
   colors,
@@ -52,6 +54,9 @@ import {
 } from '@/ui/theme';
 import { useIsMe } from '@/store/useIsMe';
 
+/** What the server turns into tasks; everything else is only read. */
+const ACTIONABLE = ['commitment', 'assignment', 'requirement'];
+
 export default function ConversationScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sessionId = String(id ?? '');
@@ -59,6 +64,8 @@ export default function ConversationScreen() {
 
   const session = useSession(sessionId);
   const isMe = useIsMe();
+  // `self` is the account holder, whatever their name is.
+  const mine = (owner: string) => owner === 'self' || isMe(owner);
   const analysis = useAnalysis(sessionId, session.data?.status);
   const transcript = useTranscript(sessionId);
   const receipt = useReceipt(sessionId);
@@ -66,6 +73,8 @@ export default function ConversationScreen() {
   const remove = useDeleteSession();
   const reanalyze = useReanalyze();
   const [showTranscript, setShowTranscript] = useState(false);
+  const tasks = useTasks();
+  const [openTask, setOpenTask] = useState<string | null>(null);
 
   if (session.isLoading) return <Loading />;
   if (session.isError) {
@@ -82,6 +91,18 @@ export default function ConversationScreen() {
   const settled = data.status === 'ready' || data.status === 'failed';
   const notes = analysis.data?.notes ?? [];
   const learning = analysis.data?.kind === 'learning';
+  // What this conversation asked of someone, as live tasks to act on. The
+  // rest (decisions, questions, ideas) is only read. An item that became a
+  // task is matched by the words it came from: its title can differ once
+  // merged with an earlier mention. Removed tasks stay hidden here too.
+  const ours = (tasks.data ?? []).filter((t) => t.source_session_ids.includes(sessionId));
+  const reminders = ours.filter((t) => t.status !== 'cancelled');
+  const items = analysis.data?.items ?? [];
+  const readOnly = items.filter(
+    (item) =>
+      !ACTIONABLE.includes(item.act) ||
+      !ours.some((t) => t.source_quotes.includes(item.source_quote)),
+  );
   const writing = data.status === 'analyzing' || reanalyze.isPending;
 
   function confirmDelete() {
@@ -120,7 +141,7 @@ export default function ConversationScreen() {
         const owner =
           item.owner === 'unknown' || item.owner === 'group'
             ? ''
-            : isMe(item.owner)
+            : mine(item.owner)
               ? ' (me)'
               : ` (${item.owner})`;
         const due = item.due.date ? ` · due ${formatDue(item.due.date, item.due.time)}` : '';
@@ -213,7 +234,7 @@ export default function ConversationScreen() {
                 <Text style={[type.body, { fontWeight: '600' }]}>No summary yet</Text>
                 <Text style={[type.dim, { marginTop: space.xs }]}>
                   {busyReason(analysis.data.degraded_reason)} The transcript is safe; nothing
-                  was lost.
+                  was lost. Audaxity tries again on its own every hour, or you can now.
                 </Text>
               </View>
             </Row>
@@ -257,6 +278,21 @@ export default function ConversationScreen() {
           </Card>
         ) : null}
 
+        {/* Above the notes: what you owe is what you came back for. */}
+        {reminders.length > 0 ? (
+          <View style={{ gap: space.sm, marginBottom: space.md }}>
+            <Text style={[type.heading, styles.sectionHeading]}>Reminders</Text>
+            {reminders.map((task) => (
+              <TaskCard
+                key={task.id}
+                task={task}
+                expanded={openTask === task.id}
+                onToggleExpand={() => setOpenTask(openTask === task.id ? null : task.id)}
+              />
+            ))}
+          </View>
+        ) : null}
+
         {notes.length > 0 ? <NotesCard notes={notes} learning={learning} /> : null}
 
         {analysis.data?.summary || (analysis.data && analysis.data.items.length > 0) ? (
@@ -267,12 +303,12 @@ export default function ConversationScreen() {
           <ConversationAssistant sessionId={sessionId} />
         ) : null}
 
-        {analysis.data && analysis.data.items.length > 0 ? (
+        {readOnly.length > 0 ? (
           <>
             <Text style={[type.heading, styles.sectionHeading]}>
-              Commitments and decisions
+              {reminders.length > 0 ? 'Decisions and more' : 'Commitments and decisions'}
             </Text>
-            {analysis.data.items.map((item, index) => (
+            {readOnly.map((item, index) => (
               <Card key={`${item.title}-${index}`}>
                 <Row style={{ justifyContent: 'space-between' }}>
                   <ActBadge act={item.act} />
@@ -288,7 +324,7 @@ export default function ConversationScreen() {
                     ? 'Nobody clearly took this on'
                     : item.owner === 'group'
                       ? 'Agreed between the speakers'
-                      : isMe(item.owner)
+                      : mine(item.owner)
                         ? 'You'
                         : item.owner}
                   {item.due.date
@@ -301,7 +337,11 @@ export default function ConversationScreen() {
               </Card>
             ))}
           </>
-        ) : settled && analysis.isFetched && !analysis.data?.degraded && notes.length === 0 ? (
+        ) : settled &&
+          analysis.isFetched &&
+          !analysis.data?.degraded &&
+          items.length === 0 &&
+          notes.length === 0 ? (
           <EmptyState
             icon="notes"
             title="Nothing worth remembering"

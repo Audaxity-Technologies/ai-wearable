@@ -301,6 +301,8 @@ export default function RootLayout() {
               options={{ title: 'Before you meet' }}
             />
             <Stack.Screen name="save" options={{ title: 'Save this' }} />
+            <Stack.Screen name="import" options={{ title: 'Add a call' }} />
+            <Stack.Screen name="calls" options={{ title: 'Phone calls' }} />
             <Stack.Screen
               name="welcome"
               options={{ headerShown: false, animation: 'fade', gestureEnabled: false }}

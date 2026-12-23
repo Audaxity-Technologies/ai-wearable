@@ -10,11 +10,24 @@
 import { useState } from 'react';
 import { Alert, Share, StyleSheet, TextInput, View } from 'react-native';
 
+import { phone } from '@/../modules/phone-actions';
 import { useAskConversation, useAskSuggestions } from '@/api/hooks';
 import { Button, Card, ErrorBanner, Row } from './components';
 import { Tap } from './motion';
 import { Text } from './Text';
 import { colors, radius, space, type, themed } from './theme';
+
+/** Something meant for another person, rather than an answer for the user. */
+function isDraft(question: string): boolean {
+  return /\b(draft|write|likho?)\b/i.test(question);
+}
+
+/** The model often opens an email with its subject line; that belongs in
+ *  the subject box, not in the message. */
+function emailParts(answer: string): [string, string] {
+  const match = /^\s*subject\s*:\s*(.+)\r?\n+([\s\S]+)$/i.exec(answer);
+  return match ? [match[1].trim(), match[2].trim()] : ['Following up', answer];
+}
 
 export function ConversationAssistant({ sessionId }: { sessionId: string }) {
   const suggestions = useAskSuggestions(sessionId);
@@ -28,9 +41,17 @@ export function ConversationAssistant({ sessionId }: { sessionId: string }) {
     ask.mutate(q);
   }
 
-  async function share(answer: string) {
+  /** WhatsApp or mail opens with the words written; the user picks the
+   *  person and sends. Falls back to the phone's own list of apps. */
+  async function open(way: 'whatsapp' | 'email' | 'other', answer: string) {
     try {
-      await Share.share({ message: answer });
+      const opened =
+        way === 'whatsapp'
+          ? phone?.openWhatsApp(answer)
+          : way === 'email'
+            ? phone?.openEmail(...emailParts(answer))
+            : false;
+      if (!opened) await Share.share({ message: answer });
     } catch (error) {
       Alert.alert('Could not open sharing', String(error));
     }
@@ -39,7 +60,7 @@ export function ConversationAssistant({ sessionId }: { sessionId: string }) {
   return (
     <Card>
       <Text style={type.heading}>Ask about this conversation</Text>
-      <Row style={{ flexWrap: 'wrap', gap: space.xs, marginTop: space.sm }}>
+      <View style={styles.chips}>
         {(suggestions.data ?? []).map((s) => (
           <Tap
             key={s}
@@ -51,7 +72,7 @@ export function ConversationAssistant({ sessionId }: { sessionId: string }) {
             <Text style={type.dim}>{s}</Text>
           </Tap>
         ))}
-      </Row>
+      </View>
       <View style={{ flexDirection: 'row', gap: space.sm, marginTop: space.sm }}>
         <TextInput
           value={question}
@@ -79,11 +100,21 @@ export function ConversationAssistant({ sessionId }: { sessionId: string }) {
             {ask.data.answer}
           </Text>
           {ask.data.ok ? (
-            <Row style={{ marginTop: space.sm }}>
+            <Row style={{ marginTop: space.sm, flexWrap: 'wrap' }}>
+              {phone && isDraft(ask.data.question) ? (
+                <>
+                  <Button title="WhatsApp" onPress={() => void open('whatsapp', ask.data!.answer)} />
+                  <Button
+                    title="Email"
+                    variant="secondary"
+                    onPress={() => void open('email', ask.data!.answer)}
+                  />
+                </>
+              ) : null}
               <Button
-                title="Share"
+                title={phone && isDraft(ask.data.question) ? 'More' : 'Share'}
                 variant="ghost"
-                onPress={() => void share(ask.data!.answer)}
+                onPress={() => void open('other', ask.data!.answer)}
               />
             </Row>
           ) : null}
@@ -95,7 +126,9 @@ export function ConversationAssistant({ sessionId }: { sessionId: string }) {
 
 const styles = themed(() =>
   StyleSheet.create({
+    chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, marginTop: space.sm },
     chip: {
+      maxWidth: '100%',
       paddingHorizontal: space.md,
       paddingVertical: space.xs,
       borderRadius: radius.md,

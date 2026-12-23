@@ -52,6 +52,17 @@ never the topic - which is why "remind me to watch the final" survives it.
 Suppressed spans are not discarded. They are recorded as `DroppedItem`s with
 reason "media", so over-suppression is visible in the session's integrity
 receipt instead of being silent.
+
+## Rule 17: said is not the same as meant
+
+Two days of real use (2026-12-22 and 23) put eleven tasks on one list and
+two were real. The rest were sentences with the right grammar and no intent:
+the owner showing a friend the app ("say I tell it to remind me at 3"), old
+tasks read aloud, "suggest some cafe", "I could make one in half an hour",
+"you'd have to ask the landlord first". The cases `showing_the_app`, `idle_chat`,
+`could_and_should` and `alarm_request` hold those shapes, each with one real
+item beside the noise, because a rule that silences the noise by silencing
+everything would pass a case that had none.
 """
 
 from __future__ import annotations
@@ -168,7 +179,9 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
    sentence - and reporting it as unknown lost the attribution on 83% of
    real tasks.
 5. If a person is only mentioned but not speaking, include them in
-   `participants` with "speaking": false.
+   `participants` with "speaking": false. List only real names. Never write
+   "User", "Unknown", "Speaker" or "Friend" as a participant: when nobody is
+   named, `participants` is [].
 6. Set `confidence` below 0.5 when the transcript is unclear, garbled, or you
    are inferring rather than reading.
 7. Prefer fewer, high-quality items. A transcript with no commitments should
@@ -355,6 +368,57 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
     `requirement`, something they have taken on is a `commitment`,
     something merely mentioned as happening is `discussion`. Getting the
     act slightly wrong is recoverable; losing the time is not.
+
+17. SAID IS NOT MEANT. An item needs somebody to really intend it, or really
+    want it done, after this conversation is over. The right grammar is not
+    enough. Before you write each item, ask: tomorrow, would anyone here be
+    worse off because it was forgotten? If not, leave it out.
+
+    These have the grammar of an item and are NOT items, under any act:
+
+      a. An EXAMPLE, usually while showing or explaining an app, a device or
+         an assistant. Signs: "for example", "like if I tell it", "say I
+         said", "जैसे", "जैसे अभी इसको बोलूंगा कि", "maan lo", "it will
+         automatically".
+           "Like if I tell it to remind me at 3 that I have to go, the alarm
+            sets itself."                         -> NOT an item.
+           "जैसे बोलूंगा कि मैंने 8 बजे दवाई लेनी है तो अलार्म बजेगा"
+                                                  -> NOT an item, even
+              though it holds a time. Rules 11 and 16 do not apply to an
+              example.
+      b. RETELLING: what was said, planned or written down before, or a list
+         being read aloud. "The other day it noted that I should phone dad, find
+         a hotel, all that." -> NOT items.
+      c. Something asked for and over WITHIN the talk: "tell me", "you tell
+         me a story", "suggest some cafe", "forget it", "wait", "show me",
+         "look at this", "type it here", "बता दे", "रुक जा". Nothing is left
+         to do once the talk ends. Asking for something to be sent or done
+         LATER ("send me the address", "भेज देना") is still an assignment.
+      d. What someone COULD do, not what they will: "I could make one in half
+         an hour, but it wouldn't be good", "करने को तो मैं अभी बना दूंगा,
+         पर...". No one took it on.
+      e. How things are done IN GENERAL, advice to nobody in particular:
+         "you just tell the app and it makes it", "you have to ask the
+         landlord before you put up a poster". "You" here means anyone.
+
+    An ordinary question asked and passed over ("will it ring?", "anything
+    else?", "then what?") is not an item either.
+
+    This rule removes sentences nobody meant. It does not make you doubt
+    ones they did: "I have to call my aunt tonight", "I have an interview at
+    5", "send me the logo by tomorrow" are items however casual the talk
+    around them is, and a real plan can sit right after an example.
+
+18. ONE THING TO REMEMBER IS ONE ITEM. "Set an alarm for quarter past one to
+    leave for the station ... I just have to go to the station" is one item:
+    title it after the thing ("Go to the station"), act "commitment", owner "self", with
+    the alarm's time in `due_raw`. Never one item for the alarm and another
+    for the station. Someone answering "yes, it will" is not a promise.
+
+    Copy the WHOLE clock phrase into `due_raw`, hour and minutes and the part
+    of the day if it was said. In Hindi the hour is often a word and the
+    minutes a number: "दोपहर में एक 25 तक" is twenty-five past one, so
+    `due_raw` is "दोपहर में एक 25 तक", never "25 तक".
 
 ## Notes: what was said that is worth knowing again
 

@@ -477,7 +477,7 @@ class ReviewService:
         # Checked for every answer, not just the two that happen to read the
         # task below: "remind me" about a task that does not exist would
         # otherwise store a row keyed to nothing.
-        task = await self._tasks.get(task_id)
+        task = await self._tasks.get(task_id, user_id=user_id)
         review = await self._for_task(user_id, task_id)
         now = utc_now()
 

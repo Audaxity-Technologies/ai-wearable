@@ -32,7 +32,10 @@ TranscriptionProvider = Literal["groq", "gemini", "local", "fake"]
 TranscriptionMode = Literal["translate", "transcribe"]
 #: `groq_small` is Groq with `groq_small_llm_model`: a second Groq model,
 #: whose daily allowance is separate from the first's.
-LLMProvider = Literal["groq", "groq_small", "gemini", "fake"]
+#: `gemini_second` and `gemini_lite` are the same thing for Gemini.
+LLMProvider = Literal[
+    "groq", "groq_small", "gemini", "gemini_second", "gemini_lite", "fake"
+]
 SpeechProvider = Literal["gemini", "groq", "fake", "none"]
 #: "none" is a supported mode, not a failure: retrieval runs on keywords alone.
 EmbeddingProvider = Literal["local", "gemini", "fake", "none"]
@@ -149,7 +152,16 @@ class Settings(BaseSettings):
     #: chain. A provider with no key is skipped, so with no GEMINI_API_KEY
     #: this is Groq alone.
     llm_provider: LLMProvider = "gemini"
-    llm_fallbacks: tuple[LLMProvider, ...] = ("groq", "groq_small")
+    #: The other Gemini models come before Groq. Measured 2026-12-23: the
+    #: free tier gives gemini-3.8-flash 20 requests a DAY, counted per model.
+    #: Between that limit and its outages, all five conversations the owner
+    #: had summarised on the 22nd and 23rd were done by Groq, whose models
+    #: ignore the subtler extraction rules (17 and 18).
+    llm_fallbacks: tuple[LLMProvider, ...] = (
+        "gemini_second", "gemini_lite", "groq", "groq_small",
+    )
+    gemini_second_model: str = "gemini-3.5-flash"
+    gemini_lite_model: str = "gemini-3.5-flash-lite"
     #: Last resort. Measured 2026-12-16: gpt-oss-120b's free tier allows 100
     #: requests a day; the 20b model has its own allowance and, on the
     #: advice bench, cited the right precedent 8/8 and agreed with the

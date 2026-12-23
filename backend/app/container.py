@@ -34,6 +34,8 @@ from app.services.embeddings.factory import build_embedder
 from app.services.embeddings.index import VectorIndex
 from app.core.crypto import Cipher, build_cipher
 from app.repositories.base import Repository
+from app.services import usage
+from app.services.activity import ActivityDay, ActivityLog, SurveyAnswer
 from app.repositories.json_repo import JsonRepository
 from app.repositories.postgres import PostgresRepository, PostgresStore
 from app.services.embeddings.pg_index import PgVectorIndex
@@ -142,6 +144,7 @@ class Container:
     push: ExpoPushDriver | NullPushDriver
     pipeline: PipelineService
     session_service: SessionService
+    activity: ActivityLog
 
 
 def build_container(
@@ -203,6 +206,8 @@ def build_container(
     voice_profiles_repo: Repository[VoiceProfile] = repo("voice_profiles", VoiceProfile)
     people_repo: Repository[Person] = repo("people", Person)
     saved_repo: Repository[SavedItem] = repo("saved", SavedItem, cipher=None)
+    # Counts and model names only, never content: kept readable on purpose.
+    usage.meter.attach(repo("usage_days", usage.UsageDay, cipher=None))
     experiences_repo: Repository[Experience] = repo("experiences", Experience)
     profile_repo: Repository[ProfileLine] = repo("profile", ProfileLine)
     routines_repo: Repository[Routine] = repo("routines", Routine)
@@ -433,6 +438,10 @@ def build_container(
         settings=settings,
     )
     return Container(
+        activity=ActivityLog(
+            repo("activity_days", ActivityDay, cipher=None),
+            repo("survey_answers", SurveyAnswer, cipher=None),
+        ),
         settings=settings,
         sessions_repo=sessions_repo,
         segments_repo=segments_repo,

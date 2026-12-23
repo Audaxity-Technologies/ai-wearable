@@ -55,6 +55,85 @@ the work done for you".
 - [ ] Summaries sent to the others who were there
 - [ ] Shared spaces for families and teams
 
+## Next steps (agreed 2026-12-22)
+
+The basics come before more integrations: people depend on an app that never
+misses. Twenty real people using it daily for two weeks decide which segment
+to build for, not guesses.
+
+### Now: make it unbreakable (finish Stage 1)
+
+- [x] Every AI call logged with its tokens, audio seconds and estimated cost,
+      totalled per day in the `usage_days` collection (readable by SQL) and
+      the server log (`ai.usage`). Built 2026-12-22
+- [x] A recording whose summary failed is retried by the server on its own,
+      hourly, up to 4 times within 3 days; the app says so. Built 2026-12-22
+- [ ] Google (Gmail and Calendar) switched on in production: an OAuth client in
+      Google Cloud, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and
+      `GOOGLE_REDIRECT_URI` set on Render
+- [ ] Phone calls: import a call recording (or any audio file) from the phone,
+      transcribed and summarised like a recording. Built 2026-12-22 (Share →
+      Audaxity, or Conversations → Add a phone call recording); not yet tried
+      on a real phone. Every call, without sharing: the phone's own dialer
+      records (Android allows no other app to), and Audaxity imports each new
+      recording from the phone's call-recording folders while it is open
+      (Settings → Phone calls). Built 2026-12-22, not yet tried on a phone.
+      Google's Phone app may keep recordings inside itself; check with a test
+      call
+- [ ] Approvals tried on a real phone: alarm, calendar entry, WhatsApp opened
+- [x] Review the speech gate: about a quarter of one long lecture was skipped.
+      The server's minimum went from 10 s to 3 s of sound; the phone only drops
+      pieces quieter than -33 dBFS, which a lecture never was (2026-12-22)
+- [x] Retention at 1, 7 and 30 days (`activity_days`), and the "very
+      disappointed" question after 5 days of use (`survey_answers`). Built
+      2026-12-22
+- [ ] First-day win in onboarding: one talk, then its summary, tasks and a
+      drafted follow-up within minutes; a clear "recording" indicator. Built
+      2026-12-22: Home says what a talk caught and offers its follow-up; a REC
+      mark on the Home tab from every tab. The welcome tour asks for location
+      and ends on "Record your first talk"; Home suggests one until there is one
+- [x] Acting on a conversation, not only reading it. Built 2026-12-23: its
+      reminders can be ticked, starred, dated, removed or put in the phone's
+      calendar in place; the suggested questions fit the talk (a person, a
+      decision, a lecture); drafts open in WhatsApp or email; a talk with notes
+      but nothing to approve says when it is ready. The calendar and the
+      WhatsApp and email buttons are not yet tried on a phone
+- [ ] Keep the free server awake: it sleeps after 15 idle minutes and takes
+      about a minute to wake, which the app reports as "can't connect". A free
+      uptime pinger (e.g. UptimeRobot) on `/v1/health` every 10 minutes. The
+      app now waits out a waking server (about 50 s of retries for reads)
+      instead of failing at once
+
+### Next 1-2 months: one segment, deep
+
+Salespeople and small-business owners first: clearest pain, will pay, and
+their work is calls and WhatsApp.
+
+- [ ] Call import made effortless (watch the call-recorder folder)
+- [ ] CRM: Zoho CRM or HubSpot notes and next steps written for them
+- [ ] WhatsApp Business API for reminders and briefs
+- [ ] A timeline per client, and a brief before each call
+- [ ] Cheap side bet: student revision mode (flashcards and a quiz from notes)
+
+### After that
+
+- [ ] Hindi-first voice use, and a simple big-text mode with a caregiver view
+- [ ] Laptop meetings recorded from the desktop, headphones included (NeoSapien
+      has this). After phone calls, which our first users make far more of
+- [ ] Meet / Zoom / Teams import, Slack and Notion export, Outlook
+- [ ] Task apps (Google Tasks, Todoist), Contacts matching, Health Connect
+- [ ] Home-screen widget, quick tile, share sheet "save to Audaxity"
+- [ ] Family and team spaces, then the wearable (Stage 4)
+
+## What real use taught us (22 and 23 December 2026)
+
+Seven recordings made eleven tasks; two were right. Examples given while
+showing the app, "suggest some cafe" and "I could make one" had all become
+tasks. Fixed with prompt rules 17 and 18, a code check that holds whichever
+model answers (`services/meant.py`), two more Gemini models ahead of Groq, and
+recovery of summaries that a server restart cut off. Four eval cases keep it
+fixed: `showing_the_app`, `idle_chat`, `could_and_should`, `alarm_request`.
+
 ## What we measure
 
 | Number | Why |

@@ -163,6 +163,13 @@ _HALF_HOURS = {
 }
 
 
+def part_of_day(text: str) -> str | None:
+    """The one Hindi part of the day named in `text`. None when there is
+    none, or when there are two and either could belong to the time."""
+    found = {word for word in re.split(r"[\s,.।?!]+", text.lower()) if word in _HINDI_MERIDIEM}
+    return found.pop() if len(found) == 1 else None
+
+
 def _from_hindi(text: str) -> str:
     """Hindi day words in English; hours and times of day are left alone."""
     # The same letter can be one code point or two ("ढ़"), and a transcript
@@ -324,6 +331,26 @@ def _extract_time(text: str) -> tuple[time | None, str, bool]:
             # No part of day given: return the hour but keep it vague, so
             # the app asks instead of inventing an AM or a PM.
             return time(hour, minute), rest, True
+
+    # "एक 25 तक", "do 40 pe" - an hour in words, then the minutes as a
+    # number, which is how "ek pachees" is written down. Only at the end of
+    # the phrase or before a part of the day: "do 25 December" is not a time.
+    match = re.search(
+        rf"(?<!\S)({hour_names})\s+([0-5]\d)(?:\s+(?:पर|पे|pe|par|का|ka))*"
+        rf"(?=\s*$|\s+(?:{'|'.join(_HINDI_MERIDIEM)})(?!\S))",
+        text,
+    )
+    if match and HINDI_HOURS[match.group(1)] <= 12:
+        hour, minute = HINDI_HOURS[match.group(1)], int(match.group(2))
+        rest = _strip(text, match)
+        part = next(
+            (w for w in _HINDI_MERIDIEM if re.search(rf"(?<!\S){w}(?!\S)", text)),
+            None,
+        )
+        if part is None or part in _NIGHT:
+            return time(hour, minute), rest, True
+        shift = 12 if _HINDI_MERIDIEM[part] == "pm" else 0
+        return time(hour % 12 + shift, minute), rest, False
 
     # "at 6", "by 5", "around 7" - a bare English hour.
     #

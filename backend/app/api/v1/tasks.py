@@ -7,6 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.api.deps import (
+    ApprovalServiceDep,
     AuthServiceDep,
     CurrentUserId,
     ReviewServiceDep,
@@ -165,8 +166,10 @@ async def answer_review(
 
 
 @router.get("/{task_id}", response_model=TaskResponse)
-async def get_task(task_id: str, service: TaskServiceDep) -> TaskResponse:
-    task = await service.get(task_id)
+async def get_task(
+    task_id: str, service: TaskServiceDep, user_id: CurrentUserId
+) -> TaskResponse:
+    task = await service.get(task_id, user_id=user_id)
     return TaskResponse.from_domain(task, overdue=service.is_overdue(task))
 
 
@@ -176,10 +179,18 @@ async def get_task(task_id: str, service: TaskServiceDep) -> TaskResponse:
     summary="Edit or complete a task (user correction)",
 )
 async def update_task(
-    task_id: str, body: UpdateTaskRequest, service: TaskServiceDep
+    task_id: str,
+    body: UpdateTaskRequest,
+    service: TaskServiceDep,
+    approvals: ApprovalServiceDep,
+    user_id: CurrentUserId,
 ) -> TaskResponse:
+    """`status: cancelled` removes it, with anything waiting for approval
+    about it. Kept rather than deleted, so reading the same conversation
+    again does not bring it back."""
     task = await service.update(
         task_id,
+        user_id=user_id,
         title=body.title,
         owner=body.owner,
         status=body.status,
@@ -189,4 +200,6 @@ async def update_task(
         clear_due=body.clear_due,
         important=body.important,
     )
+    if body.status is TaskStatus.CANCELLED:
+        await approvals.withdraw_for_task(task_id, user_id=user_id)
     return TaskResponse.from_domain(task, overdue=service.is_overdue(task))

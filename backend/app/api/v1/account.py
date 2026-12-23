@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from app.api.deps import AuthServiceDep, ContainerDep, CurrentUserId
 from app.models.users import verify_password
 from app.services.account import AccountService
+from app.services.activity import Disappointment
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -47,3 +48,40 @@ async def erase_account(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "That password is not right.")
     await _service(container).erase(user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# --- "How would you feel without it?" ---------------------------------------
+
+#: Asked once someone has used the app on this many days: early enough to
+#: hear from people who drift away, late enough that the answer means something.
+SURVEY_AFTER_DAYS = 5
+
+
+class SurveyState(BaseModel):
+    due: bool
+    answer: Disappointment | None = None
+    active_days: int
+
+
+class SurveyRequest(BaseModel):
+    answer: Disappointment
+
+
+@router.get("/survey", response_model=SurveyState, summary="Whether to ask the question")
+async def survey_state(user_id: CurrentUserId, container: ContainerDep) -> SurveyState:
+    answered = await container.activity.answered(user_id)
+    days = await container.activity.active_days(user_id)
+    return SurveyState(
+        due=answered is None and days >= SURVEY_AFTER_DAYS,
+        answer=answered.answer if answered else None,
+        active_days=days,
+    )
+
+
+@router.post("/survey", response_model=SurveyState, summary="Answer it")
+async def answer_survey(
+    body: SurveyRequest, user_id: CurrentUserId, container: ContainerDep
+) -> SurveyState:
+    days = await container.activity.active_days(user_id)
+    await container.activity.answer(user_id, body.answer, days_in=days)
+    return SurveyState(due=False, answer=body.answer, active_days=days)

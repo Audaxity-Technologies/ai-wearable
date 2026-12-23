@@ -28,6 +28,7 @@ import {
   Button,
   Card,
   ErrorBanner,
+  NavRow,
   Row,
   Screen,
 } from '@/ui/components';
@@ -226,6 +227,18 @@ export default function SettingsScreen() {
                 variant="secondary"
                 onPress={() => phone?.openAppSettings()}
                 style={{ marginTop: space.md }}
+              />
+            </Card>
+          ) : null}
+
+          {Platform.OS === 'android' ? (
+            <Card>
+              <NavRow
+                title="Phone calls"
+                detail={settings.importCalls ? 'Every recorded call is added' : 'Off'}
+                icon="call"
+                tint={colors.mint}
+                onPress={() => router.push('/calls')}
               />
             </Card>
           ) : null}

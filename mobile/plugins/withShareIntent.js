@@ -12,7 +12,7 @@
  *
  * ## What the filter claims, and what it does not
  *
- * `ACTION_SEND` with `text/plain` only. That is the share every browser,
+ * `ACTION_SEND` with `text/plain`, and `audio/*` for call recordings. That is the share every browser,
  * messaging app and notes app produces for a link or a quote.
  *
  * Deliberately NOT claimed: `image/*`, `application/pdf`, `*` /* or
@@ -25,18 +25,24 @@
 
 const { withAndroidManifest, AndroidConfig } = require('expo/config-plugins');
 
-const SEND_FILTER = {
-  action: [{ $: { 'android:name': 'android.intent.action.SEND' } }],
-  category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
-  data: [{ $: { 'android:mimeType': 'text/plain' } }],
-};
+function sendFilter(mimeType) {
+  return {
+    action: [{ $: { 'android:name': 'android.intent.action.SEND' } }],
+    category: [{ $: { 'android:name': 'android.intent.category.DEFAULT' } }],
+    data: [{ $: { 'android:mimeType': mimeType } }],
+  };
+}
 
-function alreadyThere(activity) {
-  return (activity['intent-filter'] ?? []).some((filter) =>
-    (filter.action ?? []).some(
-      (action) =>
-        action.$?.['android:name'] === 'android.intent.action.SEND',
-    ),
+// Text (links, quotes) and, since 2026-12-22, audio: a call recording shared
+// from the phone's recorder becomes a conversation.
+const MIME_TYPES = ['text/plain', 'audio/*'];
+
+function alreadyThere(activity, mimeType) {
+  return (activity['intent-filter'] ?? []).some(
+    (filter) =>
+      (filter.action ?? []).some(
+        (action) => action.$?.['android:name'] === 'android.intent.action.SEND',
+      ) && (filter.data ?? []).some((data) => data.$?.['android:mimeType'] === mimeType),
   );
 }
 
@@ -56,12 +62,10 @@ module.exports = function withShareIntent(config) {
 
     // Idempotent: a plugin runs again on every prebuild, and a duplicate
     // filter would register the app twice in the share sheet.
-    if (alreadyThere(activity)) return mod;
-
-    activity['intent-filter'] = [
-      ...(activity['intent-filter'] ?? []),
-      SEND_FILTER,
-    ];
+    for (const mimeType of MIME_TYPES) {
+      if (alreadyThere(activity, mimeType)) continue;
+      activity['intent-filter'] = [...(activity['intent-filter'] ?? []), sendFilter(mimeType)];
+    }
     return mod;
   });
 };

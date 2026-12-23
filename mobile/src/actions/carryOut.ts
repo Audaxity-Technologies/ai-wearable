@@ -17,7 +17,7 @@ import * as Notifications from 'expo-notifications';
 import { PermissionsAndroid, Platform } from 'react-native';
 
 import { phone } from '@/../modules/phone-actions';
-import type { ActionResponse } from '@/api/types';
+import type { ActionResponse, TaskResponse } from '@/api/types';
 import { alarmTimeFrom, describeOutcome, setAlarm } from './alarm';
 import { clockCanRepresent } from './alarmDate';
 import { asSaid, asStored, instantOf } from './when';
@@ -73,7 +73,10 @@ async function ring(action: ActionResponse, at: Date): Promise<boolean> {
   }
 }
 
-async function addToCalendar(action: ActionResponse, at: Date): Promise<string> {
+async function addToCalendar(
+  entry: { title: string; quote?: string; tz?: string },
+  at: Date,
+): Promise<string> {
   if (!phone) return 'Not added to a calendar: this build cannot do that here.';
   const { READ_CALENDAR, WRITE_CALENDAR } = PermissionsAndroid.PERMISSIONS;
   const answer = await PermissionsAndroid.requestMultiple([READ_CALENDAR, WRITE_CALENDAR]);
@@ -82,11 +85,11 @@ async function addToCalendar(action: ActionResponse, at: Date): Promise<string> 
   }
   try {
     const name = await phone.addCalendarEvent(
-      action.title,
+      entry.title,
       at.getTime(),
       at.getTime() + 60 * 60 * 1000,
-      action.payload.tz || Intl.DateTimeFormat().resolvedOptions().timeZone,
-      `“${action.source_quote}”\n\nFrom Audaxity.`,
+      entry.tz || Intl.DateTimeFormat().resolvedOptions().timeZone,
+      `${entry.quote ? `“${entry.quote}”\n\n` : ''}From Audaxity.`,
       10,
     );
     return name
@@ -113,7 +116,10 @@ export async function carryOut(
   const done: string[] = [];
   // First, because it may ask permission, and setting an alarm can bring
   // the clock app to the front and hide the question.
-  if (want.calendar && time) done.push(await addToCalendar(action, at));
+  if (want.calendar && time) {
+    const entry = { title: action.title, quote: action.source_quote, tz };
+    done.push(await addToCalendar(entry, at));
+  }
   if (want.alarm) {
     const request = { date, tz, ...(time ?? MORNING), message: action.title };
     if (time && Platform.OS === 'android' && clockCanRepresent(request)) {
@@ -132,4 +138,25 @@ export async function carryOut(
     }
   }
   return done;
+}
+
+export interface CalendarSlot {
+  at: Date;
+  /** Nobody named an hour, so it goes in at nine. Said on the button. */
+  assumed: boolean;
+}
+
+/**
+ * When a task would go in the calendar, or null when it cannot: no phone
+ * calendar here, no day, a day nobody is sure of, or one already gone.
+ */
+export function calendarSlot(task: TaskResponse, now = new Date()): CalendarSlot | null {
+  if (!phone || !task.due_date || task.needs_clarification) return null;
+  const at = instantOf(task.due_date, task.due_time ?? asStored(MORNING), task.tz);
+  return at && at > now ? { at, assumed: !task.due_time } : null;
+}
+
+/** Says what happened, including when nothing did. */
+export function addTaskToCalendar(task: TaskResponse, slot: CalendarSlot): Promise<string> {
+  return addToCalendar({ title: task.title, quote: task.source_quotes[0], tz: task.tz }, slot.at);
 }

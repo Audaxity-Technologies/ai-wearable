@@ -570,6 +570,22 @@ export function useCompleteTask() {
   });
 }
 
+/** Move a task's date, or remove it (`status: 'cancelled'`). Removing also
+ *  withdraws what was waiting in Approvals about it. */
+export function useUpdateTask() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) =>
+      api!.updateTask(id, patch),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['tasks'] });
+      void qc.invalidateQueries({ queryKey: ['actions'] });
+      void qc.invalidateQueries({ queryKey: ['open-loops'] });
+    },
+  });
+}
+
 export function useMarkImportant() {
   const api = useApi();
   const qc = useQueryClient();
@@ -784,7 +800,8 @@ export function useAskSuggestions(sessionId: string) {
     queryKey: ['ask-suggestions', sessionId],
     queryFn: () => api!.askSuggestions(sessionId),
     enabled: !!api && !!sessionId,
-    staleTime: Infinity,
+    // They follow the summary, which can still arrive after a failed one.
+    staleTime: 5 * 60 * 1000,
   });
 }
 
@@ -804,4 +821,24 @@ export function useExportAccount() {
 export function useEraseAccount() {
   const api = useApi();
   return useMutation({ mutationFn: (password: string) => api!.eraseAccount(password) });
+}
+
+/** Whether to ask "how would you feel without Audaxity?", once. */
+export function useSurvey() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['survey'],
+    queryFn: () => api!.surveyState(),
+    enabled: !!api,
+    staleTime: 60 * 60 * 1000,
+  });
+}
+
+export function useAnswerSurvey() {
+  const api = useApi();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (answer: 'very' | 'somewhat' | 'not') => api!.answerSurvey(answer),
+    onSuccess: (state) => queries.setQueryData(['survey'], state),
+  });
 }
