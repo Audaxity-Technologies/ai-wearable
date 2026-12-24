@@ -98,11 +98,12 @@ to build for, not guesses.
       decision, a lecture); drafts open in WhatsApp or email; a talk with notes
       but nothing to approve says when it is ready. The calendar and the
       WhatsApp and email buttons are not yet tried on a phone
-- [ ] Keep the free server awake: it sleeps after 15 idle minutes and takes
-      about a minute to wake, which the app reports as "can't connect". A free
-      uptime pinger (e.g. UptimeRobot) on `/v1/health` every 10 minutes. The
-      app now waits out a waking server (about 50 s of retries for reads)
-      instead of failing at once
+- [x] Keep the free server awake: it sleeps after 15 idle minutes and takes
+      about a minute to wake. Since 2026-12-24 the Supabase database itself
+      asks `/v1/health` every 10 minutes (pg_cron job `keep-api-awake`; stop it
+      with `select cron.unschedule('keep-api-awake')`). One service awake all
+      month uses 744 of Render's 750 free hours, so no second free service can
+      run beside it
 
 ### Next 1-2 months: one segment, deep
 
@@ -148,7 +149,8 @@ fixed: `showing_the_app`, `idle_chat`, `could_and_should`, `alarm_request`.
 Each would lift usage for a while and then end the product:
 
 - fake urgency in notifications;
-- streaks and guilt;
+- streaks and guilt (the profile shows days and totals, and never a run of
+  days that can be broken);
 - holding anyone's data hostage: the export stays complete;
 - acting without approval;
 - quietly steering what people decide.

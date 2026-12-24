@@ -29,6 +29,8 @@ import type {
   Preference,
   LifelineDay,
   LifeSpan,
+  CardColor,
+  Standing,
   DayRing,
   DaySummaryList,
   NoticingList,
@@ -355,6 +357,7 @@ export class AudaxityApi {
   updateMe = (patch: {
     tz?: string;
     display_name?: string;
+    card_color?: CardColor;
     briefing_time?: string;
     briefing_enabled?: boolean;
   }) =>
@@ -815,6 +818,9 @@ export class AudaxityApi {
 
   // --- who you are: routines and the cited profile ---
   profile = () => this.request<ProfileView>('/profile');
+
+  /** Totals, a year of days and milestones, in the phone's own time. */
+  standing = (tz: string) => this.request<Standing>('/profile/standing', undefined, { tz });
 
   refreshProfile = () =>
     this.request<ProfileReport>('/profile/refresh', { method: 'POST' });

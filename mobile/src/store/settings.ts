@@ -18,6 +18,8 @@ function newDeviceId(): string {
   return `dev-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 }
 
+export type Tried = 'answered' | 'asked';
+
 export interface Settings {
   baseUrl: string;
   userId: string;
@@ -37,6 +39,10 @@ export interface Settings {
   capturePlace: boolean;
   /** The first-run tour has been seen (or skipped). */
   welcomed: boolean;
+  /** The four first steps are on Home (see ui/FirstSteps). */
+  guide: boolean;
+  /** Which of them were really done; the others are read from the server. */
+  tried: Tried[];
   /** Follow the phone, or always light / always dark. */
   themeMode: 'system' | 'light' | 'dark';
   /** Someone pointed the app at their own server on purpose. */
@@ -57,6 +63,8 @@ export const DEFAULT_SETTINGS: Settings = {
   // Nothing is captured until location permission is granted.
   capturePlace: true,
   welcomed: false,
+  guide: false,
+  tried: [],
   themeMode: 'system',
   serverChosen: false,
   importCalls: false,
@@ -107,6 +115,8 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
       deviceId,
       capturePlace,
       welcomed,
+      guide,
+      tried,
       themeMode,
       serverChosen,
       importCalls,
@@ -122,6 +132,8 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
           deviceId,
           capturePlace,
           welcomed,
+          guide,
+          tried,
           themeMode,
           serverChosen,
           importCalls,
@@ -132,6 +144,12 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
     }
   },
 }));
+
+/** One of the first steps was really done. Costs nothing once they are over. */
+export function markTried(what: Tried): void {
+  const { guide, tried, set } = useSettings.getState();
+  if (guide && !tried.includes(what)) void set({ tried: [...tried, what] });
+}
 
 /** True once settings are loaded and a server has been configured. */
 export function useIsConfigured(): boolean {

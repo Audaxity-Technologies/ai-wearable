@@ -354,6 +354,7 @@ export default function RootLayout() {
               options={{ title: 'Open loops' }}
             />
             <Stack.Screen name="people" options={{ title: 'People' }} />
+            <Stack.Screen name="you" options={{ title: 'Your profile' }} />
             <Stack.Screen name="profile" options={{ title: 'About you' }} />
             <Stack.Screen name="recall" options={{ title: 'Recall' }} />
             <Stack.Screen
@@ -376,6 +377,8 @@ export default function RootLayout() {
             <Stack.Screen name="import" options={{ title: 'Add a call' }} />
             <Stack.Screen name="calls" options={{ title: 'Phone calls' }} />
             <Stack.Screen name="privacy" options={{ title: 'Privacy lock' }} />
+            <Stack.Screen name="voice" options={{ title: 'Your voice' }} />
+            <Stack.Screen name="help" options={{ title: 'How to use Audaxity' }} />
             <Stack.Screen
               name="welcome"
               options={{ headerShown: false, animation: 'fade', gestureEnabled: false }}

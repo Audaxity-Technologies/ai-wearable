@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { HOSTED_SERVER } from '@/config/server';
 import { useState } from 'react';
@@ -128,6 +129,13 @@ export default function SettingsScreen() {
         <ScrollView contentContainerStyle={styles.container}>
           {account ? (
             <Card>
+              <NavRow
+                title={account.displayName || 'Your profile'}
+                detail="Your card, your year, your milestones"
+                icon="person"
+                tint={colors.lilac}
+                onPress={() => router.push('/you')}
+              />
               <NavRow
                 title="Privacy lock"
                 detail={
@@ -414,6 +422,9 @@ export default function SettingsScreen() {
                 }
               />
             </Row>
+            <Text style={[type.dim, { marginTop: space.sm }]}>
+              Audaxity {Constants.expoConfig?.version ?? ''}
+            </Text>
             {health.data ? (
               <Text style={[type.dim, { marginTop: space.sm }]}>
                 speech: {health.data.transcription_detail}
@@ -455,18 +466,17 @@ export default function SettingsScreen() {
             </View>
           </Card>
 
-          <Card>
-            <Text style={type.heading}>Tour</Text>
-            <Text style={[type.dim, { marginTop: space.sm }]}>
-              The four-page introduction to what Audaxity can do.
-            </Text>
-            <Button
-              title="Show the tour again"
-              variant="secondary"
-              onPress={() => router.push('/welcome')}
-              style={{ marginTop: space.md }}
-            />
-          </Card>
+          {account ? (
+            <Card>
+              <NavRow
+                title="How to use Audaxity"
+                detail="Each thing in a few steps, and what to do when something looks wrong"
+                icon="help"
+                tint={colors.sky}
+                onPress={() => router.push('/help')}
+              />
+            </Card>
+          ) : null}
 
           <Card>
             <Text style={type.heading}>Privacy</Text>

@@ -6,6 +6,7 @@ import { StyleSheet, View } from 'react-native';
 import { useLock } from '@/store/lock';
 import { Button, Row } from './components';
 import { Icon } from './Icon';
+import { Tap } from './motion';
 import { Text } from './Text';
 import { colors, radius, space, themed, type } from './theme';
 
@@ -35,9 +36,11 @@ export function LockOffer({ conversations }: { conversations: number }) {
             remember({ offered: true });
             router.push('/privacy');
           }}
-          style={{ flex: 1, backgroundColor: colors.onPastel, borderColor: colors.onPastel }}
+          style={{ flex: 1 }}
         />
-        <Button title="No thanks" variant="ghost" onPress={() => remember({ offered: true })} style={{ flex: 1 }} />
+        <Tap onPress={() => remember({ offered: true })} accessibilityLabel="No thanks" style={styles.no}>
+          <Text style={[type.body, { color: colors.onPastel, fontWeight: '600' }]}>No thanks</Text>
+        </Tap>
       </Row>
     </View>
   );
@@ -45,6 +48,7 @@ export function LockOffer({ conversations }: { conversations: number }) {
 
 const styles = themed(() =>
   StyleSheet.create({
+    no: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
     card: { backgroundColor: colors.mint, borderRadius: radius.lg, padding: space.lg },
   }),
 );

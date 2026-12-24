@@ -29,6 +29,21 @@ OTHER_THRESHOLD = 0.35
 #: Below this much speech an embedding is mostly noise; such spans get no
 #: speaker rather than a guess.
 MIN_SECONDS = 1.0
+#: Longest stretch given to the model at once. Its memory grows with length
+#: (45 s takes about 300 MB, the hosted server has 512), so somebody who
+#: forgets to press Stop must not be able to bring the server down.
+PIECE_SECONDS = 12.0
+#: Pieces of one long recording that are listened to, spread across it.
+MAX_PIECES = 5
+
+
+def _pieces(samples: np.ndarray) -> list[np.ndarray]:
+    longest = int(PIECE_SECONDS * SAMPLE_RATE)
+    if samples.size <= longest:
+        return [samples]
+    count = min(MAX_PIECES, -(-samples.size // longest))
+    starts = np.linspace(0, samples.size - longest, count).astype(int)
+    return [samples[start : start + longest] for start in starts]
 
 
 class OnnxSpeakerEmbeddingDriver:
@@ -72,14 +87,16 @@ class OnnxSpeakerEmbeddingDriver:
         """Embed 16 kHz samples (int16 scale). Raises if too short."""
         if samples.size < int(MIN_SECONDS * SAMPLE_RATE):
             raise ValueError("too little audio to recognise a voice")
-        feats = fbank(samples)
         session = self._load()
-        (out,) = session.run(None, {"feats": feats[None, :, :]})
-        vector = np.asarray(out[0], dtype=np.float64)
-        norm = float(np.linalg.norm(vector))
+        total = 0.0
+        for piece in _pieces(samples):
+            (out,) = session.run(None, {"feats": fbank(piece)[None, :, :]})
+            vector = np.asarray(out[0], dtype=np.float64)
+            total = total + vector / (float(np.linalg.norm(vector)) or 1.0)
+        norm = float(np.linalg.norm(total))
         if norm == 0:
             raise ValueError("empty voiceprint")
-        return (vector / norm).tolist()
+        return (total / norm).tolist()
 
     async def embed(self, audio: bytes, *, mime_type: str) -> list[float]:
         def run() -> list[float]:

@@ -11,7 +11,7 @@
  * week review as the way to look back.
  */
 
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
@@ -457,6 +457,14 @@ export default function LifelineScreen() {
       setPicked(d);
     }
   };
+  // Sent here for one day, from a square on the profile page. `at` tells a
+  // second visit for the same day from this one drawn again.
+  const { date: asked, at } = useLocalSearchParams<{ date?: string; at?: string }>();
+  const [answered, setAnswered] = useState<string | undefined>();
+  if (asked && at !== answered) {
+    setAnswered(at);
+    pick(asked);
+  }
   const onLens = (l: Lens) => {
     setLens(l);
     setPicked(null);

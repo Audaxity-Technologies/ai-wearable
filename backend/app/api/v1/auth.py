@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Response, status
 from pydantic import BaseModel, Field
@@ -52,7 +52,8 @@ class DeviceResponse(BaseModel):
 
 class UpdatePreferencesRequest(BaseModel):
     tz: str | None = None
-    display_name: str | None = None
+    display_name: str | None = Field(default=None, max_length=60)
+    card_color: Literal["lilac", "mint", "butter", "pink", "sky", "peach"] | None = None
     briefing_time: str | None = Field(default=None, description="HH:MM, local")
     briefing_enabled: bool | None = None
 
@@ -116,6 +117,7 @@ async def update_me(
         user_id,
         tz=body.tz,
         display_name=body.display_name,
+        card_color=body.card_color,
         briefing_time=body.briefing_time,
         briefing_enabled=body.briefing_enabled,
     )

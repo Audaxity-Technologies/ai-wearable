@@ -1098,6 +1098,48 @@ export interface LifeSpan {
   days: LifeDay[];
 }
 
+export type CardColor = 'lilac' | 'mint' | 'butter' | 'pink' | 'sky' | 'peach';
+
+/** One day something happened. Days with nothing are not sent. */
+export interface StandingDay {
+  date: string;
+  talks: number;
+  done: number;
+  approved: number;
+  asked: number;
+}
+
+export interface Milestone {
+  key: string;
+  /** What it counts: two about talks share this. */
+  of: string;
+  title: string;
+  have: number;
+  need: number;
+  reached: boolean;
+}
+
+/** Everything on the profile page. Counts only, never anything said. */
+export interface Standing {
+  display_name: string;
+  card_color: CardColor;
+  since: string;
+  today: string;
+  /** The Monday the year of squares starts on. */
+  grid_from: string;
+  talks: number;
+  talk_s: number;
+  words: number;
+  people: number;
+  done: number;
+  approved: number;
+  asked: number;
+  active_days: number;
+  talks_mostly: 'morning' | 'afternoon' | 'evening' | 'night' | null;
+  days: StandingDay[];
+  milestones: Milestone[];
+}
+
 export interface ConversationAnswer {
   question: string;
   answer: string;

@@ -24,8 +24,12 @@ interface PhoneActionsModule {
   openEmail(subject: string, body: string): boolean;
   openAppSettings(): boolean;
   copyText(text: string): void;
-  /** `path` is a plain file path inside the app's own storage. */
-  writePdf(path: string, title: string, text: string): Promise<void>;
+  /** Notes as a PDF. `path` is a plain file path inside the app's own storage;
+   *  each line starts with h, t, p or s: heading, text, point, small. */
+  writeNotes(path: string, title: string, lines: string[]): Promise<void>;
+  /** A picture of the view with this `nativeID`, as it is on screen, in a PNG
+   *  at `path`. */
+  savePicture(nativeID: string, path: string): Promise<void>;
   /** `uri` is a content:// address. False when nothing can take the file. */
   shareFile(uri: string, mime: string, title: string): boolean;
   fingerprintState(): 'ready' | 'none' | 'unavailable';

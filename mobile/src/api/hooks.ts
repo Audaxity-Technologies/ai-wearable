@@ -15,9 +15,10 @@ import { useMemo } from 'react';
 
 // Aliased: this module already exports a useSession() for conversations.
 import { useSession as useAuthSession } from '../store/session';
-import { useSettings } from '../store/settings';
+import { markTried, useSettings } from '../store/settings';
 import { AudaxityApi } from './client';
 import type {
+  CardColor,
   ChatRequest,
   FeedbackRequest,
   SaveRequest,
@@ -553,6 +554,7 @@ export function useApproveAction() {
   return useMutation({
     mutationFn: (id: string) => api!.approveAction(id),
     onSuccess: () => {
+      markTried('answered');
       void qc.invalidateQueries({ queryKey: ['actions'] });
       void qc.invalidateQueries({ queryKey: ['tasks'] });
     },
@@ -565,7 +567,10 @@ export function useRejectAction() {
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
       api!.rejectAction(id, reason),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['actions'] }),
+    onSuccess: () => {
+      markTried('answered');
+      void qc.invalidateQueries({ queryKey: ['actions'] });
+    },
   });
 }
 
@@ -700,6 +705,7 @@ export function useAsk() {
   const tz = useSettings((s) => s.tz);
   return useMutation({
     mutationFn: (question: string) => api!.ask(question, tz),
+    onSuccess: () => markTried('asked'),
   });
 }
 
@@ -708,6 +714,7 @@ export function useAskByVoice() {
   const tz = useSettings((s) => s.tz);
   return useMutation({
     mutationFn: (uri: string) => api!.askByVoice(uri, tz),
+    onSuccess: () => markTried('asked'),
   });
 }
 
@@ -835,6 +842,40 @@ export function useExportAccount() {
 export function useEraseAccount() {
   const api = useApi();
   return useMutation({ mutationFn: (password: string) => api!.eraseAccount(password) });
+}
+
+/** `fresh` counts again on opening; without it a minute-old answer will do. */
+export function useStanding(fresh = false) {
+  const api = useApi();
+  const tz = useSettings((s) => s.tz);
+  const userId = useAuthSession((s) => s.account?.userId);
+  return useQuery({
+    queryKey: ['standing', userId, tz],
+    queryFn: () => api!.standing(tz),
+    enabled: !!api && !!userId,
+    staleTime: 60_000,
+    refetchOnMount: fresh ? 'always' : true,
+  });
+}
+
+/** The name and colour on the profile card. */
+export function useUpdateProfile() {
+  const api = useApi();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: { display_name?: string; card_color?: CardColor }) => api!.updateMe(patch),
+    onSuccess: async (_, patch) => {
+      const { token, account, signIn } = useAuthSession.getState();
+      if (patch.display_name && token && account) {
+        await signIn(token, { ...account, displayName: patch.display_name });
+        // Whose promise it is follows the name.
+        for (const key of ['tasks', 'people', 'open-loops', 'briefing', 'lifeline']) {
+          void queries.invalidateQueries({ queryKey: [key] });
+        }
+      }
+      await queries.invalidateQueries({ queryKey: ['standing'] });
+    },
+  });
 }
 
 /** Whether to ask "how would you feel without Audaxity?", once. */

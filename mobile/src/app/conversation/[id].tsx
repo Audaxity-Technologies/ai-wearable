@@ -37,7 +37,15 @@ import {
 } from '@/ui/components';
 import { placeName } from '@/api/types';
 import { phone } from '@/../modules/phone-actions';
-import { copyNotes, shareNotes } from '@/actions/shareNotes';
+import {
+  canSharePdf,
+  canShareText,
+  copyNotes,
+  sharePdf,
+  shareText,
+  type NoteLine,
+  type SharedNotes,
+} from '@/actions/shareNotes';
 import { ConversationAssistant } from '@/ui/ConversationAssistant';
 import { Icon } from '@/ui/Icon';
 import { Tap } from '@/ui/motion';
@@ -159,39 +167,36 @@ export default function ConversationScreen() {
     }
   }
 
-  /** The notes as plain text, for WhatsApp, email or anything else. */
-  function notesText(): [title: string, body: string] {
+  /** The notes to send to somebody, as a PDF or as text. */
+  function sharedNotes(): SharedNotes {
     const a = analysis.data;
-    const lines = [
-      `${formatDate(data.started_at)} · ${formatTime(data.started_at)}`,
+    const lines: NoteLine[] = [
+      { kind: 'small', text: `${formatDate(data.started_at)} · ${formatTime(data.started_at)}` },
     ];
-    if (a?.summary) lines.push('', a.summary);
+    if (a?.summary) lines.push({ kind: 'text', text: a.summary });
     for (const note of a?.notes ?? []) {
-      lines.push('', note.heading);
-      for (const point of note.points) lines.push(`  • ${point}`);
+      lines.push({ kind: 'heading', text: note.heading });
+      for (const point of note.points) lines.push({ kind: 'point', text: point });
     }
-    if (a && a.items.length > 0) {
-      lines.push('');
-      for (const item of a.items) {
-        const owner =
-          item.owner === 'unknown' || item.owner === 'group'
-            ? ''
-            : mine(item.owner)
-              ? ' (me)'
-              : ` (${item.owner})`;
-        const due = item.due.date ? ` · due ${formatDue(item.due.date, item.due.time)}` : '';
-        lines.push(`• ${item.title}${owner}${due}`);
-      }
+    if (a && a.items.length > 0) lines.push({ kind: 'heading', text: 'To do and decisions' });
+    for (const item of a?.items ?? []) {
+      const owner =
+        item.owner === 'unknown' || item.owner === 'group'
+          ? ''
+          : mine(item.owner)
+            ? ' (me)'
+            : ` (${item.owner})`;
+      const due = item.due.date ? ` · due ${formatDue(item.due.date, item.due.time)}` : '';
+      lines.push({ kind: 'point', text: `${item.title}${owner}${due}` });
     }
-    lines.push('', 'Shared from Audaxity');
-    return [a?.title || data.title || 'Conversation', lines.join('\n')];
+    return { title: a?.title || data.title || 'Conversation', lines };
   }
 
-  async function share() {
+  async function share(send: (notes: SharedNotes) => Promise<void>) {
     try {
-      await shareNotes(...notesText());
+      await send(sharedNotes());
     } catch (error) {
-      Alert.alert('Could not open sharing', String(error));
+      Alert.alert('Could not share the notes', String(error).replace(/^Error: /, ''));
     }
   }
 
@@ -337,17 +342,27 @@ export default function ConversationScreen() {
 
         {analysis.data?.summary || (analysis.data && analysis.data.items.length > 0) ? (
           <Row style={{ gap: space.sm }}>
-            <Button
-              title="Share notes"
-              variant="secondary"
-              onPress={() => void share()}
-              style={{ flex: 1 }}
-            />
+            {canSharePdf ? (
+              <Button
+                title="Share PDF"
+                variant="secondary"
+                onPress={() => void share(sharePdf)}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+            {canShareText(sharedNotes()) ? (
+              <Button
+                title={canSharePdf ? 'Share text' : 'Share notes'}
+                variant="secondary"
+                onPress={() => void share(shareText)}
+                style={{ flex: 1 }}
+              />
+            ) : null}
             {phone?.copyText ? (
               <Button
-                title={copied ? 'Copied' : 'Copy all'}
+                title={copied ? 'Copied' : 'Copy'}
                 variant="secondary"
-                onPress={() => setCopied(copyNotes(...notesText()))}
+                onPress={() => setCopied(copyNotes(sharedNotes()))}
                 style={{ flex: 1 }}
               />
             ) : null}

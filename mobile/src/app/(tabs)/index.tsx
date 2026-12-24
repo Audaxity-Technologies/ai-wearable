@@ -18,9 +18,10 @@ import { Text } from '@/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { planEvening } from '@/notifications/evening';
-import { useApi, useBriefing, useHealth, useLifeline, useSessions } from '@/api/hooks';
+import { useApi, useBriefing, useHealth, useLifeline, useSessions, useStanding } from '@/api/hooks';
 import { obtainPushToken, registerDevice } from '@/notifications/push';
 import { useRecorder } from '@/recording/useRecorder';
+import { useSession } from '@/store/session';
 import { useSettings } from '@/store/settings';
 import { useWakeStore } from '@/store/wake';
 import {
@@ -34,6 +35,8 @@ import {
 import { Icon, type IconName } from '@/ui/Icon';
 import { Logo } from '@/ui/Logo';
 import { LockOffer } from '@/ui/LockOffer';
+import { Avatar } from '@/ui/ProfileCard';
+import { FirstSteps, PRACTICE } from '@/ui/FirstSteps';
 import { SurveyCard } from '@/ui/SurveyCard';
 import { JustCaught } from '@/ui/JustCaught';
 import { talkTime } from '@/ui/Lifeline';
@@ -64,7 +67,7 @@ const FEATURES: { icon: IconName; title: string; href: Href; tint: Tint }[] = [
   { icon: 'forum', title: 'Talks', href: '/conversations', tint: 'lilac' },
   { icon: 'chat', title: 'Ask', href: '/ask?mode=ask&open=1', tint: 'pink' },
   { icon: 'group', title: 'People', href: '/people', tint: 'mint' },
-  { icon: 'person', title: 'About you', href: '/profile', tint: 'butter' },
+  { icon: 'person', title: 'Your profile', href: '/you', tint: 'butter' },
   { icon: 'psychology', title: 'Memory', href: '/memory', tint: 'lilac' },
   { icon: 'bookmark', title: 'Saved', href: '/saved', tint: 'sky' },
   { icon: 'history', title: 'Changes', href: '/changes', tint: 'peach' },
@@ -90,9 +93,12 @@ export default function RecordScreen() {
   const briefing = useBriefing();
   const sessions = useSessions();
   const today = useLifeline(null);
+  const name = useSession((s) => s.account?.displayName) ?? '';
+  const cardColor = useStanding().data?.card_color ?? 'lilac';
   const { status, start, stop, flush } = useRecorder(api);
   const [lastSession, setLastSession] = useState<string | null>(null);
   const welcomed = useSettings((s) => s.welcomed);
+  const guide = useSettings((s) => s.guide);
   const wakeReason = useWakeStore((s) => s.reason);
   const clearWake = useWakeStore((s) => s.clear);
 
@@ -107,7 +113,8 @@ export default function RecordScreen() {
   // Register for notifications once, after a successful connection. Failure
   // is not fatal: notifications are a convenience, not a requirement.
   useEffect(() => {
-    if (!api || !health.isSuccess) return;
+    // It asks for permission, which would land on top of the welcome.
+    if (!api || !health.isSuccess || !welcomed) return;
     let cancelled = false;
     void (async () => {
       const registration = await obtainPushToken();
@@ -121,7 +128,7 @@ export default function RecordScreen() {
     return () => {
       cancelled = true;
     };
-  }, [api, health.isSuccess, deviceId]);
+  }, [api, health.isSuccess, deviceId, welcomed]);
 
   // "Close the day", at nine, on days with something in them.
   const todayDate = today.data?.date;
@@ -205,10 +212,19 @@ export default function RecordScreen() {
               <Logo size={34} />
               <Text style={styles.brand}>Audaxity</Text>
             </Row>
+            <Row style={{ gap: space.sm }}>
+            <Tap
+              accessibilityLabel="How to use Audaxity"
+              onPress={() => router.push('/help')}
+              hitSlop={6}
+              style={styles.helpButton}
+            >
+              <Icon name="help" size={20} color={colors.textDim} />
+            </Tap>
             <Tap
               accessibilityLabel={online ? 'Connected. Open settings' : 'Not connected. Open settings'}
               onPress={() => router.push('/settings')}
-              style={styles.statusPill}
+              style={online ? styles.helpButton : styles.statusPill}
             >
               <View
                 style={[
@@ -222,10 +238,15 @@ export default function RecordScreen() {
                   },
                 ]}
               />
-              <Text style={styles.statusText}>
-                {health.isLoading ? 'Checking' : online ? 'Connected' : 'Offline'}
-              </Text>
+              {/* Words only when something is wrong: it leaves room for you. */}
+              {online ? null : (
+                <Text style={styles.statusText}>{health.isLoading ? 'Checking' : 'Offline'}</Text>
+              )}
             </Tap>
+            <Tap accessibilityLabel="Your profile" onPress={() => router.push('/you')} hitSlop={6}>
+              <Avatar name={name} color={colors[cardColor]} size={36} />
+            </Tap>
+            </Row>
           </Row>
         </Appear>
 
@@ -257,8 +278,9 @@ export default function RecordScreen() {
 
         {status.error ? <ErrorBanner message={status.error} /> : null}
 
-        {!recording ? <SurveyCard /> : null}
-        {!recording ? <LockOffer conversations={sessions.data?.length ?? 0} /> : null}
+        {/* One thing at a time: these wait until the first steps are over. */}
+        {!recording && !guide ? <SurveyCard /> : null}
+        {!recording && !guide ? <LockOffer conversations={sessions.data?.length ?? 0} /> : null}
 
         {wakeReason && !recording ? (
           <Card style={{ backgroundColor: colors.butter }}>
@@ -275,6 +297,10 @@ export default function RecordScreen() {
             </Text>
             <Button title="Dismiss" variant="primary" onPress={clearWake} style={{ marginTop: space.md }} />
           </Card>
+        ) : null}
+
+        {guide && !recording && !busy && sessions.isSuccess ? (
+          <FirstSteps sessions={sessions.data} onRecord={() => void start()} />
         ) : null}
 
         {/* Recording: the one thing on screen that cannot be missed. */}
@@ -348,6 +374,16 @@ export default function RecordScreen() {
           </View>
         </Appear>
 
+        {guide && recording && (sessions.data ?? []).length === 0 ? (
+          <Card style={{ backgroundColor: colors.mint }}>
+            <Text style={[styles.cardTitle, { color: colors.onPastel }]}>On your own? Say this</Text>
+            <Text style={[type.body, { marginTop: space.xs, color: colors.onPastel }]}>“{PRACTICE}”</Text>
+            <Text style={[type.dim, { marginTop: space.sm, color: alpha(colors.onPastel, 0.78) }]}>
+              Then tap the button to stop. You can delete this talk afterwards.
+            </Text>
+          </Card>
+        ) : null}
+
         {status.rejectedUploads > 0 ? (
           <Card style={{ backgroundColor: colors.dangerSoft }}>
             <Text style={[styles.cardTitle, { color: colors.danger }]}>Not uploaded</Text>
@@ -388,7 +424,7 @@ export default function RecordScreen() {
         {lastSession && !recording ? <JustCaught sessionId={lastSession} /> : null}
 
         {/* The first day: one short talk is enough to see what it does. */}
-        {!lastSession && !recording && sessions.isSuccess && (sessions.data ?? []).length === 0 ? (
+        {!guide && !lastSession && !recording && sessions.isSuccess && (sessions.data ?? []).length === 0 ? (
           <Card style={{ backgroundColor: colors.butter }}>
             <Text style={[styles.cardTitle, { color: colors.onPastel }]}>Try it with one talk</Text>
             <Text style={[type.dim, { marginTop: space.xs, color: alpha(colors.onPastel, 0.75) }]}>
@@ -560,6 +596,14 @@ export default function RecordScreen() {
 const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, gap: space.lg },
   brand: { fontFamily: font.display, fontSize: 20, color: colors.text, letterSpacing: -0.3 },
+  helpButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
   statusPill: {
     flexDirection: 'row',
     alignItems: 'center',

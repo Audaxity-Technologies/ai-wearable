@@ -30,12 +30,12 @@ import { colors, radius, space, type } from './theme';
 
 /** Backend requires three clips and 15 seconds in total. */
 const CLIPS_NEEDED = 3;
-const SECONDS_PER_CLIP = 6;
+const SECONDS_NEEDED = 15;
 
 const PROMPTS = [
-  'Say: "This is my voice, and I am setting up Audaxity."',
-  'Say what you had for breakfast, in a normal speaking voice.',
-  'Count slowly from one to ten.',
+  'Read this out: “This is my voice. I am teaching it to Audaxity, so that it knows which promises are mine and which are not.”',
+  'Say what you did this morning, as you would tell a friend. About 8 seconds.',
+  'Say what you are planning for the weekend. About 8 seconds.',
 ];
 
 interface Clip {
@@ -139,6 +139,8 @@ export function VoiceCard({
     );
   }, [forget, onChanged]);
 
+  const seconds = clips.reduce((sum, clip) => sum + clip.durationS, 0);
+  const enough = clips.length >= CLIPS_NEEDED && seconds >= SECONDS_NEEDED;
   const enrolled = status?.enrolled === true;
   const trusted = status?.verification_trustworthy === true;
   const busy = enrol.isPending || forget.isPending || sample.isPending || recording;
@@ -171,7 +173,7 @@ export function VoiceCard({
       </Row>
 
       <Text style={[type.dim, { marginTop: space.sm }]}>
-        {status?.detail ??
+        {(enrolled && status?.detail) ||
           'Lets Audaxity tell your voice from other people’s, so "I’ll send it" is filed as yours and not as someone else’s promise.'}
       </Text>
 
@@ -184,12 +186,12 @@ export function VoiceCard({
           backgroundColor: colors.surfaceAlt,
         }}
       >
-        <Text style={type.tiny}>
+        <Text style={[type.tiny, { color: colors.textDim }]}>
           Nobody else is enrolled automatically. Someone’s voice is learned
           only when you say who spoke a line, and it is deleted when you delete
           that person.
         </Text>
-        <Text style={[type.tiny, { marginTop: space.xs }]}>
+        <Text style={[type.tiny, { color: colors.textDim, marginTop: space.xs }]}>
           The recordings are not kept. They are averaged into a single
           voiceprint and then discarded.
         </Text>
@@ -219,13 +221,15 @@ export function VoiceCard({
       ) : (
         <View style={{ marginTop: space.md }}>
           <Text style={type.body}>
-            {clips.length < CLIPS_NEEDED
-              ? PROMPTS[clips.length] ?? PROMPTS[0]
-              : 'That is enough. Save it below.'}
+            {enough
+              ? 'That is enough. Save it below.'
+              : PROMPTS[clips.length] ??
+                `Almost there. ${Math.ceil(SECONDS_NEEDED - seconds)} more seconds: say anything, like what you had for lunch.`}
           </Text>
           <Text style={[type.tiny, { marginTop: space.xs }]}>
-            {clips.length}/{CLIPS_NEEDED} recorded · about{' '}
-            {SECONDS_PER_CLIP}s each
+            {recording
+              ? 'Listening. Tap Stop when you are done.'
+              : `${Math.min(clips.length, CLIPS_NEEDED)} of ${CLIPS_NEEDED} done`}
           </Text>
         </View>
       )}
@@ -255,18 +259,20 @@ export function VoiceCard({
           <>
             {recording ? (
               <Button title="Stop" onPress={() => void stopClip()} />
-            ) : (
+            ) : enough ? null : (
               <Button
-                title={clips.length === 0 ? 'Record clip' : 'Record another'}
+                title={clips.length === 0 ? 'Start recording' : 'Record the next one'}
                 onPress={() => void startClip()}
-                disabled={busy || clips.length >= CLIPS_NEEDED}
+                disabled={busy}
               />
             )}
-            <Button
-              title={enrol.isPending ? 'Saving...' : 'Save voiceprint'}
-              onPress={() => void submit()}
-              disabled={busy || clips.length < CLIPS_NEEDED}
-            />
+            {enough ? (
+              <Button
+                title={enrol.isPending ? 'Saving…' : 'Save my voice'}
+                onPress={() => void submit()}
+                disabled={busy}
+              />
+            ) : null}
             {clips.length > 0 && !recording ? (
               <Button
                 title="Start over"

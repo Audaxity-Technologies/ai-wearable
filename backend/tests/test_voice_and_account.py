@@ -304,6 +304,28 @@ async def test_the_real_model_embeds_a_wav(wav_bytes: bytes) -> None:
     assert short is None  # half a second is not enough to judge a voice
 
 
+def test_a_forgotten_recording_never_reaches_the_model_whole() -> None:
+    """Its memory grows with length, and the hosted server has 512 MB."""
+    from app.services.voice.onnx_driver import MAX_PIECES, OnnxSpeakerEmbeddingDriver
+
+    heard: list[int] = []
+
+    class Session:
+        def run(self, _: object, feeds: dict) -> tuple:
+            heard.append(feeds["feats"].shape[1])
+            return (np.ones((1, 256), dtype=np.float32),)
+
+    driver = OnnxSpeakerEmbeddingDriver(MODEL)
+    driver._session = Session()
+    vector = driver.embed_samples(np.ones(5 * 60 * RATE, dtype=np.float32))
+    assert len(heard) == MAX_PIECES
+    assert max(heard) <= 1200  # 12 seconds of 10 ms frames
+    assert abs(sum(v * v for v in vector) - 1) < 1e-6
+    heard.clear()
+    driver.embed_samples(np.ones(8 * RATE, dtype=np.float32))
+    assert len(heard) == 1  # an ordinary clip is heard as it always was
+
+
 def test_gemini_splits_a_span_at_a_pause() -> None:
     driver = GeminiTranscriptionDriver(api_key="k")
     words = [("I'll", 0.0, 0.3), ("send", 0.3, 0.6), ("Okay", 2.0, 2.3), ("thanks", 2.3, 2.6)]
