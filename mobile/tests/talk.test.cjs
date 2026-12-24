@@ -10,7 +10,7 @@ const compiled = ts.transpileModule(
 ).outputText;
 const context = { exports: {}, Set };
 vm.runInNewContext(compiled, context);
-const { EMPTY, step, liveAddress } = context.exports;
+const { EMPTY, step, liveAddress, opening } = context.exports;
 const run = (...messages) => messages.reduce(step, EMPTY);
 const said = (role, text) => ({ type: 'transcript', role, text });
 
@@ -41,4 +41,39 @@ test('the server says why it ended and closing does not overwrite it', () => {
 test('the address keeps its host, port and security', () => {
   assert.equal(liveAddress('http://10.0.0.2:8000/'), 'ws://10.0.0.2:8000/v1/live');
   assert.equal(liveAddress('https://x.in'), 'wss://x.in/v1/live');
+});
+
+const asked = (offer, state = 'ask') => ({ type: 'offer', state, offer, decision: 'approve',
+  items: [{ title: 'Call the dentist', when: 'tomorrow at 2' }] });
+
+test('the card shows what is being asked, and goes when it is settled', () => {
+  const asking = run({ type: 'start' }, { type: 'ready' }, asked('a'));
+  assert.equal(asking.offer.items[0].title, 'Call the dentist');
+  assert.equal(step(asking, asked('a', 'tap')).offer.state, 'tap');
+  const settled = step(asking, { type: 'decided', offer: 'a', decision: 'approve',
+    done: ['Call the dentist'], failed: [] });
+  assert.equal(settled.offer, null);
+  assert.equal(settled.decided.done.length, 1);
+});
+
+test('news about an old card does not take away the new one', () => {
+  const talk = run(asked('a'), asked('b'));
+  assert.equal(step(talk, asked('a', 'gone')).offer.offer, 'b');
+  assert.equal(step(talk, { type: 'decided', offer: 'a', decision: 'approve', done: [], failed: [] })
+    .offer.offer, 'b');
+});
+
+test('nothing is left to press once the talk is over', () => {
+  for (const end of [{ type: 'ended', reason: 'locked' }, { type: 'closed', why: 'done' }]) {
+    const talk = [asked('a'), { type: 'who' }, end].reduce(step, EMPTY);
+    assert.equal(talk.offer, null);
+    assert.equal(talk.who, false);
+  }
+  assert.match(run({ type: 'ended', reason: 'locked' }).note, /locked/);
+});
+
+test('the opening message carries the proof only when there is one', () => {
+  assert.deepEqual(JSON.parse(opening('t', null)), { token: 't', can: ['approvals'] });
+  assert.deepEqual(JSON.parse(opening('t', 'u', 'approvals')),
+    { token: 't', unlock: 'u', can: ['approvals'], about: 'approvals' });
 });

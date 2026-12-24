@@ -27,12 +27,13 @@ from app.repositories.base import BlobStore, Repository
 logger = get_logger(__name__)
 
 #: Keyed by the user id itself rather than carrying a `user_id`.
-KEYED_BY_USER = frozenset({"users", "profile_state", "consolidation"})
+KEYED_BY_USER = frozenset({"users", "profile_state", "consolidation", "locks"})
 #: Carry only a `session_id`; owned through the session.
 KEYED_BY_SESSION = frozenset({"jobs", "analyses"})
 #: Fields that are credentials, not data about the person.
 SECRET_FIELDS = frozenset(
-    {"password_hash", "refresh_token", "access_token", "push_token", "device_token_hash"}
+    {"password_hash", "refresh_token", "access_token", "push_token", "device_token_hash",
+     "pin_hash", "keys"}
 )
 
 

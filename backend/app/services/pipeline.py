@@ -54,7 +54,9 @@ from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
 from app.services.transcription.vocabulary import segment_vocabulary
 from app.services.voice.enrolment import VoiceService
-from app.services.voice.speakers import has_speakers, tagged_lines
+from app.services.voice.speakers import has_speakers, transcript_lines, voice_number
+from app.repositories.private import showing_private
+from app.services.attribution import attribute
 
 logger = get_logger(__name__)
 
@@ -337,15 +339,18 @@ class PipelineService:
         job.touch()
         await self._jobs.put(job)
 
+        # Its own conversation is always in view, private or not, and no other
+        # private one is: nothing said in private can be merged into it.
         try:
-            if job.type is JobType.TRANSCRIBE_SEGMENT:
-                await self._transcribe_segment(job)
-            elif job.type is JobType.ANALYZE_SESSION:
-                await self._analyze_session(job.session_id)
-            elif job.type is JobType.DRAFT_FOLLOW_UPS:
-                await self._draft_follow_ups(job.session_id)
-            else:
-                await self._finalize_session(job.session_id)
+            with showing_private(only=job.session_id):
+                if job.type is JobType.TRANSCRIBE_SEGMENT:
+                    await self._transcribe_segment(job)
+                elif job.type is JobType.ANALYZE_SESSION:
+                    await self._analyze_session(job.session_id)
+                elif job.type is JobType.DRAFT_FOLLOW_UPS:
+                    await self._draft_follow_ups(job.session_id)
+                else:
+                    await self._finalize_session(job.session_id)
         except (TranscriptionError, LLMError) as exc:
             await self._handle_failure(job, str(exc), retryable=exc.retryable)
             return
@@ -571,7 +576,20 @@ class PipelineService:
                 segment.text, secrets = redacted.text, redacted.found
         if segment.spans and self._voice is not None:
             segment.spans = await self._voice.label_spans(
-                segment.user_id, audio, segment.spans
+                segment.user_id,
+                audio,
+                segment.spans,
+                conversation=segment.session_id,
+                voices_used=max(
+                    (
+                        voice_number(span.speaker)
+                        for other in await self._segments.list(
+                            session_id=segment.session_id
+                        )
+                        for span in other.spans
+                    ),
+                    default=0,
+                ),
             )
         if result.duration_s:
             segment.duration_s = result.duration_s
@@ -658,15 +676,7 @@ class PipelineService:
                 }
             except Exception:  # noqa: BLE001 - a missing name degrades to "Someone else"
                 names = {}
-        lines: list[str] = []
-        for item in transcribed:
-            if not item.text:
-                continue
-            if has_speakers(item.spans):
-                lines.extend(tagged_lines(item.spans, names.get))
-            else:
-                lines.append(item.text.strip())
-        return "\n".join(line for line in lines if line).strip()
+        return transcript_lines(transcribed, names.get)
 
     async def _open_items(self, session: Session) -> list[str]:
         """Open tasks this conversation seems to touch. Best effort."""
@@ -721,6 +731,11 @@ class PipelineService:
             await self._sessions.put(session)
 
             session.transcript = await self._transcript_of(session, transcribed)
+            if self._voice is not None:
+                session.owner_voice_known = await self._voice.knows_owner(
+                    session.user_id
+                )
+                self._voice.end_conversation(session_id)
             session.duration_s = sum(item.duration_s for item in segments)
             session.language = next(
                 (item.language for item in transcribed if item.language), None
@@ -773,6 +788,7 @@ class PipelineService:
         analysis = await self._analysis.analyze(
             session, open_items=await self._open_items(session)
         )
+        attribute(analysis, session)
         await self._analyses.put(analysis)
 
         async with self._session_locks[session_id]:

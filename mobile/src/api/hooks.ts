@@ -497,6 +497,15 @@ export function useVoiceEnrol() {
   });
 }
 
+export function useVoiceSample() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (clip: { uri: string; durationS: number }) => api!.voiceSample(clip),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['voice-status'] }),
+  });
+}
+
 export function useVoiceForget() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -614,6 +623,7 @@ export function useSetTaskOwner() {
       void qc.invalidateQueries({ queryKey: ['tasks'] });
       void qc.invalidateQueries({ queryKey: ['open-loops'] });
       void qc.invalidateQueries({ queryKey: ['people'] });
+      void qc.invalidateQueries({ queryKey: ['actions'] });
     },
   });
 }
@@ -788,8 +798,12 @@ export function useSetSpeaker(sessionId: string) {
     mutationFn: ({ id, who }: { id: string; who: { person_id?: string; me?: boolean } }) =>
       api!.setSpeaker(id, who),
     onSuccess: () => {
+      // Naming a voice moves the promises made in it.
+      for (const key of ['voice-status', 'tasks', 'actions', 'open-loops', 'people', 'briefing']) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+      void qc.invalidateQueries({ queryKey: ['analysis', sessionId] });
       void qc.invalidateQueries({ queryKey: ['utterances', sessionId] });
-      void qc.invalidateQueries({ queryKey: ['voice-status'] });
     },
   });
 }

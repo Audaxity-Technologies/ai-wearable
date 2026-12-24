@@ -18,12 +18,12 @@
  * a confident "Enrolled ✓".
  */
 
-import { RecordingPresets, useAudioRecorder } from 'expo-audio';
+import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { useCallback, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { Text } from './Text';
 
-import { useVoiceEnrol, useVoiceForget } from '../api/hooks';
+import { useVoiceEnrol, useVoiceForget, useVoiceSample } from '../api/hooks';
 import type { VoiceStatus } from '../api/types';
 import { Badge, Button, Card, Row } from './components';
 import { colors, radius, space, type } from './theme';
@@ -55,6 +55,7 @@ export function VoiceCard({
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const enrol = useVoiceEnrol();
   const forget = useVoiceForget();
+  const sample = useVoiceSample();
 
   const [clips, setClips] = useState<Clip[]>([]);
   const [recording, setRecording] = useState(false);
@@ -64,6 +65,9 @@ export function VoiceCard({
   const startClip = useCallback(async () => {
     setError(null);
     try {
+      if (!(await AudioModule.requestRecordingPermissionsAsync()).granted) {
+        throw new Error('Allow the microphone to record your voice.');
+      }
       await recorder.prepareToRecordAsync();
       recorder.record();
       setStartedAt(Date.now());
@@ -86,14 +90,19 @@ export function VoiceCard({
         // captured, and that must be said rather than silently swallowed.
         throw new Error('The recorder produced no file. Please try again.');
       }
-      setClips((previous) => [...previous, { uri, durationS }]);
+      if (status?.enrolled) {
+        await sample.mutateAsync({ uri, durationS });
+        onChanged();
+      } else {
+        setClips((previous) => [...previous, { uri, durationS }]);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setRecording(false);
       setStartedAt(null);
     }
-  }, [recorder, startedAt]);
+  }, [recorder, startedAt, status, sample, onChanged]);
 
   const submit = useCallback(async () => {
     setError(null);
@@ -109,7 +118,7 @@ export function VoiceCard({
   const remove = useCallback(() => {
     Alert.alert(
       'Delete your voiceprint?',
-      'It is removed completely, not archived. You can enrol again at any time.',
+      'It is removed completely. Audaxity will ask you whose each promise is, and yes in a talk will need a tap. You can set it up again at any time.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -132,7 +141,8 @@ export function VoiceCard({
 
   const enrolled = status?.enrolled === true;
   const trusted = status?.verification_trustworthy === true;
-  const busy = enrol.isPending || forget.isPending || recording;
+  const busy = enrol.isPending || forget.isPending || sample.isPending || recording;
+  const quality = status?.quality ?? '';
 
   return (
     <Card>
@@ -143,15 +153,17 @@ export function VoiceCard({
             loading
               ? 'checking'
               : !enrolled
-                ? 'not enrolled'
-                : trusted
-                  ? 'enrolled'
-                  : 'enrolled, not in use'
+                ? 'not set up'
+                : !trusted
+                  ? 'saved, not in use'
+                  : quality
+                    ? { strong: 'strong', fair: 'fair', weak: 'weak' }[quality]
+                    : 'set up'
           }
           color={
             !enrolled
               ? colors.border
-              : trusted
+              : trusted && quality !== 'weak'
                 ? colors.success
                 : colors.warning
           }
@@ -200,6 +212,9 @@ export function VoiceCard({
             {Math.round(status?.total_seconds ?? 0)}s · other voices known:{' '}
             {status?.others_enrolled ?? 0}
           </Text>
+          {status?.advice ? (
+            <Text style={[type.dim, { marginTop: space.sm }]}>{status.advice}</Text>
+          ) : null}
         </View>
       ) : (
         <View style={{ marginTop: space.md }}>
@@ -226,18 +241,15 @@ export function VoiceCard({
       <Row style={{ marginTop: space.md, gap: space.sm, flexWrap: 'wrap' }}>
         {enrolled ? (
           <>
+            {/* Another room, or a headset: each one makes it harder to
+                mistake somebody else for you. */}
             <Button
-              title="Delete voiceprint"
+              title={recording ? 'Stop' : sample.isPending ? 'Adding…' : 'Add a recording'}
               variant="secondary"
-              onPress={remove}
-              disabled={busy}
+              onPress={() => void (recording ? stopClip() : startClip())}
+              disabled={sample.isPending || forget.isPending}
             />
-            <Button
-              title="Re-enrol"
-              variant="ghost"
-              onPress={remove}
-              disabled={busy}
-            />
+            <Button title="Delete my voice" variant="ghost" onPress={remove} disabled={busy} />
           </>
         ) : (
           <>

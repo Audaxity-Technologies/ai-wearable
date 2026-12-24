@@ -1,13 +1,18 @@
 """The live conversation socket. See `services/live.py`.
 
-The first frame is JSON with the access token, and nothing else is accepted
-until it has been checked. Not in the URL, where a token would be written to
+The first frame is JSON with the access token, and the unlock token when the
+privacy lock is on. Nothing else is accepted until both have been checked. Not in the URL, where a token would be written to
 every access log on the way.
 
-Then, phone to server: binary 16 kHz mono PCM, and `{"type": "done"}`.
+Then, phone to server: binary 16 kHz mono PCM, and JSON - `done`, `tap` (Yes or
+No on the card), `unlock` (a new unlock token, after a voice that was not the
+owner's).
 Server to phone: binary 24 kHz mono PCM to play, and JSON - `ready`,
 `transcript`, `working`, `sources`, `interrupted`, `turn_complete`, `ended`,
-`error`.
+`offer` (what is being agreed to), `decided`, `who`, `vouched`, `error`.
+
+`"can": ["approvals"]` in the first frame says the app can show and carry out a
+spoken approval; `"about": "approvals"` starts with what is waiting.
 """
 
 from __future__ import annotations
@@ -39,10 +44,20 @@ async def live(socket: WebSocket) -> None:
             await asyncio.wait_for(socket.receive_text(), HANDSHAKE_SECONDS)
         )
         user = await container.auth_service.user_from_token(str(opening["token"]))
+        unlock = opening.get("unlock")
     except WebSocketDisconnect:
         return
     except Exception:  # noqa: BLE001 - one answer for every reason
         await socket.close(REFUSED, "Sign in to continue.")
+        return
+
+    lock = container.lock_service
+
+    async def still_open() -> bool:
+        return not await lock.enabled(user.id) or bool(await lock.check(user.id, unlock))
+
+    if not await still_open():
+        await socket.close(REFUSED, "Audaxity is locked.")
         return
 
     service = container.live_service
@@ -63,7 +78,11 @@ async def live(socket: WebSocket) -> None:
             await socket.send_text(json.dumps(message, ensure_ascii=False))
 
     try:
-        await service.converse(user, receive, send)
+        await service.converse(
+            user, receive, send, still_open=still_open,
+            may_decide="approvals" in (opening.get("can") or []),
+            go_through=opening.get("about") == "approvals",
+        )
         await socket.close()
     except AlreadyTalking:
         await socket.close(REFUSED, "You already have a live conversation open.")

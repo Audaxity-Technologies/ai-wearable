@@ -121,6 +121,8 @@ class SpeakerResult(BaseModel):
     #: (it is kept a few days) or the line is too short; the label stays.
     learned: bool
     detail: str = ""
+    #: Lines relabelled: more than one when the whole voice was named.
+    lines: int = 1
 
 
 @router.post(
@@ -179,17 +181,9 @@ async def set_speaker(
         except ValidationError as exc:
             detail = str(exc)
 
-    row.speaker_person_id = speaker
-    row.touch()
-    await container.utterances_repo.put(row)
-    if segment is not None:
-        for span in segment.spans:
-            if (
-                abs(span.start_s - row.offset_start_s) < 0.01
-                and span.text.strip() == row.text
-            ):
-                span.speaker, span.speaker_score = speaker, None
-        segment.touch()
-        await container.segments_repo.put(segment)
+    lines = await container.correction_service.set_speaker(row, speaker)
+    row = await container.utterances_repo.get(utterance_id) or row
     (named,) = await _named([row], people, user_id)
-    return SpeakerResult(utterance=named, learned=learned, detail=detail)
+    return SpeakerResult(
+        utterance=named, learned=learned, detail=detail, lines=lines
+    )

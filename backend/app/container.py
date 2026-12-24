@@ -77,7 +77,30 @@ from app.services.voice.factory import build_speaker_embedding_driver
 from app.services.transcription.base import TranscriptionDriver
 from app.services.transcription.factory import build_transcription_driver
 from app.services.speech.factory import build_speech_driver
+from app.models.lock import LockState
+from app.repositories.private import HidingRepository, PrivateIndex
+from app.services.lock import LockService
+from app.services.correction import CorrectionService
 from app.services.speech.service import SpeechService
+
+
+#: Collections that hold, or quote, what was said in a conversation.
+#: `tests/test_lock.py` fails when a new collection is on neither list.
+HIDEABLE = frozenset(
+    {
+        "sessions", "segments", "utterances", "analyses", "memories", "tasks",
+        "actions", "notices", "chat_threads", "experiences", "profile",
+        "routines", "saved", "people",
+    }
+)
+NOT_HIDEABLE = frozenset(
+    {
+        "jobs", "rejections", "graph_edges", "loop_reviews", "users", "devices",
+        "google_accounts", "voice_profiles", "profile_state",
+        "consolidation", "feedback", "preferences", "usage_days",
+        "activity_days", "survey_answers", "locks",
+    }
+)
 
 
 @dataclass(slots=True)
@@ -128,6 +151,9 @@ class Container:
     voice_service: VoiceService
     person_service: PersonService
     utterance_service: UtteranceService
+    correction_service: CorrectionService
+    lock_service: LockService
+    private_index: PrivateIndex
     #: `None` when `embedding_provider` is "none": keyword retrieval only.
     vectors: VectorIndex | PgVectorIndex | None
     #: Set when records or vectors are in Postgres; health reports it.
@@ -187,12 +213,26 @@ def build_container(
             built = PostgresRepository(postgres, name, model, cipher=sealed)
         else:
             built = JsonRepository(settings.store_dir / f"{name}.json", model, cipher=sealed)
+        # The registry holds the store itself: erasing and exporting an
+        # account must reach what every screen leaves out.
         collections[name] = built
+        if index is not None and name in HIDEABLE:
+            return HidingRepository(built, name, index)
         return built
 
     repo_cipher = cipher
+    index: PrivateIndex | None = None
 
-    sessions_repo: Repository[Session] = repo("sessions", Session)
+    lock_service = LockService(
+        locks=repo("locks", LockState), secret=settings.jwt_secret
+    )
+    private_index = PrivateIndex(
+        sessions=repo("sessions", Session), lock_on=lock_service.enabled
+    )
+    index = private_index
+    sessions_repo: Repository[Session] = HidingRepository(
+        collections["sessions"], "sessions", private_index
+    )
     segments_repo: Repository[Segment] = repo("segments", Segment)
     jobs_repo: Repository[Job] = repo("jobs", Job)
     analyses_repo: Repository[ConversationAnalysis] = repo("analyses", ConversationAnalysis)
@@ -372,6 +412,10 @@ def build_container(
         retrieval=retrieval_service,
         tasks=tasks_repo,
         actions=actions_repo,
+        approvals=approval_service,
+        task_service=task_service,
+        voice=voice_service,
+        lock=lock_service,
     )
     notice_service = NoticeService(
         notices=repo("notices", Notice), sessions=sessions_repo
@@ -388,6 +432,7 @@ def build_container(
         tasks=task_service,
         actions=approval_service,
         push=push_driver,
+        lock=lock_service,
         insights=insight_service,
     )
 
@@ -487,6 +532,19 @@ def build_container(
         voice_service=voice_service,
         person_service=person_service,
         utterance_service=utterance_service,
+        lock_service=lock_service,
+        private_index=private_index,
+        correction_service=CorrectionService(
+            sessions=sessions_repo,
+            segments=segments_repo,
+            analyses=analyses_repo,
+            utterances=utterances_repo,
+            tasks=tasks_repo,
+            actions=actions_repo,
+            engine=action_engine,
+            memory=memory_service,
+            people=person_service,
+        ),
         chat_threads_repo=chat_threads_repo,
         postgres=postgres,
         collections=collections,

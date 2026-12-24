@@ -19,6 +19,7 @@ import {
   useVoiceStatus,
 } from '@/api/hooks';
 import { phone } from '@/../modules/phone-actions';
+import { useLock } from '@/store/lock';
 import { useSession } from '@/store/session';
 import { AudaxityApi } from '@/api/client';
 import { requestPlacePermission } from '@/recording/place';
@@ -47,6 +48,8 @@ export default function SettingsScreen() {
   const api = useApi();
   const account = useSession((s) => s.account);
   const signOut = useSession((s) => s.signOut);
+  const lockOn = useLock((s) => s.on);
+  const fingerprint = useLock((s) => s.fingerprint);
   const google = useGoogleStatus();
   const voice = useVoiceStatus();
   const [briefingTime, setBriefingTime] = useState('07:00');
@@ -123,6 +126,24 @@ export default function SettingsScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView contentContainerStyle={styles.container}>
+          {account ? (
+            <Card>
+              <NavRow
+                title="Privacy lock"
+                detail={
+                  !lockOn
+                    ? 'Off. Anyone with this phone unlocked can open Audaxity'
+                    : fingerprint
+                      ? 'On. Opens with your fingerprint or PIN'
+                      : 'On. Opens with your PIN'
+                }
+                icon="lock"
+                tint={lockOn ? colors.mint : colors.butter}
+                onPress={() => router.push('/privacy')}
+              />
+            </Card>
+          ) : null}
+
           <Card>
             <Text style={type.heading}>Server</Text>
             <Text style={[type.dim, { marginTop: space.xs }]}>

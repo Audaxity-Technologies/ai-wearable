@@ -298,6 +298,16 @@ class AnalysisItem(BaseModel):
     #: detection in memory when the wording differs from the original.
     supersedes: str | None = None
 
+    # --- whose it is, decided by `services/attribution.py`, not the model ---
+
+    #: What the model wrote ("self" = whoever was speaking), kept so the
+    #: decision can be made again when the user corrects who spoke a line.
+    raw_owner: str | None = None
+    owner_evidence: str | None = None
+    owner_candidates: list[str] = Field(default_factory=list)
+    #: The voice tag of the line: "You", a name, "Speaker 2", or None.
+    said_by: str | None = None
+
     @property
     def is_actionable(self) -> bool:
         return self.act in ACTIONABLE_ACTS

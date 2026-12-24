@@ -23,6 +23,20 @@ interface PhoneActionsModule {
   openWhatsApp(text: string): boolean;
   openEmail(subject: string, body: string): boolean;
   openAppSettings(): boolean;
+  copyText(text: string): void;
+  /** `path` is a plain file path inside the app's own storage. */
+  writePdf(path: string, title: string, text: string): Promise<void>;
+  /** `uri` is a content:// address. False when nothing can take the file. */
+  shareFile(uri: string, mime: string, title: string): boolean;
+  fingerprintState(): 'ready' | 'none' | 'unavailable';
+  hasFingerprintKey(): boolean;
+  forgetFingerprintKey(): void;
+  /** Makes the key and returns its public half, base64. */
+  makeFingerprintKey(): Promise<string>;
+  /** Asks for the finger. Rejects with `code`: cancelled, blocked, changed. */
+  signWithFingerprint(challenge: string, title: string): Promise<string>;
+  /** Blank in recent apps; no screenshots. */
+  hideScreen(on: boolean): boolean;
   watchNotices(baseUrl: string, token: string): void;
   stopNotices(): void;
   checkNotices(): Promise<number>;

@@ -83,6 +83,21 @@ def assert_transition(current: ActionStatus, target: ActionStatus) -> None:
         )
 
 
+class CarryState(StrEnum):
+    """Setting the alarm happens on the phone, after the approval.
+
+    An alarm in the clock app cannot be read back or removed by us, so doing
+    it twice is worse than asking. The phone therefore claims it once. If it
+    then says nothing, nobody knows whether the alarm exists, and the app
+    asks the user instead of setting another.
+    """
+
+    NONE = "none"
+    WAITING = "waiting"
+    CLAIMED = "claimed"
+    DONE = "done"
+
+
 class ActionEvent(BaseModel):
     at: dt.datetime
     event: str
@@ -124,6 +139,13 @@ class Action(StoredModel):
     idempotency_key: str | None = None
 
     history: list[ActionEvent] = Field(default_factory=list)
+
+    #: Approved by voice, so there was no tap for the phone to act on: it has
+    #: to come and get it. See `ApprovalService.claim`.
+    carry: CarryState = CarryState.NONE
+    carry_claimed_at: dt.datetime | None = None
+    #: What the phone said it did, in its own words.
+    carry_result: str | None = None
 
     @property
     def is_pending(self) -> bool:

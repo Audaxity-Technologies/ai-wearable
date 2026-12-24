@@ -9,7 +9,7 @@ commitment.
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from zoneinfo import ZoneInfo
 
 from app.core.identity import canonical_description
@@ -18,6 +18,8 @@ from app.core.logging import get_logger, log_event
 from app.core.text import normalise
 from app.core.time_utils import utc_now
 from app.models.analysis import (
+    OWNER_GROUP,
+    OWNER_SELF,
     OWNER_UNKNOWN,
     ACTIONABLE_ACTS,
     AnalysisItem,
@@ -27,8 +29,14 @@ from app.models.analysis import (
 from app.models.domain import Session
 from app.models.people import AttributionQuality, LabelMeans
 from app.models.tasks import Task, TaskStatus
-from app.services.loops import OpenLoopLedger, build_ledger
-from app.services.attribution import OwnerEvidence, resolve_owner
+from app.services.loops import (
+    LoopSide,
+    OpenLoopLedger,
+    build_ledger,
+    classify,
+    classify_person,
+)
+from app.services.attribution import OwnerEvidence, resolve_owner, said_by
 from app.services.dedupe import content_words, dates_agree, same_commitment
 from app.services.people import PersonService
 from app.repositories.base import Repository
@@ -56,6 +64,19 @@ def task_dedupe_key(title: str, owner: str, project: str | None) -> str:
         f"|{canonical_description(title)}"
         f"|{normalise(owner)}"
     )
+
+
+def _different_people(left: str, right: str, me: Collection[str]) -> bool:
+    """Whether two owners are certainly two people.
+
+    "I'll send the report" from the user and from their professor are two
+    promises, however alike the words. An unknown owner could be either, so
+    it stays mergeable: a later mention settling who is the normal case.
+    """
+    a, b = (
+        OWNER_SELF if normalise(o) in me else normalise(o) for o in (left, right)
+    )
+    return a != b and not {a, b} & {OWNER_UNKNOWN, OWNER_GROUP, ""}
 
 
 class TaskService:
@@ -91,6 +112,11 @@ class TaskService:
             if not task.is_open and session.id in task.source_session_ids
         ]
         touched: list[Task] = []
+        me = (
+            {normalise(n) for n in await self._people.self_names(session.user_id)}
+            if self._people is not None
+            else set()
+        )
 
         for item in analysis.items:
             if item.act not in ACTIONABLE_ACTS:
@@ -117,7 +143,7 @@ class TaskService:
             # settles (see `_merge`).
             current = self._superseded_open_task(item, existing)
             if current is None:
-                current = self._same_thing_already_open(item, existing)
+                current = self._same_thing_already_open(item, existing, me)
             if current is None:
                 # The exact-title path, kept for titles that reduce to no
                 # content words at all ("remind me tomorrow"), which the
@@ -155,6 +181,7 @@ class TaskService:
                 task.owner_person_id = person_id
                 task.owner_evidence = evidence.value
                 task.owner_candidates = candidates
+                task.said_by = said_by(item, session)
                 await self._tasks.put(task)
                 by_key[key] = task
                 touched.append(task)
@@ -348,7 +375,7 @@ class TaskService:
 
     @staticmethod
     def _same_thing_already_open(
-        item: AnalysisItem, existing: list[Task]
+        item: AnalysisItem, existing: list[Task], me: Collection[str] = ()
     ) -> Task | None:
         """An open task that is this same commitment, phrased differently.
 
@@ -367,7 +394,7 @@ class TaskService:
         instead of chaining through a series of near-matches.
         """
         for task in sorted(existing, key=lambda t: t.created_at):
-            if not task.is_open:
+            if not task.is_open or _different_people(item.owner, task.owner, me):
                 continue
             if same_commitment(
                 item.title,
@@ -545,6 +572,21 @@ class TaskService:
             return utc_now().astimezone(ZoneInfo(task.tz)).date()
         except Exception:  # pragma: no cover - defensive, tz validated on write
             return utc_now().date()
+
+    async def sides(self, user_id: str, tasks: Sequence[Task]) -> dict[str, LoopSide]:
+        """Whose each task is, by the same rule as the open-loops ledger."""
+        if self._people is None:
+            return {t.id: classify(t.owner, ()) for t in tasks}
+        people = {}
+        for person in await self._people.list_people(user_id):
+            for key in (person.id, *person.merged_from):
+                people[key] = person
+        me = await self._people.self_names(user_id)
+        return {
+            t.id: classify_person(people.get(t.owner_person_id or ""))
+            or classify(t.owner, me)
+            for t in tasks
+        }
 
     def is_overdue(self, task: Task) -> bool:
         return task.is_overdue(self._today(task))

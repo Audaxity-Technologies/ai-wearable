@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 from app.core.errors import NotFoundError, ValidationError
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now
@@ -23,6 +25,7 @@ from app.models.voice import (
     VoiceStatus,
 )
 from app.repositories.base import Repository
+from app.services.voice.speakers import VOICE_PREFIX
 from app.services.voice.base import SpeakerEmbeddingDriver
 
 logger = get_logger(__name__)
@@ -63,12 +66,70 @@ SPEAKER_MARGIN = 0.05
 #: A learned voiceprint keeps adapting: past this many lines, each new line
 #: still moves it as much as the 20th did.
 MAX_LEARNED_WEIGHT = 20
+#: Telling unnamed voices apart within one conversation. Joining needs
+#: near-certainty and so does starting a new voice: in between, the line is
+#: "someone else" without a number, because a wrong join puts one person's
+#: words in another's mouth and a wrong split only costs a second tap.
+#:
+#: Measured with this model on five synthetic voices, through a simulated
+#: phone line with room noise: one voice against itself 0.65 and up, two
+#: voices 0.48 and below nineteen times in twenty, 0.64 at worst.
+SAME_VOICE = 0.60
+NEW_VOICE_BELOW = 0.48
+#: A new voice must be heard for this long, or a cough becomes a person.
+NEW_VOICE_SECONDS = 1.8
+MAX_UNNAMED_VOICES = 6
+#: Conversations whose unnamed voices are held at once (memory only).
+MAX_HELD_CONVERSATIONS = 50
 SELF_SPEAKER = "self"
 OTHER_SPEAKER = "other"
 #: Long spans are embedded whole only up to this; beyond it, the middle.
 #: Long stretches are where a second voice is likeliest to creep in.
 MAX_CLIP_SECONDS = 12.0
 _RATE = 16_000
+
+#: Loudness of a usable clip, as a share of full scale (RMS of 16-bit audio).
+#: Below the first it is a whisper across the room; a clip this flattened by
+#: clipping has lost the detail a voiceprint is made of.
+QUIET_RMS = 0.006
+CLIPPED_SHARE = 0.02
+#: Mean similarity between one person's clips. Under the lowest they are not
+#: one voice, or not a voice at all, and a print made of them is worse than
+#: none: it would sit between two people and match either.
+SAME_PERSON_AT_LEAST = 0.35
+FAIR_AT = 0.50
+STRONG_AT = 0.62
+
+
+def clip_problem(samples) -> str | None:  # noqa: ANN001
+    """Why this recording cannot be learned from, said to the speaker."""
+    size = getattr(samples, "size", 0)
+    if not size:
+        return "We could not hear anything. Please record again."
+    loud = np.abs(np.asarray(samples, dtype=np.float64)) / 32768.0
+    if float(np.sqrt(np.mean(loud**2))) < QUIET_RMS:
+        return "That was too quiet. Hold the phone closer and try again."
+    if float(np.mean(loud > 0.99)) > CLIPPED_SHARE:
+        return "That was too loud and distorted. Move the phone a little away."
+    return None
+
+
+def _agreement(embeddings: list[list[float]]) -> float:
+    pairs = [
+        cosine(a, b)
+        for i, a in enumerate(embeddings)
+        for b in embeddings[i + 1 :]
+    ]
+    return sum(pairs) / len(pairs) if pairs else 1.0
+
+
+class _UnnamedVoice:
+    """One unnamed voice while its conversation is processed. Never stored."""
+
+    __slots__ = ("number", "centroid", "weight")
+
+    def __init__(self, number: int, centroid: list[float]) -> None:
+        self.number, self.centroid, self.weight = number, centroid, 1
 
 
 def _slice(samples, start_s: float, end_s: float):  # noqa: ANN001, ANN202
@@ -106,6 +167,11 @@ class VoiceService:
     ) -> None:
         self._profiles = profiles
         self._driver = driver
+        # Voices nobody has named, by conversation, for as long as that
+        # conversation is being transcribed. In memory only and dropped by
+        # `end_conversation`: a kept voiceprint of a person who never agreed
+        # to one is exactly what this feature promises not to have.
+        self._unnamed: dict[str, list[_UnnamedVoice]] = {}
 
     @property
     def default_thresholds(self) -> tuple[float, float]:
@@ -134,7 +200,13 @@ class VoiceService:
         return owner, people
 
     async def label_spans(
-        self, user_id: str, audio: bytes, spans: list[TranscriptSpan]
+        self,
+        user_id: str,
+        audio: bytes,
+        spans: list[TranscriptSpan],
+        *,
+        conversation: str | None = None,
+        voices_used: int = 0,
     ) -> list[TranscriptSpan]:
         """Mark each span with who said it, by voice. Never raises.
 
@@ -142,6 +214,11 @@ class VoiceService:
         beats every known person; a known person likewise. Confidently
         nobody known is "other". Anything in between stays None: a wrong
         "you said this" credits someone else's promise to the user.
+
+        With a `conversation`, the lines that are nobody known are also told
+        apart from each other ("voice:1", "voice:2"). `voices_used` is the
+        highest number that conversation already has, so numbering carries
+        on after a restart instead of handing one number to two people.
         """
         if not spans or not self.can_label:
             return spans
@@ -175,11 +252,62 @@ class VoiceService:
                 span.speaker, span.speaker_score = who, round(best, 3)
                 labelled += 1
             elif best < other_below:
-                span.speaker, span.speaker_score = OTHER_SPEAKER, round(best, 3)
+                unnamed = (
+                    self._unnamed_voice(
+                        conversation, embedding, span.end_s - span.start_s, voices_used
+                    )
+                    if conversation
+                    else None
+                )
+                span.speaker = unnamed or OTHER_SPEAKER
+                span.speaker_score = round(best, 3)
                 labelled += 1
         # Counts only: who said what is the user's, not the log's.
         log_event(logger, "voice.labelled", spans=len(spans), labelled=labelled)
         return spans
+
+    def _unnamed_voice(
+        self, conversation: str, embedding: list[float], seconds: float, used: int
+    ) -> str | None:
+        """Which unnamed voice of this conversation this is, if it is clear."""
+        voices = self._unnamed.get(conversation)
+        if voices is None:
+            while len(self._unnamed) >= MAX_HELD_CONVERSATIONS:
+                self._unnamed.pop(next(iter(self._unnamed)))
+            voices = self._unnamed[conversation] = []
+        scored = sorted(
+            ((cosine(v.centroid, embedding), v) for v in voices),
+            key=lambda pair: -pair[0],
+        )
+        best = scored[0][0] if scored else -1.0
+        runner_up = scored[1][0] if len(scored) > 1 else -1.0
+        if best >= SAME_VOICE and best - runner_up >= SPEAKER_MARGIN:
+            voice = scored[0][1]
+            voice.centroid = _centroid(
+                [[x * voice.weight for x in voice.centroid], embedding]
+            )
+            voice.weight = min(voice.weight + 1, MAX_LEARNED_WEIGHT)
+            return f"{VOICE_PREFIX}{voice.number}"
+        if (
+            best < NEW_VOICE_BELOW
+            and seconds >= NEW_VOICE_SECONDS
+            and len(voices) < MAX_UNNAMED_VOICES
+        ):
+            number = max([used, *(v.number for v in voices)]) + 1
+            voices.append(_UnnamedVoice(number, embedding))
+            return f"{VOICE_PREFIX}{number}"
+        return None
+
+    def end_conversation(self, conversation: str) -> None:
+        """Forget the unnamed voices of a finished conversation."""
+        self._unnamed.pop(conversation, None)
+
+    async def knows_owner(self, user_id: str) -> bool:
+        """Whether a line could be told to be, or not be, the user's."""
+        if not self.can_label:
+            return False
+        owner, _ = await self._prints(user_id)
+        return owner is not None
 
     async def learn(
         self,
@@ -264,7 +392,10 @@ class VoiceService:
                 ),
             )
         stale = profile.model_id != self._driver.model_id
+        quality, advice = ("", "") if stale else self._quality(profile)
         return VoiceStatus(
+            quality=quality,
+            advice=advice,
             enrolled=not stale,
             clip_count=profile.clip_count,
             total_seconds=profile.total_seconds,
@@ -314,7 +445,9 @@ class VoiceService:
             )
 
         embeddings: list[list[float]] = []
-        for clip in clips:
+        for number, clip in enumerate(clips, 1):
+            if problem := await self._problem_with(clip.audio):
+                raise ValidationError(f"Recording {number}: {problem}")
             try:
                 embedding = await self._driver.embed(
                     clip.audio, mime_type=clip.mime_type
@@ -333,8 +466,15 @@ class VoiceService:
                 "The voice model returned inconsistent voiceprints."
             )
 
+        agreement = _agreement(embeddings)
+        if self.can_label and agreement < SAME_PERSON_AT_LEAST:
+            raise ValidationError(
+                "The recordings did not sound like the same person. Please "
+                "record all of them yourself, somewhere quiet."
+            )
         centroid = _centroid(embeddings)
         profile = VoiceProfile(
+            agreement=round(agreement, 3),
             id=user_id,
             user_id=user_id,
             centroid=centroid,
@@ -356,6 +496,71 @@ class VoiceService:
             model=self._driver.model_id,
         )
         return await self.status(user_id)
+
+    async def _problem_with(self, audio: bytes) -> str | None:
+        """Checks the sound itself. Only where the driver can decode it."""
+        if not self.can_label:
+            return None
+        try:
+            samples = await self._driver.decode(audio)  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001 - reported by the embedding step
+            return None
+        return clip_problem(samples)
+
+    async def add_sample(
+        self, user_id: str, audio: bytes, *, mime_type: str, duration_s: float
+    ) -> VoiceStatus:
+        """Teach the user's voiceprint one more place or mood.
+
+        A print made in one quiet room is weakest exactly where it is needed:
+        outside, on a call, with a cold. The new clip must already sound like
+        the user, or a borrowed phone could slowly become somebody else.
+        """
+        profile = await self._profiles.get(user_id)
+        if (
+            profile is None
+            or not profile.is_usable
+            or profile.model_id != self._driver.model_id
+        ):
+            raise ValidationError("Set up your voice first.")
+        if problem := await self._problem_with(audio):
+            raise ValidationError(problem)
+        try:
+            embedding = await self._driver.embed(audio, mime_type=mime_type)
+        except Exception as exc:
+            raise ValidationError(f"That could not be processed: {exc}") from exc
+        _, other_below = profile.thresholds(self.default_thresholds)
+        similarity = cosine(profile.centroid, embedding)
+        if similarity < other_below:
+            raise ValidationError(
+                "That did not sound like you, so it was not added. If you have "
+                "a cold or are somewhere loud, try again later."
+            )
+        weight = min(profile.clip_count, MAX_LEARNED_WEIGHT)
+        profile.centroid = _centroid(
+            [[v * weight for v in profile.centroid], embedding]
+        )
+        if profile.agreement is not None:
+            profile.agreement = round(
+                (profile.agreement * weight + similarity) / (weight + 1), 3
+            )
+        profile.clip_count += 1
+        profile.total_seconds = round(profile.total_seconds + duration_s, 2)
+        profile.touch()
+        await self._profiles.put(profile)
+        log_event(logger, "voice.sample_added", clips=profile.clip_count)
+        return await self.status(user_id)
+
+    @staticmethod
+    def _quality(profile: VoiceProfile) -> tuple[str, str]:
+        agreement = profile.agreement
+        if agreement is not None and agreement < FAIR_AT:
+            return "weak", "Record again somewhere quiet, holding the phone close."
+        if (
+            agreement is None or agreement >= STRONG_AT
+        ) and profile.clip_count >= MIN_ENROLMENT_CLIPS + 1:
+            return "strong", ""
+        return "fair", "Add a sample somewhere you often talk, like a cafe or a call."
 
     # --- verification ---------------------------------------------------
 

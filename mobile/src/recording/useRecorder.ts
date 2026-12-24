@@ -42,9 +42,9 @@ import {
  * Whether the server has refused this segment for good.
  *
  * A 4xx means the request itself is wrong, and sending the identical bytes
- * again cannot change the answer. Two exceptions are genuinely retryable
- * and must not be discarded: 408 (timeout) and 429 (rate limited), which
- * say "later", not "never".
+ * again cannot change the answer. Four mean "later", not "never", and must
+ * not be discarded: 401 (sign in again), 408 (timeout), 423 (locked) and
+ * 429 (rate limited).
  *
  * Anything else - a network error, a 5xx - is treated as transient, which
  * is the safe direction: a segment wrongly kept is retried, while a segment
@@ -52,7 +52,7 @@ import {
  */
 function permanentlyRejected(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false;
-  if (error.status === 408 || error.status === 429) return false;
+  if ([401, 408, 423, 429].includes(error.status)) return false;
   return error.status >= 400 && error.status < 500;
 }
 

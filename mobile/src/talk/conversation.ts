@@ -19,10 +19,32 @@ export interface Talk {
   sources: AskSource[];
   /** A reminder was put in Approvals during this talk. */
   proposed: boolean;
+  /** What is being asked for a yes right now. */
+  offer: Offer | null;
+  /** What was last settled, until the next thing is asked. */
+  decided: Decided | null;
+  /** A voice that is not the owner's asked for something private. */
+  who: boolean;
   /** Why it ended, when that needs saying. */
   note: string | null;
   /** The next words start a new bubble. */
   fresh: boolean;
+}
+
+type Decision = 'approve' | 'remove' | 'done';
+
+export interface Offer {
+  offer: string;
+  /** `tap`: saying it is not enough this time. */
+  state: 'ask' | 'tap';
+  decision: Decision;
+  items: { title: string; when: string | null }[];
+}
+
+export interface Decided {
+  decision: Decision;
+  done: string[];
+  failed: string[];
 }
 
 export type Message =
@@ -33,11 +55,16 @@ export type Message =
   | { type: 'sources'; sources: AskSource[] }
   | { type: 'interrupted' }
   | { type: 'turn_complete' }
+  | (Omit<Offer, 'state'> & { type: 'offer'; state: 'ask' | 'tap' | 'gone' })
+  | (Decided & { type: 'decided'; offer: string })
+  | { type: 'who' }
+  | { type: 'vouched' }
   | { type: 'ended'; reason: string }
   | { type: 'closed'; why: string; detail?: string };
 
 export const EMPTY: Talk = {
   phase: 'idle', lines: [], sources: [], proposed: false, note: null, fresh: true,
+  offer: null, decided: null, who: false,
 };
 
 const ENDINGS: Record<string, string> = {
@@ -50,6 +77,7 @@ const ENDINGS: Record<string, string> = {
   speaker: 'The speaker could not be opened.',
   interrupted: 'Ended because a call or another app took the sound.',
   background: 'Ended because you left the app.',
+  locked: 'Ended because Audaxity was locked.',
 };
 
 export function step(talk: Talk, message: Message): Talk {
@@ -91,17 +119,56 @@ export function step(talk: Talk, message: Message): Talk {
     case 'interrupted':
     case 'turn_complete':
       return { ...talk, phase: 'listening', fresh: true };
+    case 'offer':
+      if (message.state === 'gone') {
+        return talk.offer?.offer === message.offer ? { ...talk, offer: null } : talk;
+      }
+      return {
+        ...talk,
+        decided: null,
+        offer: {
+          offer: message.offer,
+          state: message.state,
+          decision: message.decision,
+          items: message.items,
+        },
+      };
+    case 'decided':
+      return {
+        ...talk,
+        offer: talk.offer?.offer === message.offer ? null : talk.offer,
+        // Settled in the talk, so it is not waiting in Approvals.
+        proposed: message.done.length > 0 ? false : talk.proposed,
+        decided: { decision: message.decision, done: message.done, failed: message.failed },
+      };
+    case 'who':
+      return { ...talk, who: true };
+    case 'vouched':
+      return { ...talk, who: false };
     case 'ended':
-      return { ...talk, phase: 'ended', note: ENDINGS[message.reason] ?? talk.note };
+      return { ...talk, offer: null, who: false, phase: 'ended', note: ENDINGS[message.reason] ?? talk.note };
     case 'closed':
       return {
         ...talk,
+        // A question nobody answered comes to nothing.
+        offer: null,
+        who: false,
         phase: 'ended',
         note: talk.note ?? (message.detail || ENDINGS[message.why]) ?? null,
       };
     default:
       return talk;
   }
+}
+
+/** The first message: who this is, and what this app knows how to do. */
+export function opening(token: string, unlock: string | null, about?: string): string {
+  return JSON.stringify({
+    token,
+    ...(unlock ? { unlock } : {}),
+    can: ['approvals'],
+    ...(about ? { about } : {}),
+  });
 }
 
 /** http://host/x -> ws://host/x/v1/live */

@@ -47,6 +47,8 @@ export interface SessionSummary {
   places?: SessionPlace[];
   /** Who the user said was here. Presence, not authorship. */
   participants?: Participation[];
+  /** Hidden from everything but the private list. */
+  private?: boolean;
 }
 
 export interface TranscriptSpan {
@@ -233,6 +235,10 @@ export interface TaskResponse {
   owner_evidence: OwnerEvidence;
   /** Non-empty only for `unresolved_speaker`: who it could have been. */
   owner_candidates: string[];
+  /** Whose it is. Absent from an older server. */
+  side?: 'mine' | 'shared' | 'theirs' | 'unattributed';
+  /** Whose words it came from, when that was heard. `self` is the user. */
+  said_by?: string | null;
 }
 
 export type ActionType = 'reminder' | 'calendar_event' | 'task' | 'email_draft' | 'message';
@@ -262,6 +268,23 @@ export interface ActionResponse {
   rejection_reason: string | null;
   execution_result: string | null;
   history: { at: string; event: string; detail: string | null }[];
+  /** Approved out loud: has a phone set it? `claimed` = began, never said. */
+  carry?: 'none' | 'waiting' | 'claimed' | 'done';
+  carry_result?: string | null;
+}
+
+/** The privacy lock, as the server sees it. */
+export interface LockStatus {
+  enabled: boolean;
+  unlocked: boolean;
+  after_seconds: number;
+  /** This phone's fingerprint is set up. */
+  biometric: boolean;
+  pin_off: boolean;
+  wait_seconds: number;
+  /** Wrong tries since it was last opened. */
+  failed_since: number;
+  private_conversations: number;
 }
 
 export type FeedbackTarget = 'answer' | 'draft';
@@ -457,6 +480,9 @@ export interface VoiceStatus {
   verification_trustworthy: boolean;
   detail: string;
   others_enrolled: number;
+  quality?: '' | 'strong' | 'fair' | 'weak';
+  /** What would make it better, in one sentence. */
+  advice?: string;
 }
 
 export interface SpeakerMatch {
@@ -1083,4 +1109,6 @@ export interface SpeakerResult {
   utterance: UtteranceRow;
   learned: boolean;
   detail: string;
+  /** Lines relabelled: more than one when the whole voice was named. */
+  lines?: number;
 }

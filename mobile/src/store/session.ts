@@ -11,6 +11,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect, useState } from 'react';
 import { create } from 'zustand';
 
+import { useLock } from './lock';
+
 const STORAGE_KEY = 'audaxity.session.v1';
 
 export interface Account {
@@ -62,6 +64,8 @@ export const useSession = create<SessionState>((set, get) => ({
 
   signOut: async () => {
     set({ token: null, account: null });
+    // The lock belongs to the account, not to the phone.
+    useLock.getState().forget();
     try {
       await AsyncStorage.removeItem(STORAGE_KEY);
     } catch {

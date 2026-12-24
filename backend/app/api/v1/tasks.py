@@ -9,6 +9,7 @@ from fastapi import APIRouter, Query
 from app.api.deps import (
     ApprovalServiceDep,
     AuthServiceDep,
+    ContainerDep,
     CurrentUserId,
     ReviewServiceDep,
     TaskServiceDep,
@@ -49,9 +50,12 @@ async def list_tasks(
         overdue_only=overdue,
         needs_clarification_only=needs_clarification,
     )
+    sides = await service.sides(user_id, tasks)
     return TaskList(
         tasks=[
-            TaskResponse.from_domain(task, overdue=service.is_overdue(task))
+            TaskResponse.from_domain(
+                task, overdue=service.is_overdue(task), side=sides[task.id]
+            )
             for task in tasks
         ],
         total=len(tasks),
@@ -170,7 +174,10 @@ async def get_task(
     task_id: str, service: TaskServiceDep, user_id: CurrentUserId
 ) -> TaskResponse:
     task = await service.get(task_id, user_id=user_id)
-    return TaskResponse.from_domain(task, overdue=service.is_overdue(task))
+    side = (await service.sides(user_id, [task]))[task.id]
+    return TaskResponse.from_domain(
+        task, overdue=service.is_overdue(task), side=side
+    )
 
 
 @router.patch(
@@ -183,6 +190,7 @@ async def update_task(
     body: UpdateTaskRequest,
     service: TaskServiceDep,
     approvals: ApprovalServiceDep,
+    container: ContainerDep,
     user_id: CurrentUserId,
 ) -> TaskResponse:
     """`status: cancelled` removes it, with anything waiting for approval
@@ -200,6 +208,11 @@ async def update_task(
         clear_due=body.clear_due,
         important=body.important,
     )
+    if body.owner is not None:
+        await container.correction_service.owner_settled(task)
     if body.status is TaskStatus.CANCELLED:
         await approvals.withdraw_for_task(task_id, user_id=user_id)
-    return TaskResponse.from_domain(task, overdue=service.is_overdue(task))
+    side = (await service.sides(user_id, [task]))[task.id]
+    return TaskResponse.from_domain(
+        task, overdue=service.is_overdue(task), side=side
+    )

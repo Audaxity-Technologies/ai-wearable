@@ -18,13 +18,13 @@ class LiveVoiceModule : Module() {
     Name("AudaxityLiveVoice")
     Events("onMessage", "onSpeaking", "onLevel")
 
-    Function("start") { url: String, token: String ->
+    Function("start") { url: String, opening: String ->
       val context = requireNotNull(appContext.reactContext).applicationContext
       synchronized(this@LiveVoiceModule) {
         if (talk?.open == true) return@Function false
         lateinit var mine: Talk
         mine = Talk(
-          context, url, token,
+          context, url, opening,
           onMessage = { sendEvent("onMessage", mapOf("json" to it)) },
           onSpeaking = { sendEvent("onSpeaking", mapOf("speaking" to it)) },
           onLevel = { mic, voice ->
@@ -54,6 +54,11 @@ class LiveVoiceModule : Module() {
       val open = synchronized(this@LiveVoiceModule) { talk }?.takeIf { it.open }
       open?.muted = muted
       open != null
+    }
+
+    /** A tap on a card, or proof of who is talking. False when no talk is open. */
+    Function("send") { json: String ->
+      synchronized(this@LiveVoiceModule) { talk }?.takeIf { it.open }?.tell(json) ?: false
     }
 
     Function("stop") { synchronized(this@LiveVoiceModule) { talk }?.end("done") }

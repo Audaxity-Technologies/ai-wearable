@@ -33,6 +33,7 @@ import {
 } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/Icon';
 import { Logo } from '@/ui/Logo';
+import { LockOffer } from '@/ui/LockOffer';
 import { SurveyCard } from '@/ui/SurveyCard';
 import { JustCaught } from '@/ui/JustCaught';
 import { talkTime } from '@/ui/Lifeline';
@@ -257,6 +258,7 @@ export default function RecordScreen() {
         {status.error ? <ErrorBanner message={status.error} /> : null}
 
         {!recording ? <SurveyCard /> : null}
+        {!recording ? <LockOffer conversations={sessions.data?.length ?? 0} /> : null}
 
         {wakeReason && !recording ? (
           <Card style={{ backgroundColor: colors.butter }}>

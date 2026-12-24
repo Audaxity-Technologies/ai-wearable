@@ -14,10 +14,11 @@ import { useSharedValue, withTiming } from 'react-native-reanimated';
 import { liveVoice } from '../../modules/live-voice';
 import { useApi } from '@/api/hooks';
 import { captureSnapshot, nativeCapture } from '@/recording/nativeCapture';
+import { proveItsYou, useLock } from '@/store/lock';
 import { useSession } from '@/store/session';
 import { useSettings } from '@/store/settings';
 
-import { EMPTY, liveAddress, step, type Message } from './conversation';
+import { EMPTY, liveAddress, opening, step, type Message } from './conversation';
 import { newLevels, quiet, type Levels } from './levels';
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -66,6 +67,11 @@ export function useTalk() {
         return;
       }
       dispatch(message);
+      if (message.type === 'decided') {
+        for (const key of ['actions', 'tasks', 'briefing', 'open-loops']) {
+          void queries.invalidateQueries({ queryKey: [key] });
+        }
+      }
       if (message.type === 'closed') {
         micLevel.set(withTiming(0));
         voiceLevel.set(withTiming(0));
@@ -104,7 +110,7 @@ export function useTalk() {
     [],
   );
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (about?: string) => {
     if (!liveVoice || !baseUrl || !token || starting.current) return;
     starting.current = true;
     setError(null);
@@ -121,7 +127,7 @@ export function useTalk() {
         nativeCapture.stopCapture();
         for (let i = 0; i < 50 && captureSnapshot().active; i++) await wait(100);
       }
-      liveVoice.start(liveAddress(baseUrl), token);
+      liveVoice.start(liveAddress(baseUrl), opening(token, useLock.getState().token, about));
     } catch (e) {
       dispatch({ type: 'closed', why: 'error' });
       setError(e instanceof Error ? e.message : String(e));
@@ -132,6 +138,18 @@ export function useTalk() {
   }, [baseUrl, token, resume]);
 
   const stop = useCallback(() => liveVoice?.stop(), []);
+
+  /** Yes or No on the card. The server checks it is still being asked. */
+  const answer = useCallback((offer: string, yes: boolean) => {
+    liveVoice?.send?.(JSON.stringify({ type: 'tap', offer, yes }));
+  }, []);
+
+  /** PIN or finger, then the talk goes on. */
+  const vouch = useCallback(async () => {
+    if (!(await proveItsYou('Then the talk goes on where it was.'))) return;
+    const proof = useLock.getState().token;
+    if (proof) liveVoice?.send?.(JSON.stringify({ type: 'unlock', token: proof }));
+  }, []);
 
   /** Mute keeps the talk open; Audaxity hears silence until unmuted. */
   const setMuted = useCallback((next: boolean) => {
@@ -146,6 +164,8 @@ export function useTalk() {
     available: !!liveVoice,
     start,
     stop,
+    answer,
+    vouch,
     micLevel,
     voiceLevel,
     levels,

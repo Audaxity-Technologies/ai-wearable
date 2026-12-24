@@ -5,12 +5,15 @@
  * from. If the AI got something wrong, you can see exactly where it got it.
  */
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/ui/Text';
 
+import { useLock } from '@/store/lock';
 import {
+  useApi,
   useAnalysis,
   useDeleteSession,
   useReanalyze,
@@ -33,6 +36,8 @@ import {
   Screen,
 } from '@/ui/components';
 import { placeName } from '@/api/types';
+import { phone } from '@/../modules/phone-actions';
+import { copyNotes, shareNotes } from '@/actions/shareNotes';
 import { ConversationAssistant } from '@/ui/ConversationAssistant';
 import { Icon } from '@/ui/Icon';
 import { Tap } from '@/ui/motion';
@@ -73,15 +78,27 @@ export default function ConversationScreen() {
   const remove = useDeleteSession();
   const reanalyze = useReanalyze();
   const [showTranscript, setShowTranscript] = useState(false);
+  const [copied, setCopied] = useState(false);
   const tasks = useTasks();
   const [openTask, setOpenTask] = useState<string | null>(null);
+  const api = useApi();
+  const queries = useQueryClient();
+  const lockOn = useLock((s) => s.on);
+  const [hiding, setHiding] = useState(false);
+  const [hideProblem, setHideProblem] = useState<string | null>(null);
 
   if (session.isLoading) return <Loading />;
   if (session.isError) {
     return (
       <Screen>
         <ScrollView contentContainerStyle={styles.container}>
-          <ErrorBanner message={String(session.error)} />
+          <ErrorBanner
+            message={
+              /not found/i.test(String(session.error))
+                ? 'This conversation is not here. It was deleted, or made private. Private ones are in Settings, under Privacy lock.'
+                : String(session.error)
+            }
+          />
         </ScrollView>
       </Screen>
     );
@@ -123,11 +140,29 @@ export default function ConversationScreen() {
     );
   }
 
+  async function togglePrivate() {
+    // Hiding something behind a lock that is off hides nothing.
+    if (!lockOn) return router.push('/privacy');
+    setHiding(true);
+    setHideProblem(null);
+    try {
+      await api!.setPrivate(sessionId, !data.private);
+      if (router.canGoBack()) router.back();
+      else router.replace('/');
+      // Everything drawn from it changes, wherever it is on screen.
+      queries.removeQueries({ queryKey: ['session', sessionId] });
+      void queries.invalidateQueries();
+    } catch (error) {
+      setHideProblem(String(error));
+    } finally {
+      setHiding(false);
+    }
+  }
+
   /** The notes as plain text, for WhatsApp, email or anything else. */
-  async function shareNotes() {
+  function notesText(): [title: string, body: string] {
     const a = analysis.data;
     const lines = [
-      a?.title || data.title || 'Conversation',
       `${formatDate(data.started_at)} · ${formatTime(data.started_at)}`,
     ];
     if (a?.summary) lines.push('', a.summary);
@@ -149,8 +184,12 @@ export default function ConversationScreen() {
       }
     }
     lines.push('', 'Shared from Audaxity');
+    return [a?.title || data.title || 'Conversation', lines.join('\n')];
+  }
+
+  async function share() {
     try {
-      await Share.share({ message: lines.join('\n') });
+      await shareNotes(...notesText());
     } catch (error) {
       Alert.alert('Could not open sharing', String(error));
     }
@@ -180,6 +219,7 @@ export default function ConversationScreen() {
           </Text>
           <Row style={{ marginTop: space.xs, gap: space.sm }}>
             <Text style={type.dim}>{formatDuration(data.duration_s)}</Text>
+            {data.private ? <Badge label="Private" color={colors.mint} /> : null}
             {learning ? <Badge label="Lecture or talk" color={colors.accent} /> : null}
             {analysis.data?.kind === 'meeting' ? <Badge label="Meeting" /> : null}
           </Row>
@@ -296,7 +336,22 @@ export default function ConversationScreen() {
         {notes.length > 0 ? <NotesCard notes={notes} learning={learning} /> : null}
 
         {analysis.data?.summary || (analysis.data && analysis.data.items.length > 0) ? (
-          <Button title="Share notes" variant="secondary" onPress={() => void shareNotes()} />
+          <Row style={{ gap: space.sm }}>
+            <Button
+              title="Share notes"
+              variant="secondary"
+              onPress={() => void share()}
+              style={{ flex: 1 }}
+            />
+            {phone?.copyText ? (
+              <Button
+                title={copied ? 'Copied' : 'Copy all'}
+                variant="secondary"
+                onPress={() => setCopied(copyNotes(...notesText()))}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+          </Row>
         ) : null}
 
         {data.status === 'ready' && transcript.data?.transcript ? (
@@ -381,6 +436,28 @@ export default function ConversationScreen() {
           </>
         ) : null}
 
+        {utterances.data ? (
+          <UtteranceTimeline
+            utterances={utterances.data.utterances}
+            sessionId={sessionId}
+            here={(data.participants ?? []).map((p) => p.person_id)}
+          />
+        ) : null}
+
+        <Button
+          title={data.private ? 'Stop keeping this private' : 'Make private'}
+          variant="secondary"
+          onPress={() => void togglePrivate()}
+          loading={hiding}
+          style={{ marginTop: space.lg }}
+        />
+        <Text style={[type.tiny, { marginTop: space.sm, textAlign: 'center' }]}>
+          {data.private
+            ? 'It would be found in search, answers and tasks again.'
+            : 'Leaves it out of search, answers, tasks and Live. You find it under Settings, Privacy lock.'}
+        </Text>
+        {hideProblem ? <ErrorBanner message={hideProblem} /> : null}
+
         <Button
           title="Delete this conversation"
           variant="danger"
@@ -392,10 +469,6 @@ export default function ConversationScreen() {
           Removes the audio, transcript, and memories only this conversation
           supports.
         </Text>
-        {utterances.data ? (
-          <UtteranceTimeline utterances={utterances.data.utterances} sessionId={sessionId} />
-        ) : null}
-
       </ScrollView>
     </Screen>
   );

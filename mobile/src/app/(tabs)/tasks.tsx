@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useTasks } from '@/api/hooks';
+import type { TaskResponse } from '@/api/types';
 import {
   EmptyState,
   ErrorBanner,
@@ -24,30 +25,51 @@ import { TaskCard } from '@/ui/TaskCard';
 import { Text } from '@/ui/Text';
 import { colors, space, type, themed } from '@/ui/theme';
 
-type Filter = 'pending' | 'done';
+type Filter = 'mine' | 'others' | 'done';
+
+/** Said by the server; an older one says nothing, and all were yours. */
+const sideOf = (task: TaskResponse) => task.side ?? 'mine';
+
+const nameOf = (task: TaskResponse) =>
+  !task.owner || task.owner === 'unknown' ? 'Someone else' : task.owner;
 
 export default function TasksScreen() {
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>('pending');
-  const tasks = useTasks(filter);
+  const [filter, setFilter] = useState<Filter>('mine');
+  const done = filter === 'done';
+  const tasks = useTasks(done ? 'done' : 'pending');
   const [expanded, setExpanded] = useState<string | null>(null);
 
   // Important first; otherwise the server's order stands (sort is stable).
-  const data = [...(tasks.data ?? [])].sort(
+  const all = [...(tasks.data ?? [])].sort(
     (a, b) => Number(!!b.important) - Number(!!a.important),
   );
-  const open = filter === 'pending';
-  const overdue = open ? data.filter((t) => t.is_overdue) : [];
+  const theirs = done ? [] : all.filter((t) => sideOf(t) === 'theirs');
+  const others = filter === 'others';
+  const data = done ? all : others ? theirs : all.filter((t) => sideOf(t) !== 'theirs');
+  const open = filter === 'mine';
+  // First, because until it is answered it is nobody's.
+  const whose = open ? data.filter((t) => sideOf(t) === 'unattributed') : [];
+  const overdue = open ? data.filter((t) => !whose.includes(t) && t.is_overdue) : [];
   const unsure = open
-    ? data.filter((t) => !t.is_overdue && (t.needs_clarification || t.owner_candidates.length > 0))
+    ? data.filter((t) => !whose.includes(t) && !t.is_overdue && t.needs_clarification)
     : [];
-  const rest = data.filter((t) => !overdue.includes(t) && !unsure.includes(t));
-  const sections = [
+  const rest = data.filter((t) => ![...whose, ...overdue, ...unsure].includes(t));
+  const people = [...new Set(theirs.map(nameOf))].sort((a, b) => a.localeCompare(b));
+  const sections = others
+    ? people.map((name) => ({
+        key: name,
+        title: name,
+        tone: colors.pink,
+        items: theirs.filter((t) => nameOf(t) === name),
+      }))
+    : [
+    { key: 'whose', title: 'Is this yours?', tone: colors.warning, items: whose },
     { key: 'overdue', title: 'Overdue', tone: colors.danger, items: overdue },
     { key: 'unsure', title: 'Needs a quick answer', tone: colors.warning, items: unsure },
     {
       key: 'rest',
-      title: overdue.length + unsure.length > 0 ? 'Everything else' : '',
+      title: whose.length + overdue.length + unsure.length > 0 ? 'Everything else' : '',
       tone: colors.textDim,
       items: rest,
     },
@@ -55,14 +77,18 @@ export default function TasksScreen() {
 
   const summary = tasks.isLoading
     ? 'Loading…'
-    : !open
+    : done
       ? `${data.length} finished`
+      : others
+        ? data.length === 0
+          ? 'Nobody owes you anything'
+          : `${data.length} thing${data.length === 1 ? '' : 's'} other people said they would do`
       : data.length === 0
         ? 'Nothing waiting on you'
         : [
-            `${data.length} open`,
+            data.length > whose.length ? `${data.length - whose.length} open` : '',
             overdue.length > 0 ? `${overdue.length} overdue` : '',
-            unsure.length > 0 ? `${unsure.length} need an answer` : '',
+            whose.length + unsure.length > 0 ? `${whose.length + unsure.length} to answer` : '',
           ]
             .filter(Boolean)
             .join(' · ');
@@ -80,7 +106,8 @@ export default function TasksScreen() {
             setExpanded(null);
           }}
           options={[
-            { value: 'pending', label: 'Open' },
+            { value: 'mine', label: 'Mine' },
+            { value: 'others', label: 'Others', count: theirs.length },
             { value: 'done', label: 'Done' },
           ]}
         />
@@ -104,11 +131,13 @@ export default function TasksScreen() {
               <ErrorBanner message={String(tasks.error)} onRetry={() => void tasks.refetch()} />
             ) : data.length === 0 ? (
               <EmptyState
-                icon={open ? 'task_alt' : 'inventory_2'}
-                tint={open ? colors.mint : undefined}
-                title={open ? 'Nothing open' : 'Nothing finished yet'}
+                icon={open ? 'task_alt' : others ? 'group' : 'inventory_2'}
+                tint={open ? colors.mint : others ? colors.pink : undefined}
+                title={open ? 'Nothing open' : others ? 'Nothing from others' : 'Nothing finished yet'}
                 detail={
-                  open
+                  others
+                    ? 'When someone tells you they will do something, it is kept here under their name. It never becomes your task.'
+                    : open
                     ? 'Promises picked up from your conversations appear here. Ideas and suggestions never become tasks.'
                     : 'Tasks you tick off are kept here.'
                 }

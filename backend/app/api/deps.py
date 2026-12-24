@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from collections.abc import Callable
+from typing import Annotated, Any, TypeVar
 
 from fastapi import Depends, Request
 
 from app.container import Container
+from app.repositories.private import show_private
+from app.services.lock import ConfirmError, LockedError
 from app.services.approval import ApprovalService
 from app.services.auth import AuthService
 from app.services.briefing import BriefingService
@@ -167,6 +170,42 @@ def get_briefing_service(
     return container.briefing_service
 
 
+_E = TypeVar("_E", bound=Callable[..., Any])
+
+
+def open_while_locked(endpoint: _E) -> _E:
+    """Marks a handler that works while the lock is closed.
+
+    Everything unmarked answers 423, so a new route is private until somebody
+    decides otherwise; `tests/test_lock.py` holds the list of the marked ones.
+
+    Recording has to be on it. A lock that stops the recorder loses the very
+    conversation it was protecting, and those routes can only put things in.
+    """
+    endpoint.open_while_locked = True  # type: ignore[attr-defined]
+    return endpoint
+
+
+async def _pass_the_lock(request: Request, container: Container, user_id: str) -> None:
+    """Refuse a locked request, and note what an open one may see."""
+    lock = container.lock_service
+    request.state.unlock = None
+    request.state.locked = False
+    show_private(False)
+    if not await lock.enabled(user_id):
+        return
+    unlock = await lock.check(user_id, request.headers.get("x-unlock"))
+    request.state.unlock = unlock
+    if unlock is None:
+        request.state.locked = True
+        if not getattr(request.scope.get("endpoint"), "open_while_locked", False):
+            raise LockedError("Audaxity is locked.")
+    elif request.headers.get("x-show-private") == "1":
+        if not unlock.reading:
+            raise ConfirmError("Confirm it is you.")
+        show_private(True)
+
+
 async def resolve_user_id(
     request: Request,
     container: Annotated[Container, Depends(get_container)],
@@ -184,6 +223,7 @@ async def resolve_user_id(
         token = header[7:].strip()
         user = await container.auth_service.user_from_token(token)
         await container.activity.touch(user.id, request.url.path)
+        await _pass_the_lock(request, container, user.id)
         return user.id
 
     if container.settings.auth_required:
@@ -191,7 +231,20 @@ async def resolve_user_id(
 
         raise AuthError("Sign in to continue.")
 
-    return request.query_params.get("user_id") or "dev-user"
+    user_id = request.query_params.get("user_id") or "dev-user"
+    await _pass_the_lock(request, container, user_id)
+    return user_id
+
+
+async def require_fresh_unlock(
+    request: Request, user_id: Annotated[str, Depends(resolve_user_id)]
+) -> None:
+    """For the few things worth proving it is you again: taking a copy of
+    everything, changing the lock, changing whose voice is yours."""
+    container = get_container(request)
+    unlock = request.state.unlock
+    if await container.lock_service.enabled(user_id) and not (unlock and unlock.fresh):
+        raise ConfirmError("Confirm it is you.")
 
 
 VoiceServiceDep = Annotated[VoiceService, Depends(get_voice_service)]
@@ -212,3 +265,4 @@ StorageServiceDep = Annotated[
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 BriefingServiceDep = Annotated[BriefingService, Depends(get_briefing_service)]
 CurrentUserId = Annotated[str, Depends(resolve_user_id)]
+FreshUnlock = Annotated[None, Depends(require_fresh_unlock)]

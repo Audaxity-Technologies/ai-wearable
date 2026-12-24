@@ -57,6 +57,17 @@ function ownerLabel(task: TaskResponse, isMe: (name: string) => boolean): string
  * said so" needs no footnote; "we think this was you because yours was the
  * only voice" very much does.
  */
+/** A voice nobody has put a name to yet. */
+const unnamed = (name: string) => name === 'Someone else' || /^Speaker \d+$/.test(name);
+
+/** Whose words it came from, where that is not simply the owner's. */
+function saidNote(task: TaskResponse, isMe: (name: string) => boolean): string | null {
+  const by = task.said_by;
+  if (!by || by === 'unknown' || by === task.owner) return null;
+  if (by === 'self' || isMe(by)) return task.side === 'mine' ? null : 'You said this.';
+  return `${unnamed(by) ? 'Someone else' : by} said this.`;
+}
+
 function evidenceNote(evidence: OwnerEvidence): string | null {
   switch (evidence) {
     case 'sole_speaker':
@@ -94,7 +105,10 @@ export function TaskCard({
   const [calendarSays, setCalendarSays] = useState<string | null>(null);
   const done = task.status === 'done';
   const note = evidenceNote(task.owner_evidence);
+  const asking = !done && (task.side ? task.side === 'unattributed' : task.owner_candidates.length > 0);
+  const others = task.owner_candidates.filter((name) => name !== 'you' && name !== 'self' && !unnamed(name));
   const isMe = useIsMe();
+  const said = saidNote(task, isMe);
   // Amber for an attribution resting on inference rather than on something
   // the user told us, so a glance distinguishes them.
   const guessed = task.owner_evidence === 'sole_speaker';
@@ -179,6 +193,7 @@ export function TaskCard({
                     : (due ?? 'No deadline')}
               </Text>
             </View>
+            {asking ? null : (
             <View style={styles.metaItem}>
               <Icon
                 name={unknown ? 'help' : 'person'}
@@ -190,6 +205,7 @@ export function TaskCard({
                 {guessed ? ' (assumed)' : ''}
               </Text>
             </View>
+            )}
           </View>
 
           <View style={styles.tags}>
@@ -219,18 +235,31 @@ export function TaskCard({
       {/* An unresolved speaker is a question, not a dead end. One tap
           settles it with certain evidence, which is worth more than any
           inference the app could have made instead. */}
-      {task.owner_candidates.length > 0 ? (
+      {asking ? (
         <View style={styles.ask}>
-          <Text style={styles.askText}>Who said it?</Text>
+          <Text style={styles.askText}>
+            {said ? `${said} Is it yours to do?` : 'Is this yours to do?'}
+          </Text>
+          {task.source_quotes[0] ? (
+            <Text style={type.dim} numberOfLines={3}>
+              “{task.source_quotes[0]}”
+            </Text>
+          ) : null}
           <View style={styles.askRow}>
-            {task.owner_candidates.map((name) => (
+            {[
+              { owner: 'self', label: 'Yes, mine' },
+              ...others.map((name) => ({ owner: name, label: `${name}’s` })),
+              { owner: 'Someone else', label: others.length > 0 ? 'Someone else’s' : 'Not mine' },
+            ].map((choice) => (
               <Tap
-                key={name}
-                accessibilityLabel={`It was ${name}`}
-                onPress={() => setOwner.mutate({ id: task.id, owner: name === 'you' ? 'self' : name })}
+                key={choice.owner}
+                accessibilityRole="button"
+                accessibilityLabel={choice.label}
+                disabled={setOwner.isPending}
+                onPress={() => setOwner.mutate({ id: task.id, owner: choice.owner })}
                 style={styles.askChip}
               >
-                <Text style={styles.askChipText}>{name === 'you' ? 'Me' : name}</Text>
+                <Text style={styles.askChipText}>{choice.label}</Text>
               </Tap>
             ))}
           </View>
@@ -278,6 +307,16 @@ export function TaskCard({
                   onPress={() => setPicking(true)}
                 />
               ) : null}
+              {/* Wrong either way round is one tap to put right. */}
+              {!done && !asking ? (
+                <Action
+                  icon="person"
+                  label={task.side === 'theirs' ? 'This is mine' : 'Not mine'}
+                  onPress={() =>
+                    setOwner.mutate({ id: task.id, owner: task.side === 'theirs' ? 'self' : 'Someone else' })
+                  }
+                />
+              ) : null}
               <Action icon="delete" label="Remove" onPress={() => setDropping(true)} />
               {onOpen ? (
                 <Action icon="arrow_forward" label="See the conversation" onPress={onOpen} />
@@ -293,6 +332,7 @@ export function TaskCard({
           {task.source_quotes.map((quote, index) => (
             <Quote key={index} text={quote} />
           ))}
+          {said && !asking ? <Text style={[type.tiny, { marginTop: space.sm }]}>{said}</Text> : null}
           {note ? (
             <Text style={[type.tiny, { marginTop: space.sm }, guessed && { color: colors.warning }]}>
               {note}
@@ -354,7 +394,7 @@ const styles = themed(() =>
     askText: { fontSize: 13, fontWeight: '600', color: colors.text },
     askRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
     askChip: {
-      minHeight: 40,
+      minHeight: 44,
       justifyContent: 'center',
       paddingHorizontal: space.lg,
       borderRadius: radius.pill,

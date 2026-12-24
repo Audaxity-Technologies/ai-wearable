@@ -15,12 +15,13 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, Body, File, Form, Query, Response, UploadFile, status
+from fastapi import APIRouter, Body, File, Form, Query, Response, UploadFile, status, Request
 
 from pydantic import BaseModel, Field
 
-from app.api.deps import ContainerDep, CurrentUserId, SessionServiceDep
+from app.api.deps import ContainerDep, CurrentUserId, SessionServiceDep, open_while_locked
 from app.core.errors import NotFoundError, ValidationError
+from app.repositories.private import showing_private
 from app.services import importing
 from app.services.conversation_ask import (
     ConversationAnswer,
@@ -48,6 +49,7 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
     status_code=status.HTTP_201_CREATED,
     summary="Open a recording session",
 )
+@open_while_locked
 async def open_session(
     body: OpenSessionRequest,
     service: SessionServiceDep,
@@ -72,6 +74,7 @@ MAX_IMPORT_BYTES = 120 * 1024 * 1024
     status_code=status.HTTP_201_CREATED,
     summary="Import a recording made elsewhere (a phone call, a voice note)",
 )
+@open_while_locked
 async def import_recording(
     service: SessionServiceDep,
     user_id: CurrentUserId,
@@ -135,12 +138,21 @@ async def get_session(
     response_model=SessionSummary,
     summary="Close a session and trigger the pipeline",
 )
+@open_while_locked
 async def close_session(
-    session_id: str, service: SessionServiceDep, user_id: CurrentUserId
+    session_id: str,
+    request: Request,
+    service: SessionServiceDep,
+    user_id: CurrentUserId,
 ) -> SessionSummary:
-    return SessionSummary.from_domain(
-        await service.close_session(session_id, user_id=user_id)
-    )
+    with showing_private(only=session_id):
+        session = await service.close_session(session_id, user_id=user_id)
+    summary = SessionSummary.from_domain(session)
+    if request.state.locked:
+        # Stopping a recording is allowed while locked; reading one is not.
+        summary.title = summary.error = None
+        summary.places, summary.participants = [], []
+    return summary
 
 
 @router.get(
@@ -313,5 +325,8 @@ async def reanalyze(
 async def delete_session(
     session_id: str, service: SessionServiceDep, user_id: CurrentUserId
 ) -> Response:
-    await service.delete_session(session_id, user_id=user_id)
+    await service.get_session(session_id, user_id=user_id)
+    with showing_private():
+        # A fact this shares with a private conversation has to let go too.
+        await service.delete_session(session_id, user_id=user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

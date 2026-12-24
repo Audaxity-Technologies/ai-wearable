@@ -9,6 +9,10 @@ the conversation's transcript as a tag at the start of a line:
     [Pulkit] And I will book the venue.
     [Someone else] Sounds good.
 
+A voice nobody has named, heard often enough in one conversation to be told
+from the others, is "Speaker 1", "Speaker 2" (`voice:1` on the span). The
+numbers mean nothing outside that conversation.
+
 A line without a tag is speech whose voice could not be told: too short,
 two people at once, or nobody enrolled. That is the honest default, the
 same as an owner of "unknown".
@@ -24,15 +28,19 @@ import re
 from collections.abc import Callable, Iterable
 
 from app.core.text import normalise
-from app.models.domain import TranscriptSpan
+from app.models.domain import Segment, TranscriptSpan
 
 #: `TranscriptSpan.speaker` values that are not a person id.
 SELF = "self"
 OTHER = "other"
 
+#: "voice:2": an unnamed voice, numbered within one conversation.
+VOICE_PREFIX = "voice:"
+
 YOU_LABEL = "You"
 OTHER_LABEL = "Someone else"
 
+_NUMBERED = re.compile(r"^Speaker \d+$")
 _TAG = re.compile(r"^\[([^\[\]\n]{1,60})\] ")
 
 
@@ -43,7 +51,31 @@ def label_for(speaker: str | None, name_of: Callable[[str], str | None]) -> str 
         return YOU_LABEL
     if speaker == OTHER:
         return OTHER_LABEL
+    if speaker.startswith(VOICE_PREFIX):
+        return f"Speaker {speaker.removeprefix(VOICE_PREFIX)}"
     return name_of(speaker) or OTHER_LABEL
+
+
+def voice_number(speaker: str | None) -> int:
+    """2 for "voice:2"; 0 for anything that is not a numbered voice."""
+    if speaker and speaker.startswith(VOICE_PREFIX):
+        tail = speaker.removeprefix(VOICE_PREFIX)
+        return int(tail) if tail.isdigit() else 0
+    return 0
+
+
+def is_unnamed(label: str | None) -> bool:
+    """"Someone else" or "Speaker 2": not the user, and not a person's name."""
+    return bool(label) and (label == OTHER_LABEL or bool(_NUMBERED.match(str(label))))
+
+
+def voices_in(transcript: str | None) -> set[str]:
+    """Every voice tag used in the conversation."""
+    return {
+        match.group(1)
+        for line in (transcript or "").splitlines()
+        if (match := _TAG.match(line))
+    }
 
 
 def tagged_lines(
@@ -67,6 +99,25 @@ def tagged_lines(
 
 def has_speakers(spans: Iterable[TranscriptSpan]) -> bool:
     return any(span.speaker for span in spans)
+
+
+def transcript_lines(
+    segments: Iterable[Segment], name_of: Callable[[str], str | None]
+) -> str:
+    """The conversation's text, with voice tags where voices were told.
+
+    A segment whose spans carry speakers is written as tagged lines; one
+    without stays its plain text.
+    """
+    lines: list[str] = []
+    for item in segments:
+        if not item.text:
+            continue
+        if has_speakers(item.spans):
+            lines.extend(tagged_lines(item.spans, name_of))
+        else:
+            lines.append(item.text.strip())
+    return "\n".join(line for line in lines if line).strip()
 
 
 def strip_tag(line: str) -> str:

@@ -8,6 +8,7 @@ from fastapi import APIRouter, Body, Response, status
 from pydantic import BaseModel, Field
 
 from app.api.deps import (
+    open_while_locked,
     AuthServiceDep,
     BriefingServiceDep,
     CurrentUserId,
@@ -129,6 +130,7 @@ async def update_me(
     response_model=DeviceResponse,
     summary="Register this device and its push token",
 )
+@open_while_locked
 async def register_device(
     body: RegisterDeviceRequest,
     user_id: CurrentUserId,

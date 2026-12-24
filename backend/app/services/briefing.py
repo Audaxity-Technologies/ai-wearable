@@ -120,6 +120,10 @@ class Briefing(BaseModel):
         return "\n".join(lines)
 
 
+#: What a notification says while the lock is on.
+HIDDEN_NOTICE = {"title": "Audaxity", "body": "Something is ready for you."}
+
+
 class BriefingService:
     def __init__(
         self,
@@ -129,6 +133,7 @@ class BriefingService:
         actions,  # ApprovalService; imported lazily to avoid a cycle
         push,  # ExpoPushDriver | NullPushDriver
         notices=None,  # NoticeService; what could not be pushed
+        lock=None,  # LockService; with the lock on, notifications say nothing
         insights=None,  # InsightService; optional so the briefing still
         # builds for callers that do not wire it.
     ) -> None:
@@ -137,6 +142,7 @@ class BriefingService:
         self._actions = actions
         self._push = push
         self._notices = notices
+        self._lock = lock
         self._insights = insights
 
     # --- briefing ---------------------------------------------------------
@@ -330,7 +336,17 @@ class BriefingService:
     async def _deliver(
         self, user_id: str, message: PushMessage, *, session_id: str | None = None
     ) -> PushResult:
-        """Push it, or leave it for the phone to collect. Never both."""
+        """Push it, or leave it for the phone to collect. Never both.
+
+        With the lock on, the words stay inside the app: a notification is
+        read by whoever is looking at the phone.
+        """
+        if (
+            self._lock is not None
+            and message.data["kind"] != NotificationKind.WAKE_REQUEST.value
+            and await self._lock.enabled(user_id)
+        ):
+            message = message.model_copy(update=dict(HIDDEN_NOTICE))
         result = PushResult()
         if tokens := await self._auth.push_tokens_for(user_id):
             result = await self._push.send(message.model_copy(update={"to": tokens}))

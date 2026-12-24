@@ -37,7 +37,10 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useCarried } from '@/actions/waiting';
 import { useMicPreview } from '@/talk/micPreview';
+import type { Offer } from '@/talk/conversation';
+import { DecidedLine, OfferCard, WhoCard } from '@/talk/OfferCard';
 import { useTalk } from '@/talk/useTalk';
 import { Screen } from '@/ui/components';
 import { Ambient } from '@/ui/glow';
@@ -81,8 +84,20 @@ function RoundButton({
   );
 }
 
+/** For looking at the card in a browser; see `demo` below. */
+const DEMO_OFFER = (state: string): Offer | null =>
+  state === 'ask' || state === 'tap'
+    ? {
+        offer: 'demo',
+        state,
+        decision: 'approve',
+        items: [{ title: 'Call the dentist', when: 'tomorrow, Friday 25 December at 2 in the afternoon' }],
+      }
+    : null;
+
 export default function TalkScreen() {
-  const { talk, speaking, error, paused, available, start, stop, levels, muted, setMuted } = useTalk();
+  const { talk, speaking, error, paused, available, start, stop, answer, vouch, levels, muted, setMuted } =
+    useTalk();
   const preview = useMicPreview(levels);
   const router = useRouter();
   const focused = useIsFocused();
@@ -99,7 +114,7 @@ export default function TalkScreen() {
   // Development only, in a browser: /talk?demo=speaking holds the orb in one
   // state with a made-up voice, so every state can be checked without a
   // phone. It never runs in a built app.
-  const params = useLocalSearchParams<{ demo?: string }>();
+  const params = useLocalSearchParams<{ demo?: string; card?: string; about?: string }>();
   const demo =
     __DEV__ && Platform.OS === 'web' && params.demo && params.demo in STATUS
       ? (params.demo as OrbMode)
@@ -114,6 +129,21 @@ export default function TalkScreen() {
     }, 80);
     return () => clearInterval(id);
   }, [demo, levels]);
+
+  const offer = demo && params.card ? DEMO_OFFER(params.card) : talk.offer;
+  const who = demo ? params.card === 'who' : talk.who;
+
+  // Opened from Approvals to go through them: that tap was the start.
+  const about = params.about === 'approvals' ? 'approvals' : undefined;
+  const began = useRef(false);
+  useEffect(() => {
+    if (!about || began.current || !available) return;
+    began.current = true;
+    void start(about);
+  }, [about, available, start]);
+
+  // What was set on the phone once the talk was over.
+  const carried = useCarried((s) => s.done);
 
   const mode: OrbMode = demo
     ? demo
@@ -147,7 +177,7 @@ export default function TalkScreen() {
   }, [words, showAll]);
 
   const begin = () => {
-    if (available) void start();
+    if (available) void start(about);
     else void preview.start();
   };
   const end = () => {
@@ -262,7 +292,18 @@ export default function TalkScreen() {
         )}
       </View>
 
-      {talk.sources.length > 0 || talk.proposed ? (
+      {who ? <WhoCard onConfirm={() => void vouch()} /> : null}
+      {offer && !who ? <OfferCard offer={offer} onAnswer={(yes) => answer(offer.offer, yes)} /> : null}
+      {talk.decided && !offer && !who ? <DecidedLine decided={talk.decided} /> : null}
+      {!live && talk.decided && carried.length > 0
+        ? carried.map((c) => (
+            <Text key={c.id} accessibilityLiveRegion="polite" style={[type.dim, styles.carried]}>
+              {c.title}: {c.lines.join(' ')}
+            </Text>
+          ))
+        : null}
+
+      {!offer && !who && (talk.sources.length > 0 || talk.proposed) ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -408,6 +449,7 @@ const styles = themed(() =>
       color: colors.text,
       textAlign: 'center',
     },
+    carried: { textAlign: 'center', marginHorizontal: space.xl, marginBottom: space.sm },
     captionOld: { color: colors.textFaint, fontSize: 15, lineHeight: 21 },
     retry: {
       flexDirection: 'row',

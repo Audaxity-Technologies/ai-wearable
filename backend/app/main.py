@@ -28,6 +28,7 @@ from app.api.v1 import (
     feedback,
     lifeline,
     live,
+    lock,
     notices,
     graph,
     health,
@@ -273,6 +274,7 @@ def create_app(
     app.include_router(utterances.router, prefix="/v1")
     app.include_router(questions.router, prefix="/v1")
     app.include_router(account.router, prefix="/v1")
+    app.include_router(lock.router, prefix="/v1")
     return app
 
 

@@ -34,7 +34,8 @@ private const val FRAME_BYTES = 3_200 // 100 ms
 class Talk(
   private val context: Context,
   private val url: String,
-  private val token: String,
+  /** The first message: the sign-in token and what this app can do. JSON. */
+  private val opening: String,
   private val onMessage: (String) -> Unit,
   private val onSpeaking: (Boolean) -> Unit,
   private val onEnd: () -> Unit,
@@ -87,7 +88,7 @@ class Talk(
     socket = client.newWebSocket(request, object : WebSocketListener() {
       override fun onOpen(webSocket: WebSocket, response: Response) {
         // The token travels inside the connection, never in its address.
-        webSocket.send(JSONObject().put("token", token).toString())
+        webSocket.send(opening)
       }
 
       override fun onMessage(webSocket: WebSocket, text: String) {
@@ -113,6 +114,8 @@ class Talk(
         end("unreachable")
     })
   }
+
+  fun tell(json: String): Boolean = socket?.send(json) ?: false
 
   /** Idempotent, and safe from any thread. */
   fun end(why: String, detail: String = "") {

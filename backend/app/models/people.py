@@ -60,7 +60,7 @@ from enum import StrEnum
 from pydantic import BaseModel, Field, field_validator
 
 from app.core.text import normalise, quote_similarity
-from app.models.analysis import OWNER_GROUP, OWNER_SELF, OWNER_UNKNOWN
+from app.models.analysis import NUMBERED_SPEAKER, OWNER_GROUP, OWNER_SELF, OWNER_UNKNOWN
 from app.models.domain import StoredModel
 
 #: Similarity at or above which two names are offered as a possible merge.
@@ -87,6 +87,8 @@ NON_NAMES = frozenset(
         "null",
         "n/a",
         "someone",
+        "someone else",
+        "you",
         "somebody",
         "everyone",
         "anyone",
@@ -140,7 +142,7 @@ def is_name(value: str) -> bool:
     a string reaches this layer, an unresolved pronoun is an absence.
     """
     cleaned = normalise(value)
-    if not cleaned or cleaned in NON_NAMES:
+    if not cleaned or cleaned in NON_NAMES or NUMBERED_SPEAKER.match(cleaned):
         return False
     # A bare number, or punctuation that survived normalising, is not a name.
     return any(character.isalpha() for character in cleaned)

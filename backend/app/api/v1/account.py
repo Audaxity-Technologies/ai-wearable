@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel
 
-from app.api.deps import AuthServiceDep, ContainerDep, CurrentUserId
+from app.api.deps import AuthServiceDep, ContainerDep, CurrentUserId, FreshUnlock, open_while_locked
 from app.models.users import verify_password
 from app.services.account import AccountService
 from app.services.activity import Disappointment
@@ -22,7 +22,9 @@ def _service(container) -> AccountService:  # noqa: ANN001
 
 
 @router.get("/export", summary="Every record this account holds, as JSON")
-async def export_account(user_id: CurrentUserId, container: ContainerDep) -> dict:
+async def export_account(
+    user_id: CurrentUserId, container: ContainerDep, _: FreshUnlock
+) -> dict:
     return await _service(container).export(user_id)
 
 
@@ -37,6 +39,7 @@ class EraseRequest(BaseModel):
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete the account and everything in it. Cannot be undone.",
 )
+@open_while_locked
 async def erase_account(
     body: EraseRequest,
     user_id: CurrentUserId,
@@ -44,9 +47,14 @@ async def erase_account(
     container: ContainerDep,
 ) -> Response:
     user = await auth.get_user(user_id)
-    if not verify_password(body.password, user.password_hash):
+    if await container.lock_service.enabled(user_id):
+        # Counted, so this is not a quiet place to guess the password.
+        await container.lock_service.with_password(user, body.password)
+    elif not verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "That password is not right.")
     await _service(container).erase(user_id)
+    container.lock_service.forget(user_id)
+    container.private_index.forget(user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

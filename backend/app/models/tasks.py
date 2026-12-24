@@ -71,6 +71,11 @@ class Task(StoredModel):
     #: commitment updates one task instead of creating a second.
     dedupe_key: str = ""
 
+    #: Who said the sentence, when a voice told us: "You", a name,
+    #: "Speaker 2", "Someone else". Not always the owner - someone else
+    #: asking the user to do something makes a task of the user's.
+    said_by: str | None = None
+
     completed_at: dt.datetime | None = None
     edited: bool = False
 

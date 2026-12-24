@@ -92,6 +92,10 @@ class VoiceProfile(StoredModel):
     clip_count: int = 0
     total_seconds: float = 0.0
     enrolled_at: dt.datetime | None = None
+    #: How alike the clips were to each other, 0..1. Low means a noisy room,
+    #: a covered microphone, or two people - all of which make a voiceprint
+    #: that recognises nobody well.
+    agreement: float | None = None
 
     #: Per-profile override, for a user whose voice sits awkwardly against
     #: the default. Falls back to the module constants.
@@ -154,6 +158,10 @@ class VoiceStatus(BaseModel):
     #: rather than showing a working-looking "Enrolled" state.
     verification_trustworthy: bool = False
     detail: str = ""
+    #: "strong", "fair" or "weak"; empty when nothing is enrolled.
+    quality: str = ""
+    #: What would make it better, in one sentence. Empty when nothing would.
+    advice: str = ""
 
     #: Stated here because this is where the user grants it, and it is the
     #: one promise the feature makes about other people.

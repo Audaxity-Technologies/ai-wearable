@@ -8,7 +8,10 @@
 
 import { File, UploadType } from 'expo-file-system';
 
+import { lockHeaders, proveItsYou, useLock, type Proof } from '@/store/lock';
+
 import type {
+  LockStatus,
   ConversationAnswer,
   SpeakerResult,
   SpeakResponse,
@@ -158,8 +161,10 @@ export class AudaxityApi {
     private readonly onUnauthorized: (() => void) | null = null,
   ) {}
 
-  private authHeaders(): Record<string, string> {
-    return this.token ? { Authorization: `Bearer ${this.token}` } : {};
+  private authHeaders(path = ''): Record<string, string> {
+    return this.token
+      ? { Authorization: `Bearer ${this.token}`, ...lockHeaders(path) }
+      : {};
   }
 
   private async send(url: string, init: RequestInit): Promise<Response> {
@@ -168,7 +173,7 @@ export class AudaxityApi {
     try {
       return await fetch(url, {
         ...init,
-        headers: { ...this.authHeaders(), ...(init.headers ?? {}) },
+        headers: { ...this.authHeaders(url), ...(init.headers ?? {}) },
         signal: controller.signal,
       });
     } finally {
@@ -203,8 +208,13 @@ export class AudaxityApi {
     path: string,
     init: RequestInit = {},
     params?: ListParams,
+    /** Asked again after "is it you?". */
+    proved = false,
   ): Promise<T> {
     const url = buildUrl(this.baseUrl, path, params);
+    // The proof this was sent with: an old request coming back must not
+    // lock an app that has been opened since.
+    const proof = useLock.getState().token;
     const method = (init.method ?? 'GET').toUpperCase();
 
     // Reads are retried while the server is waking or restarting: the free
@@ -244,12 +254,64 @@ export class AudaxityApi {
       } catch {
         // Non-JSON error body; keep the status-based message.
       }
+      if (code === 'locked' && proof === useLock.getState().token) {
+        useLock.getState().close();
+      }
+      // Worth proving again, so ask here, once, for every screen.
+      if (code === 'confirm_unlock' && !proved && (await proveItsYou(message))) {
+        return this.request<T>(path, init, params, true);
+      }
       throw new ApiError(message, response.status, code);
     }
 
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   }
+
+  // --- the privacy lock ---
+  lockStatus = (deviceId: string) =>
+    this.request<LockStatus>('/lock', {}, { device_id: deviceId });
+
+  private lockPost = <T>(path: string, body: object, method = 'POST') =>
+    this.request<T>(`/lock${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  /** With a PIN, the account password, or this phone's signature. */
+  openLock = (
+    way:
+      | { pin: string }
+      | { password: string }
+      | { device_id: string; challenge: string; signature: string },
+  ) => this.lockPost<Proof & { failed_since: number; pin_off: boolean }>('/open', way);
+
+  lockChallenge = (deviceId: string) =>
+    this.lockPost<{ challenge: string }>('/challenge', { device_id: deviceId });
+
+  setLockPin = (pin: string) => this.lockPost<Proof>('/pin', { pin });
+
+  renewLock = () => this.lockPost<Proof>('/renew', {});
+
+  setLockAfter = (seconds: number) =>
+    this.lockPost<void>('', { after_seconds: seconds }, 'PATCH');
+
+  addLockDevice = (deviceId: string, publicKey: string) =>
+    this.lockPost<void>('/device', { device_id: deviceId, public_key: publicKey });
+
+  removeLockDevice = (deviceId: string) =>
+    this.request<void>(`/lock/device/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+
+  lockEverywhere = () => this.lockPost<void>('/everywhere', {});
+
+  turnLockOff = () => this.request<void>('/lock', { method: 'DELETE' });
+
+  privateConversations = async () =>
+    (await this.request<{ sessions: SessionSummary[] }>('/lock/private')).sessions;
+
+  setPrivate = (sessionId: string, on: boolean) =>
+    this.lockPost<void>(`/private/${sessionId}`, { private: on });
 
   // --- auth ---
   register = (body: {
@@ -808,6 +870,14 @@ export class AudaxityApi {
     });
   };
 
+  /** One more recording added to the voice already set up. */
+  voiceSample = (clip: { uri: string; durationS: number }) => {
+    const form = new FormData();
+    form.append('file', { uri: clip.uri, name: 'sample.m4a', type: 'audio/m4a' } as unknown as Blob);
+    form.append('duration', String(clip.durationS));
+    return this.request<VoiceStatus>('/voice/sample', { method: 'POST', body: form });
+  };
+
   // --- memory ---
   listMemories = (kind?: MemoryKind, conflictsOnly = false) =>
     this.request<{ memories: MemoryResponse[]; total: number }>(
@@ -836,6 +906,7 @@ export class AudaxityApi {
   correctMemory = (id: string, content: string, name?: string) =>
     this.request<MemoryResponse>(`/memory/${id}/correct`, {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content, name: name ?? null }),
     });
 
@@ -865,6 +936,27 @@ export class AudaxityApi {
     this.request<{ actions: ActionResponse[]; total: number }>(
       '/actions',
     );
+
+  /** Approved out loud, and for this phone to set. */
+  toCarryOut = async () =>
+    (await this.request<{ actions: ActionResponse[] }>('/actions/to-carry-out')).actions;
+
+  /** True for one caller only. `again` when the user says it was not set. */
+  claimAction = async (id: string, again = false) =>
+    (
+      await this.request<{ yours: boolean }>(`/actions/${id}/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ again }),
+      })
+    ).yours;
+
+  actionCarried = (id: string, result: string) =>
+    this.request<ActionResponse>(`/actions/${id}/carried`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ result: result.slice(0, 1000) }),
+    });
 
   approveAction = (id: string) =>
     this.request<ActionResponse>(`/actions/${id}/approve`, { method: 'POST' });

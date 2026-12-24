@@ -27,8 +27,11 @@ type Events = {
 };
 
 declare class LiveVoiceModule extends NativeModule<Events> {
-  /** Needs the microphone permission. False if a talk is already open. */
-  start(url: string, token: string): boolean;
+  /** Needs the microphone permission. False if a talk is already open.
+   *  `opening` is the first message, as JSON: the token and what we can do. */
+  start(url: string, opening: string): boolean;
+  /** One JSON message to the server. False if no talk is open. */
+  send(json: string): boolean;
   stop(): void;
   /** Send silence in place of the microphone. False if no talk is open. */
   setMuted(muted: boolean): boolean;

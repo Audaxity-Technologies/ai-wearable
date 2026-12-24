@@ -7,7 +7,7 @@ from datetime import date, datetime, time
 
 from pydantic import BaseModel, Field
 
-from app.models.actions import Action, ActionEvent, ActionStatus, ActionType
+from app.models.actions import Action, ActionEvent, ActionStatus, ActionType, CarryState
 from app.models.ask import AskMode
 from app.models.analysis import (
     AnalysisItem,
@@ -62,10 +62,12 @@ class SessionSummary(BaseModel):
     #: Who the user told us was here. Certain, unlike a voiceprint - and it
     #: records presence, not who spoke which sentence.
     participants: list[Participation] = Field(default_factory=list)
+    private: bool = False
 
     @classmethod
     def from_domain(cls, session: Session) -> SessionSummary:
         return cls(
+            private=session.private,
             id=session.id,
             user_id=session.user_id,
             status=session.status,
@@ -376,10 +378,19 @@ class TaskResponse(BaseModel):
     #: the claim the whole product rests on.
     owner_evidence: str = "unknown"
     owner_candidates: list[str] = Field(default_factory=list)
+    #: "mine", "shared", "theirs" or "unattributed". Decided here, so no
+    #: screen has to work out whose a task is from an owner string.
+    side: str = "unattributed"
+    #: The voice that said it: "You", a name, "Speaker 2", or None.
+    said_by: str | None = None
 
     @classmethod
-    def from_domain(cls, task: Task, *, overdue: bool = False) -> TaskResponse:
+    def from_domain(
+        cls, task: Task, *, overdue: bool = False, side: str = "unattributed"
+    ) -> TaskResponse:
         return cls(
+            side=side,
+            said_by=task.said_by,
             id=task.id,
             title=task.title,
             owner=task.owner,
@@ -439,6 +450,8 @@ class ActionResponse(BaseModel):
     rejection_reason: str | None
     execution_result: str | None
     history: list[ActionEvent]
+    carry: CarryState = CarryState.NONE
+    carry_result: str | None = None
 
     @classmethod
     def from_domain(cls, action: Action) -> ActionResponse:
@@ -460,6 +473,8 @@ class ActionResponse(BaseModel):
             rejection_reason=action.rejection_reason,
             execution_result=action.execution_result,
             history=action.history,
+            carry=action.carry,
+            carry_result=action.carry_result,
         )
 
 

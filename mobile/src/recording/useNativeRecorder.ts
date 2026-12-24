@@ -120,7 +120,7 @@ export function useNativeRecorder(api: AudaxityApi | null) {
               await outbox.markUploaded(row.id);
               await outbox.deleteRecording(row.uri);
             } catch (error) {
-              if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status)) {
+              if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 408, 423, 429].includes(error.status)) {
                 await outbox.markRejected(row.id, message(error));
               } else {
                 await outbox.markFailed(row.id, message(error));

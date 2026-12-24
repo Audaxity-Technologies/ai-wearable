@@ -181,6 +181,16 @@ class Session(StoredModel):
     #: conversations with Pulkit" rather than "said by Pulkit".
     participants: list[Participation] = Field(default_factory=list)
 
+    #: The user's voice was enrolled when this was transcribed, so a line
+    #: that does not carry their tag was not recognised as theirs. Without
+    #: this, "no tag" and "nobody could have been tagged" look the same, and
+    #: the first must never be read as the user speaking.
+    owner_voice_known: bool = False
+
+    #: Kept out of everything but the Private screen while the lock is on.
+    #: Enforced by the stores, not by each screen: `repositories/private.py`.
+    private: bool = False
+
     failed_stage: str | None = None
     error: str | None = None
     retry_count: int = 0

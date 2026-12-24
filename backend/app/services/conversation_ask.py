@@ -100,7 +100,7 @@ dates that are not in them. If the conversation does not contain what is
 asked, say so plainly in one sentence.
 
 Lines may start with a voice tag: [You] is the user; [Name] is that person;
-[Someone else] is another voice. Untagged lines have an unknown speaker.
+[Someone else] and [Speaker 1] are other voices, never the user. Untagged lines have an unknown speaker.
 
 - Questions: answer in a few short sentences or a short list.
 - Drafts (email, message): write the draft itself, ready to send, in the

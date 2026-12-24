@@ -47,6 +47,7 @@ whose voice could not be told keeps the rules above.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import StrEnum
 
 from app.core.text import normalise
@@ -57,9 +58,16 @@ from app.models.analysis import (
     OWNER_UNKNOWN,
     AnalysisItem,
     ConversationAnalysis,
+    SpeechAct,
 )
 from app.models.domain import ParticipationRole, Session
-from app.services.voice.speakers import OTHER_LABEL, YOU_LABEL, speaker_of
+from app.services.voice.speakers import (
+    OTHER_LABEL,
+    YOU_LABEL,
+    is_unnamed,
+    speaker_of,
+    voices_in,
+)
 
 
 class OwnerEvidence(StrEnum):
@@ -81,6 +89,13 @@ class OwnerEvidence(StrEnum):
     UNKNOWN = "unknown"
     #: The line was recognised by voice: the user's, or a known person's.
     VOICE = "voice"
+    #: The request was made to this person: "can you send it", said by the
+    #: other voice in a two-person conversation.
+    ADDRESSED = "addressed"
+    #: Said by a voice that is not the user's and that nobody has named.
+    #: Certain about whose it is NOT, which is what keeps it off the user's
+    #: list; not an identity, so it links to no person.
+    OTHER_VOICE = "other_voice"
 
     #: A person said who it was. The strongest evidence there is, and the
     #: only one no inference may overturn.
@@ -104,6 +119,7 @@ class OwnerEvidence(StrEnum):
         return self not in {
             OwnerEvidence.UNRESOLVED_SPEAKER,
             OwnerEvidence.UNKNOWN,
+            OwnerEvidence.OTHER_VOICE,
         }
 
     @property
@@ -165,6 +181,37 @@ def other_speakers(
     return found
 
 
+def _names_heard(voices: Iterable[str], others: list[str]) -> list[str]:
+    """The people a question can offer: names first, then "Someone else"."""
+    found = list(others)
+    for label in sorted(voices):
+        if not is_unnamed(label) and label not in found:
+            found.append(label)
+    if any(is_unnamed(label) for label in voices) and not found:
+        found.append(OTHER_LABEL)
+    return found
+
+
+def _only_other(session: Session, heard: set[str]) -> str | None:
+    """The one other person, when the user told us who it was.
+
+    One unnamed voice and one person the user says was there is the same
+    person. The model's own participant list is not enough for this: it
+    reads names out of the words, and a name in the words is not a voice.
+    """
+    stated = [
+        part.name
+        for part in session.participants
+        if part.role is ParticipationRole.SPOKE and part.source == "user"
+    ]
+    return stated[0] if len(stated) == 1 and len(heard) == 1 else None
+
+
+def said_by(item: AnalysisItem, session: Session) -> str | None:
+    """The voice tag of the line an item was quoted from."""
+    return speaker_of(session.transcript, item.source_quote)
+
+
 def resolve_owner(
     item: AnalysisItem,
     analysis: ConversationAnalysis,
@@ -174,53 +221,118 @@ def resolve_owner(
 ) -> tuple[str, OwnerEvidence, list[str]]:
     """The owner, the evidence for it, and the candidates if it is open.
 
-    Returns the owner string unchanged for anything the model already
-    settled. The work is only for `OWNER_SELF`.
-
     A resolved self stays the string `OWNER_SELF` rather than becoming the
     user's name. It needs no name to be unambiguous, the UI renders it as
     "you", and the people index never gets a contact called self.
+
+    Reads `raw_owner` when it is set, so an item already attributed can be
+    attributed again after a correction and give the right new answer.
+
+    What the voice settles, and in which direction:
+
+    - "I will ..." is the speaker's. Known voice: theirs. A voice that is
+      not the user's: "Someone else", never the user.
+    - "Can you ..." is the listener's. Said by the other person to the user,
+      it is the user's; said by the user, it is the other person's.
+    - Heard but never spoken by the user (a lecture, a talk nearby): someone
+      else's promise is theirs, and anything else is a question. It may well
+      concern the user, so it is asked and not thrown away.
     """
-    if item.owner == OWNER_GROUP:
-        return OWNER_GROUP, OwnerEvidence.GROUP, []
-    if item.owner == OWNER_UNKNOWN:
-        return OWNER_UNKNOWN, OwnerEvidence.UNKNOWN, []
-    if item.owner != OWNER_SELF:
-        return item.owner, OwnerEvidence.NAMED, []
+    raw = item.raw_owner or item.owner
+    if normalise(raw) == "you":
+        raw = OWNER_UNKNOWN
+    you = user_name or "you"
 
+    voice = said_by(item, session)
+    voices = voices_in(session.transcript)
+    heard = voices - {YOU_LABEL}
+    user_spoke = YOU_LABEL in voices
     others = other_speakers(analysis, session, user_name=user_name)
+    not_the_user = voice is not None and voice != YOU_LABEL
+    overheard = session.owner_voice_known and not user_spoke and bool(heard)
 
-    # "I will ..." is the speaker's. When the line was recognised by voice,
-    # the voice says who the speaker was - the one thing grammar cannot.
-    voice = speaker_of(session.transcript, item.source_quote)
-    if voice == YOU_LABEL:
-        return OWNER_SELF, OwnerEvidence.VOICE, []
-    if voice and voice != OTHER_LABEL:
-        return voice, OwnerEvidence.VOICE, []
-    if voice == OTHER_LABEL:
-        # Not the user, and nobody we know by voice. Still a question, but
-        # the user is no longer one of the answers.
-        return OWNER_UNKNOWN, OwnerEvidence.UNRESOLVED_SPEAKER, others
-
-    if others:
-        # Somebody said "I will" and we cannot tell who. The candidates go
-        # back with it so the app can ask rather than assert.
-        #
-        # This is the case acoustic speaker ID would settle, and the only
-        # one. Until then a question beats both a guess and a silence.
+    asked = item.act is SpeechAct.ASSIGNMENT
+    if asked and raw in {OWNER_SELF, OWNER_UNKNOWN} and not_the_user:
+        if user_spoke and len(heard) == 1 and len(others) <= 1:
+            return OWNER_SELF, OwnerEvidence.ADDRESSED, []
         return (
             OWNER_UNKNOWN,
             OwnerEvidence.UNRESOLVED_SPEAKER,
-            [user_name or "you", *others],
+            [you, *_names_heard(heard, others)],
+        )
+    if asked and raw == OWNER_UNKNOWN and voice == YOU_LABEL and len(heard) == 1:
+        label = next(iter(heard))
+        if not is_unnamed(label):
+            return label, OwnerEvidence.ADDRESSED, []
+        if name := _only_other(session, heard):
+            return name, OwnerEvidence.ADDRESSED, []
+        return OTHER_LABEL, OwnerEvidence.OTHER_VOICE, others
+
+    if raw in {OWNER_GROUP, OWNER_UNKNOWN} and not (
+        item.act is SpeechAct.COMMITMENT and raw == OWNER_UNKNOWN and voice
+    ):
+        if overheard and not_the_user:
+            return (
+                OWNER_UNKNOWN,
+                OwnerEvidence.UNRESOLVED_SPEAKER,
+                [you, *_names_heard(heard, others)],
+            )
+        if raw == OWNER_GROUP:
+            return OWNER_GROUP, OwnerEvidence.GROUP, []
+        return OWNER_UNKNOWN, OwnerEvidence.UNKNOWN, []
+    if raw not in {OWNER_SELF, OWNER_UNKNOWN}:
+        return raw, OwnerEvidence.NAMED, []
+
+    # "I will ..." is the speaker's. When the line was recognised by voice,
+    # the voice says who the speaker was - the one thing grammar cannot.
+    if voice == YOU_LABEL:
+        return OWNER_SELF, OwnerEvidence.VOICE, []
+    if voice and not is_unnamed(voice):
+        return voice, OwnerEvidence.VOICE, []
+    if voice:
+        if name := _only_other(session, heard):
+            return name, OwnerEvidence.VOICE, []
+        # Not the user, and nobody we know. Their promise, kept as theirs.
+        return OTHER_LABEL, OwnerEvidence.OTHER_VOICE, others
+
+    if others or heard:
+        # Somebody said "I will" on a line whose voice could not be told, and
+        # more than one person was speaking. A question beats both a guess
+        # and a silence.
+        return (
+            OWNER_UNKNOWN,
+            OwnerEvidence.UNRESOLVED_SPEAKER,
+            [you, *_names_heard(heard, others)],
         )
 
-    # Nobody else was in the conversation, so the speaker was the user.
+    # No other voice. That makes the speaker the user only if nothing says
+    # otherwise: an enrolled voice that matched no line at all does.
     stated = any(
         part.role is not ParticipationRole.MENTIONED
         for part in session.participants
     )
+    if session.owner_voice_known and not user_spoke and not stated:
+        return OWNER_UNKNOWN, OwnerEvidence.UNRESOLVED_SPEAKER, [you, OTHER_LABEL]
     return (
         OWNER_SELF,
         OwnerEvidence.STATED_ALONE if stated else OwnerEvidence.SOLE_SPEAKER,
         [],
     )
+
+
+def attribute(analysis: ConversationAnalysis, session: Session) -> None:
+    """Write whose each item is onto the analysis, in place.
+
+    Done once, right after extraction, so the day view, the conversation
+    page, Ask and memory all read one decision. Before this only tasks were
+    attributed; everything else read the model's "self", which means
+    "whoever was speaking", as the user.
+    """
+    for item in analysis.items:
+        if item.raw_owner is None:
+            item.raw_owner = item.owner
+        owner, evidence, candidates = resolve_owner(item, analysis, session)
+        item.owner = owner
+        item.owner_evidence = evidence.value
+        item.owner_candidates = candidates
+        item.said_by = said_by(item, session)

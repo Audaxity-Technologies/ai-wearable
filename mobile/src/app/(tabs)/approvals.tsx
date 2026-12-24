@@ -14,16 +14,19 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { Text } from '@/ui/Text';
 
 import {
+  useApi,
   useApproveAction,
   usePendingActions,
   useRejectAction,
   useGoogleStatus,
 } from '@/api/hooks';
 import type { ActionResponse } from '@/api/types';
-import { EmptyState, ErrorBanner, Loading, PageHeader, Screen } from '@/ui/components';
+import { Button, Card, EmptyState, ErrorBanner, Loading, PageHeader, Row, Screen } from '@/ui/components';
 import { Icon } from '@/ui/Icon';
 import { Appear, Tap } from '@/ui/motion';
+import { liveVoice } from '@/../modules/live-voice';
 import { carryOut } from '@/actions/carryOut';
+import { itIsThere, setItAgain, useCarried } from '@/actions/waiting';
 import { MessageCard } from '@/ui/MessageCard';
 import { ReminderCard } from '@/ui/ReminderCard';
 import { alpha, colors, radius, space, type, themed } from '@/ui/theme';
@@ -37,6 +40,10 @@ export default function ApprovalsScreen() {
   const [working, setWorking] = useState<string | null>(null);
 
   const [problem, setProblem] = useState<string | null>(null);
+  const api = useApi();
+  const carried = useCarried((s) => s.done);
+  const unsure = useCarried((s) => s.unsure);
+  const clearCarried = useCarried((s) => s.clear);
   const [notice, setNotice] = useState<{ title: string; lines: string[] } | null>(null);
 
   async function onApprove(
@@ -116,6 +123,50 @@ export default function ApprovalsScreen() {
             ) : null}
             {problem ? <ErrorBanner message={problem} /> : null}
 
+            {/* Approved in a talk, and set just now. */}
+            {carried.map((c) => (
+              <Animated.View key={c.id} entering={FadeIn.duration(220)} style={styles.notice}>
+                <Icon name="check_circle" size={20} color={colors.success} />
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[type.body, { fontWeight: '600' }]}>{c.title}</Text>
+                  {c.lines.map((line) => (
+                    <Text key={line} style={type.dim}>
+                      {line}
+                    </Text>
+                  ))}
+                </View>
+                <Tap accessibilityLabel="Dismiss" onPress={() => clearCarried(c.id)} style={styles.dismiss}>
+                  <Icon name="close" size={18} color={colors.textDim} />
+                </Tap>
+              </Animated.View>
+            ))}
+            {unsure.map((action) => (
+              <Card key={action.id}>
+                <Text style={type.heading}>Was this one set?</Text>
+                <Text style={[type.body, { marginTop: space.xs }]}>{action.title}</Text>
+                <Text style={[type.dim, { marginTop: space.xs }]}>
+                  You approved it by voice, but the app closed while setting it.
+                  Look in your clock app before setting it again.
+                </Text>
+                <Row style={{ gap: space.sm, marginTop: space.md }}>
+                  <Button title="It’s there" variant="secondary" onPress={() => void itIsThere(api!, action)} style={{ flex: 1 }} />
+                  <Button title="Set it again" onPress={() => void setItAgain(api!, action)} style={{ flex: 1 }} />
+                </Row>
+              </Card>
+            ))}
+
+            {liveVoice?.send && actions.length > 0 ? (
+              <Tap
+                accessibilityRole="button"
+                accessibilityLabel="Go through them by voice"
+                onPress={() => router.push('/talk?about=approvals')}
+                style={styles.voice}
+              >
+                <Icon name="graphic_eq" size={20} color={colors.onPastel} />
+                <Text style={styles.voiceText}>Go through them by voice</Text>
+              </Tap>
+            ) : null}
+
             {pending.isError ? (
               <ErrorBanner message={String(pending.error)} onRetry={() => void pending.refetch()} />
             ) : actions.length === 0 ? (
@@ -181,6 +232,17 @@ const styles = themed(() => StyleSheet.create({
     borderWidth: 1,
     borderColor: alpha(colors.success, 0.5),
   },
+  voice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: space.sm,
+    minHeight: 48,
+    marginBottom: space.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.lilac,
+  },
+  voiceText: { fontSize: 15, fontWeight: '600', color: colors.onPastel },
   dismiss: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', marginTop: -6 },
   foot: { flexDirection: 'row', gap: space.sm, padding: space.md },
 }));

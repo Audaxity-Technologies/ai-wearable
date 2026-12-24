@@ -82,14 +82,19 @@ export const useSettings = create<SettingsState>((setState, getState) => ({
           merged.baseUrl = HOSTED_SERVER;
           merged.serverChosen = false;
         }
-        if (!merged.deviceId) merged.deviceId = newDeviceId();
+        const known = !!merged.deviceId;
+        if (!known) merged.deviceId = newDeviceId();
         setState({ ...merged, hydrated: true });
+        if (!known) void getState().set({});
         return;
       }
     } catch {
       // Corrupt or unavailable storage must not block the app from starting.
     }
     setState({ hydrated: true, deviceId: newDeviceId() });
+    // Kept at once: a fingerprint is registered under this id, and one that
+    // changed at the next start would never open the lock.
+    void getState().set({});
   },
 
   set: async (patch) => {

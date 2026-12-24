@@ -199,13 +199,14 @@ def test_a_promise_is_credited_to_the_voice_that_made_it() -> None:
     )
 
 
-def test_a_stranger_voice_rules_the_user_out_but_still_asks() -> None:
+def test_a_stranger_voice_rules_the_user_out() -> None:
+    """Their promise, kept as theirs, with a name to offer for who it was."""
     session, analysis = _two_people("[Someone else] I will book the venue.")
     owner, evidence, candidates = resolve_owner(
         _item("I will book the venue"), analysis, session, user_name="Manan"
     )
-    assert owner == OWNER_UNKNOWN and evidence is OwnerEvidence.UNRESOLVED_SPEAKER
-    assert candidates == ["Pulkit"]
+    assert owner == "Someone else" and evidence is OwnerEvidence.OTHER_VOICE
+    assert not evidence.is_attributed and candidates == ["Pulkit"]
 
 
 def test_without_tags_the_old_rules_still_apply() -> None:
