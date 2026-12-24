@@ -80,6 +80,8 @@ export default function BriefScreen() {
 
             {nothingOpen ? (
               <EmptyState
+                icon="handshake"
+                tint={colors.mint}
                 title="Nothing open with them"
                 detail="No commitment either way is still outstanding. That is a statement about what was recorded, not about what was agreed."
               />

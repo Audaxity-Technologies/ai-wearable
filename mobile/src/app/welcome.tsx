@@ -1,10 +1,9 @@
 /**
- * The first-run tour: four pages, each one thing the app does.
+ * The first run: three pages. What it does, who is in charge, and the one
+ * permission worth explaining before it is asked for.
  *
- * Shown once. It is the answer to "I didn't know it could do that":
- * someone who skips it still finds everything as tiles on Home, but someone
- * who swipes through knows in 20 seconds what took a week to discover by
- * tapping around. Settings can show it again.
+ * It does not teach the app. Nobody remembers five pages of text, so that is
+ * left to the first steps on Home (ui/FirstSteps) and to Help.
  */
 
 import { useRouter } from 'expo-router';
@@ -13,6 +12,7 @@ import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { Text } from '@/ui/Text';
 import Animated, {
   interpolate,
+  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
@@ -20,42 +20,49 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
+import { requestPlacePermission } from '@/recording/place';
 import { useSettings } from '@/store/settings';
 import { Button } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/Icon';
-import { Logo } from '@/ui/Logo';
 import { Appear, Tap } from '@/ui/motion';
 import { alpha, colors, font, radius, space, type, themed } from '@/ui/theme';
 
-const PAGES: { icon: IconName | null; tint: 'lilac' | 'coral' | 'sky' | 'mint'; title: string; body: string; points: string[] }[] = [
+interface Page {
+  icon: IconName | null;
+  tint: 'lilac' | 'coral' | 'sky' | 'mint';
+  title: string;
+  body: string;
+  points: string[];
+}
+
+const PAGES: Page[] = [
   {
+    // Shown, not described: see `Example`.
     icon: null,
     tint: 'lilac',
-    title: 'Your conversations,\nremembered',
-    body: 'Audaxity listens when you ask it to, and remembers what was said, promised and decided.',
-    points: ['Encrypted with your own key', 'Passwords and OTPs said aloud are hidden', 'Delete any conversation, any time'],
+    title: 'You talk.\nIt remembers.',
+    body: 'Record a conversation, and Audaxity finds what was promised, by whom and by when.',
+    points: [],
   },
   {
     icon: 'mic',
     tint: 'coral',
-    title: 'Tap once to record',
-    body: 'The big button on Home. It keeps going with the screen locked, and a notification lets you stop it.',
-    points: ['Quiet stretches are skipped', 'Works offline and uploads later', 'Tell people when it is on'],
+    title: 'You are in charge',
+    body: 'It listens only when you start it, and does nothing until you say yes.',
+    points: [
+      'Tell people when you are recording',
+      'Passwords and OTPs said aloud are hidden',
+      'Delete any conversation, any time',
+    ],
   },
   {
-    icon: 'auto_awesome',
-    tint: 'sky',
-    title: 'Ask, by voice or text',
-    body: '"What did I promise Riya?" "What happened last time I priced low?" Every answer shows the exact words it came from.',
-    points: ['Speak and hear the answer', 'Advice from your own past', 'Says so when it does not know'],
-  },
-  {
-    icon: 'task_alt',
+    icon: 'location_on',
     tint: 'mint',
-    title: 'It does the follow-up',
-    body: 'Tasks, reminders and promises are pulled out for you. Nothing happens until you approve it.',
-    points: ['Approvals tab shows what is waiting', 'Open loops: what you owe, and are owed', 'Everything else is a tile on Home'],
+    title: 'Remember where',
+    body: 'Keep roughly where each talk happened, so you can ask what was said at the office.',
+    points: ['To about 100 metres, never your exact spot', 'Only while recording', 'Turn it off any time in Settings'],
   },
 ];
 
@@ -64,6 +71,7 @@ export default function Welcome() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const setSettings = useSettings((s) => s.set);
+  const welcomed = useSettings((s) => s.welcomed);
   const x = useSharedValue(0);
   const [page, setPage] = useState(0);
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
@@ -73,17 +81,36 @@ export default function Welcome() {
   });
 
   async function finish() {
-    await setSettings({ welcomed: true });
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
+    await setSettings(welcomed ? { welcomed: true } : { welcomed: true, guide: true });
+    // Home, wherever it was opened from: that is where the first steps are.
+    router.dismissTo('/');
   }
 
   const last = page === PAGES.length - 1;
 
+  // From the position itself: the web never says when a swipe has ended.
+  useAnimatedReaction(
+    () => Math.round(x.get() / width),
+    (now, before) => {
+      if (now !== before) scheduleOnRN(setPage, now);
+    },
+  );
+
+  function next() {
+    scrollRef.current?.scrollTo({ x: (page + 1) * width, animated: true });
+  }
+
+  async function allowPlace() {
+    // The answer is honoured either way; it simply moves on.
+    const result = await requestPlacePermission();
+    await setSettings({ capturePlace: result.granted });
+    await finish();
+  }
+
   return (
     <View style={[styles.root, { paddingTop: insets.top, paddingBottom: insets.bottom + space.lg }]}>
       <View style={styles.top}>
-        <Tap onPress={finish} accessibilityLabel="Skip the tour" style={styles.skip}>
+        <Tap onPress={finish} accessibilityLabel="Skip" style={styles.skip}>
           <Text style={type.dim}>Skip</Text>
         </Tap>
       </View>
@@ -93,13 +120,18 @@ export default function Welcome() {
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
+        style={{ flex: 1 }}
+        contentContainerStyle={{ minHeight: '100%' }}
         onScroll={onScroll}
         scrollEventThrottle={16}
-        onMomentumScrollEnd={(e) => setPage(Math.round(e.nativeEvent.contentOffset.x / width))}
       >
         {PAGES.map((p, i) => (
           <View key={p.title} style={[styles.page, { width }]}>
-            <PageArt index={i} x={x} width={width} icon={p.icon} tint={colors[p.tint]} />
+            {p.icon ? (
+              <PageArt index={i} x={x} width={width} icon={p.icon} tint={colors[p.tint]} />
+            ) : (
+              <Example />
+            )}
             <Text style={styles.title}>{p.title}</Text>
             <Text style={[type.body, styles.body]}>{p.body}</Text>
             <View style={styles.points}>
@@ -122,13 +154,51 @@ export default function Welcome() {
 
       <Appear index={2} style={{ paddingHorizontal: space.xl }}>
         <Button
-          title={last ? 'Get started' : 'Next'}
-          onPress={() => {
-            if (last) void finish();
-            else scrollRef.current?.scrollTo({ x: (page + 1) * width, animated: true });
-          }}
+          title={last ? 'Allow location' : 'Next'}
+          onPress={() => (last ? void allowPlace() : next())}
         />
+        {last ? (
+          <Button
+            title="Not now"
+            variant="ghost"
+            onPress={() => void finish()}
+            style={{ marginTop: space.xs }}
+          />
+        ) : null}
       </Appear>
+    </View>
+  );
+}
+
+/** One sentence, and what becomes of it. */
+function Example() {
+  return (
+    <View
+      style={styles.example}
+      accessible
+      accessibilityLabel="Example. You say: I will send Riya the budget by Friday. Audaxity suggests a reminder for Friday, and waits for your yes."
+    >
+      <View style={styles.said}>
+        <Text style={styles.saidText}>“I’ll send Riya the budget by Friday.”</Text>
+      </View>
+      <Icon name="arrow_downward" size={22} color={colors.textFaint} />
+      <View style={styles.found}>
+        <View style={styles.foundIcon}>
+          <Icon name="task_alt" size={20} color={colors.onPastel} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.foundTitle}>Send Riya the budget</Text>
+          <Text style={styles.foundDetail}>Friday · you promised</Text>
+        </View>
+      </View>
+      <View style={styles.answers}>
+        <View style={[styles.answer, { backgroundColor: colors.mint }]}>
+          <Text style={styles.answerText}>Remind me</Text>
+        </View>
+        <View style={[styles.answer, { backgroundColor: colors.surfaceAlt }]}>
+          <Text style={[styles.answerText, { color: colors.textDim }]}>No thanks</Text>
+        </View>
+      </View>
     </View>
   );
 }
@@ -143,7 +213,7 @@ function PageArt({
   index: number;
   x: SharedValue<number>;
   width: number;
-  icon: IconName | null;
+  icon: IconName;
   tint: string;
 }) {
   // The art drifts and grows as its page swipes in: a small parallax that
@@ -160,13 +230,9 @@ function PageArt({
   });
   return (
     <Animated.View style={[styles.art, style]}>
-      {icon ? (
-        <View style={[styles.artCircle, { backgroundColor: tint, borderColor: alpha(tint, 0.5) }]}>
-          <Icon name={icon} size={72} color={colors.onPastel} />
-        </View>
-      ) : (
-        <Logo size={150} />
-      )}
+      <View style={[styles.artCircle, { backgroundColor: tint, borderColor: alpha(tint, 0.5) }]}>
+        <Icon name={icon} size={72} color={colors.onPastel} />
+      </View>
     </Animated.View>
   );
 }
@@ -186,8 +252,40 @@ const styles = themed(() => StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   top: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: space.lg },
   skip: { padding: space.md },
-  page: { paddingHorizontal: space.xl, justifyContent: 'center', alignItems: 'center' },
+  // The web wraps each page in a box of its own, which does not stretch it.
+  page: { minHeight: '100%', paddingHorizontal: space.xl, justifyContent: 'center', alignItems: 'center' },
   art: { height: 200, justifyContent: 'center', alignItems: 'center', marginBottom: space.xl },
+  example: { alignSelf: 'stretch', maxWidth: 420, gap: space.sm, alignItems: 'center', marginBottom: space.xl },
+  said: {
+    alignSelf: 'flex-end',
+    backgroundColor: colors.lilac,
+    borderRadius: radius.lg,
+    borderBottomRightRadius: 4,
+    padding: space.lg,
+  },
+  saidText: { fontSize: 17, lineHeight: 23, color: colors.onPastel },
+  found: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    padding: space.lg,
+  },
+  foundIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.butter,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  foundTitle: { fontSize: 16, fontWeight: '600', color: colors.text },
+  foundDetail: { fontSize: 13, color: colors.textDim, marginTop: 2 },
+  answers: { alignSelf: 'stretch', flexDirection: 'row', gap: space.sm },
+  answer: { flex: 1, borderRadius: radius.pill, paddingVertical: space.md, alignItems: 'center' },
+  answerText: { fontSize: 14, fontWeight: '600', color: colors.onPastel },
   artCircle: {
     width: 150,
     height: 150,

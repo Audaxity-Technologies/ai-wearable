@@ -493,18 +493,26 @@ pwsh ./scripts/tunnel.ps1 -Name audaxity -Hostname api.example.com
 | `POST /v1/voice/check` | Returns a verdict for one clip - never an error, because "we don't know" is the honest answer. |
 | `DELETE /v1/voice` | Deletes the voiceprint outright. Idempotent. |
 
-### Voice enrolment: what is and is not switched on
+| `POST /v1/utterances/{id}/speaker` | Say who spoke a line (`person_id` or `me`); learns that voice while the audio is kept. |
 
-Enrolment, verification, the three-way verdict and deletion are all built and
-tested. **No speaker model is wired up**, so
-`SpeakerEmbeddingDriver.trustworthy` is `False`, and `SpeakerMatch.is_owner`
-returns `False` however high the similarity. Nothing can attribute a
-commitment on an unvalidated model's word.
+### Who said each line
 
-To wire a real one up, read `app/services/voice/factory.py` first - it records
-the measurement sequence to follow and why a leaderboard pick would be
-choosing in the dark. Give any new driver a **new `model_id`**: profiles store
-the model that produced them and refuse cross-model comparison.
+The speaker model is WeSpeaker ResNet34-LM (ONNX, 26 MB, in
+`models/voice/`; CC BY 4.0, credit to the WeSpeaker project), run on
+onnxruntime with no torch. PyAV decodes the phone's audio. `VOICE_PROVIDER`
+is `auto` (the model when it can load, the inert development driver
+otherwise), `onnx` or `fake`.
+
+Each transcribed line is compared with the user's voiceprint (Settings →
+Your voice) and with the voiceprint of anyone the user has named as the
+speaker of a line. The conversation's transcript then carries tags -
+`[You]`, `[Pulkit]`, `[Someone else]` - and a first-person commitment is
+credited to the voice that said it (`OwnerEvidence.VOICE`). Lines too short
+or too mixed to tell stay untagged, and the old rules apply to them.
+
+Thresholds (owner 0.55, other 0.35, 0.05 margin over the next voice) are
+conservative starting values checked on synthetic voices only; real
+recordings may need them moved (per profile, or in `onnx_driver.py`).
 
 ### Running it on an HTTPS URL (phase 8)
 

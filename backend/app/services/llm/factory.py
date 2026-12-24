@@ -10,6 +10,14 @@ from app.services.llm.gemini_driver import GeminiLLMDriver
 from app.services.llm.groq_driver import GroqLLMDriver
 
 
+#: Which setting names the model, for each Gemini provider.
+_GEMINI_MODELS = {
+    "gemini": "gemini_model",
+    "gemini_second": "gemini_second_model",
+    "gemini_lite": "gemini_lite_model",
+}
+
+
 def build_llm_driver(settings: Settings) -> LLMDriver:
     """The configured provider, then its fallbacks, as one driver."""
     chain = list(dict.fromkeys((settings.llm_provider, *settings.llm_fallbacks)))
@@ -50,10 +58,10 @@ def _one(provider: str, settings: Settings) -> LLMDriver:
             base_url=settings.groq_base_url,
             timeout_s=settings.llm_timeout_s,
         )
-    if provider == "gemini":
+    if provider in _GEMINI_MODELS:
         return GeminiLLMDriver(
             api_key=settings.gemini_api_key,
-            model=settings.gemini_model,
+            model=getattr(settings, _GEMINI_MODELS[provider]),
             base_url=settings.gemini_base_url,
             timeout_s=settings.llm_timeout_s,
         )

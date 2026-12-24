@@ -38,7 +38,7 @@ class Scripted:
         self._next(LLMError)
         return LLMResponse(text="{}", provider=self.name, model=f"{self.name}-model")
 
-    async def transcribe(self, audio, *, filename, language=None) -> TranscriptionResult:
+    async def transcribe(self, audio, *, filename, language=None, vocabulary=()) -> TranscriptionResult:
         self._next(TranscriptionError)
         return TranscriptionResult(text=f"from {self.name}", model=self.name)  # type: ignore[call-arg]
 

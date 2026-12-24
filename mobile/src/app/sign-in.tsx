@@ -33,7 +33,11 @@ export default function SignInScreen() {
   const tz = useSettings((s) => s.tz);
   const signIn = useSession((s) => s.signIn);
 
-  const [mode, setMode] = useState<Mode>('sign-in');
+  const setSettings = useSettings((s) => s.set);
+  const serverChosen = useSettings((s) => s.serverChosen);
+  // A phone that has never had anyone on it is almost always a new person.
+  const isNew = !useSettings((s) => s.welcomed);
+  const [mode, setMode] = useState<Mode>(isNew ? 'create' : 'sign-in');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -63,6 +67,8 @@ export default function SignInScreen() {
         });
       }
       const session = await api.login(email.trim(), password);
+      // Somebody new, even on a phone that has been through this before.
+      if (mode === 'create') await setSettings({ welcomed: false, guide: false, tried: [] });
       await signIn(session.access_token, {
         userId: session.user_id,
         email: session.email,
@@ -154,19 +160,23 @@ export default function SignInScreen() {
               loading={busy}
               style={{ marginTop: space.lg }}
             />
+            {mode === 'create' && !serverChosen ? (
+              <Text style={[type.dim, { marginTop: space.md }]}>
+                Your talks are kept encrypted on our server. To turn them into
+                notes and tasks they are read by AI services from Google and
+                Groq. You can delete everything at any time, in Settings.
+              </Text>
+            ) : null}
           </Card>
 
-          <Card>
-            <Text style={type.dim}>
-              Server: {baseUrl || 'not set'}
-            </Text>
-            <Button
-              title="Change server"
-              variant="secondary"
-              onPress={() => router.push('/settings')}
-              style={{ marginTop: space.md }}
-            />
-          </Card>
+          {serverChosen ? (
+            <Text style={[type.tiny, { textAlign: 'center' }]}>Your own server: {baseUrl}</Text>
+          ) : null}
+          <Button
+            title={serverChosen ? 'Change server' : 'I run my own server'}
+            variant="ghost"
+            onPress={() => router.push('/settings')}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     </Screen>

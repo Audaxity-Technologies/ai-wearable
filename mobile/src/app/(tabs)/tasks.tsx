@@ -1,61 +1,116 @@
-import { useState } from 'react';
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  View,
-} from 'react-native';
-import { Text } from '@/ui/Text';
+/**
+ * Tasks: what you said you would do, and what others said they would.
+ *
+ * The list is grouped by what needs you first: late things, then things the
+ * app could not settle on its own (whose promise, or which day), then the
+ * rest. Every task keeps the words it came from one tap away.
+ */
 
-import { useCompleteTask, useSetTaskOwner, useTasks } from '@/api/hooks';
-import type { OwnerEvidence, TaskResponse } from '@/api/types';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+
+import { useTasks } from '@/api/hooks';
+import type { TaskResponse } from '@/api/types';
 import {
-  ActBadge,
-  Badge,
-  Card,
   EmptyState,
   ErrorBanner,
   Loading,
-  Quote,
-  Row,
+  PageHeader,
   Screen,
+  Segmented,
 } from '@/ui/components';
-import { useIsMe } from '@/store/useIsMe';
-import { colors, formatDue, radius, space, type, themed } from '@/ui/theme';
+import { Appear } from '@/ui/motion';
+import { TaskCard } from '@/ui/TaskCard';
+import { Text } from '@/ui/Text';
+import { colors, space, type, themed } from '@/ui/theme';
 
-type Filter = 'pending' | 'done';
+type Filter = 'mine' | 'others' | 'done';
+
+/** Said by the server; an older one says nothing, and all were yours. */
+const sideOf = (task: TaskResponse) => task.side ?? 'mine';
+
+const nameOf = (task: TaskResponse) =>
+  !task.owner || task.owner === 'unknown' ? 'Someone else' : task.owner;
 
 export default function TasksScreen() {
-  const [filter, setFilter] = useState<Filter>('pending');
-  const tasks = useTasks(filter);
-  const complete = useCompleteTask();
-  const setOwner = useSetTaskOwner();
+  const router = useRouter();
+  const [filter, setFilter] = useState<Filter>('mine');
+  const done = filter === 'done';
+  const tasks = useTasks(done ? 'done' : 'pending');
   const [expanded, setExpanded] = useState<string | null>(null);
 
-  const data = tasks.data ?? [];
-  const overdue = data.filter((t) => t.is_overdue);
-  const unclear = data.filter((t) => t.needs_clarification);
+  // Important first; otherwise the server's order stands (sort is stable).
+  const all = [...(tasks.data ?? [])].sort(
+    (a, b) => Number(!!b.important) - Number(!!a.important),
+  );
+  const theirs = done ? [] : all.filter((t) => sideOf(t) === 'theirs');
+  const others = filter === 'others';
+  const data = done ? all : others ? theirs : all.filter((t) => sideOf(t) !== 'theirs');
+  const open = filter === 'mine';
+  // First, because until it is answered it is nobody's.
+  const whose = open ? data.filter((t) => sideOf(t) === 'unattributed') : [];
+  const overdue = open ? data.filter((t) => !whose.includes(t) && t.is_overdue) : [];
+  const unsure = open
+    ? data.filter((t) => !whose.includes(t) && !t.is_overdue && t.needs_clarification)
+    : [];
+  const rest = data.filter((t) => ![...whose, ...overdue, ...unsure].includes(t));
+  const people = [...new Set(theirs.map(nameOf))].sort((a, b) => a.localeCompare(b));
+  const sections = others
+    ? people.map((name) => ({
+        key: name,
+        title: name,
+        tone: colors.pink,
+        items: theirs.filter((t) => nameOf(t) === name),
+      }))
+    : [
+    { key: 'whose', title: 'Is this yours?', tone: colors.warning, items: whose },
+    { key: 'overdue', title: 'Overdue', tone: colors.danger, items: overdue },
+    { key: 'unsure', title: 'Needs a quick answer', tone: colors.warning, items: unsure },
+    {
+      key: 'rest',
+      title: whose.length + overdue.length + unsure.length > 0 ? 'Everything else' : '',
+      tone: colors.textDim,
+      items: rest,
+    },
+  ].filter((section) => section.items.length > 0);
+
+  const summary = tasks.isLoading
+    ? 'Loading…'
+    : done
+      ? `${data.length} finished`
+      : others
+        ? data.length === 0
+          ? 'Nobody owes you anything'
+          : `${data.length} thing${data.length === 1 ? '' : 's'} other people said they would do`
+      : data.length === 0
+        ? 'Nothing waiting on you'
+        : [
+            data.length > whose.length ? `${data.length - whose.length} open` : '',
+            overdue.length > 0 ? `${overdue.length} overdue` : '',
+            whose.length + unsure.length > 0 ? `${whose.length + unsure.length} to answer` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ');
+
+  let position = 0;
 
   return (
     <Screen>
-      <View style={styles.filters}>
-        {(['pending', 'done'] as Filter[]).map((value) => (
-          <Pressable
-            key={value}
-            onPress={() => setFilter(value)}
-            style={[styles.filter, filter === value && styles.filterActive]}
-          >
-            <Text
-              style={[
-                type.dim,
-                filter === value && { color: colors.text, fontWeight: '600' },
-              ]}
-            >
-              {value === 'pending' ? 'Open' : 'Done'}
-            </Text>
-          </Pressable>
-        ))}
+      <PageHeader title="Tasks" subtitle={summary} />
+      <View style={styles.bar}>
+        <Segmented
+          value={filter}
+          onChange={(value) => {
+            setFilter(value);
+            setExpanded(null);
+          }}
+          options={[
+            { value: 'mine', label: 'Mine' },
+            { value: 'others', label: 'Others', count: theirs.length },
+            { value: 'done', label: 'Done' },
+          ]}
+        />
       </View>
 
       {tasks.isLoading ? (
@@ -71,240 +126,70 @@ export default function TasksScreen() {
             />
           }
         >
-          {tasks.isError ? <ErrorBanner message={String(tasks.error)} /> : null}
-
-          {filter === 'pending' && (overdue.length > 0 || unclear.length > 0) ? (
-            <Text style={[type.dim, { marginBottom: space.sm }]}>
-              {overdue.length > 0 ? `${overdue.length} overdue` : ''}
-              {overdue.length > 0 && unclear.length > 0 ? ' · ' : ''}
-              {unclear.length > 0
-                ? `${unclear.length} with an unclear deadline`
-                : ''}
-            </Text>
-          ) : null}
-
-          {data.length === 0 ? (
-            <EmptyState
-              title={filter === 'pending' ? 'Nothing open' : 'Nothing completed'}
-              detail={
-                filter === 'pending'
-                  ? 'Commitments picked up from your conversations appear here. Suggestions never become tasks.'
-                  : undefined
-              }
-            />
-          ) : (
-            data.map((task) => (
-              <TaskCard
-                key={task.id}
-                task={task}
-                expanded={expanded === task.id}
-                onToggleExpand={() =>
-                  setExpanded(expanded === task.id ? null : task.id)
-                }
-                onComplete={() =>
-                  complete.mutate({
-                    id: task.id,
-                    done: task.status !== 'done',
-                  })
-                }
-                onSetOwner={(owner) =>
-                  setOwner.mutate({ id: task.id, owner })
+          <View style={styles.column}>
+            {tasks.isError ? (
+              <ErrorBanner message={String(tasks.error)} onRetry={() => void tasks.refetch()} />
+            ) : data.length === 0 ? (
+              <EmptyState
+                icon={open ? 'task_alt' : others ? 'group' : 'inventory_2'}
+                tint={open ? colors.mint : others ? colors.pink : undefined}
+                title={open ? 'Nothing open' : others ? 'Nothing from others' : 'Nothing finished yet'}
+                detail={
+                  others
+                    ? 'When someone tells you they will do something, it is kept here under their name. It never becomes your task.'
+                    : open
+                    ? 'Promises picked up from your conversations appear here. Ideas and suggestions never become tasks.'
+                    : 'Tasks you tick off are kept here.'
                 }
               />
-            ))
-          )}
+            ) : null}
+
+            {sections.map((section) => (
+              <View key={section.key} style={{ gap: space.sm }}>
+                {section.title ? (
+                  <View style={styles.sectionHead}>
+                    <View style={[styles.sectionDot, { backgroundColor: section.tone }]} />
+                    <Text style={type.label}>{section.title}</Text>
+                    <Text style={type.tiny}>{section.items.length}</Text>
+                  </View>
+                ) : null}
+                {section.items.map((task) => (
+                  <Appear key={task.id} index={position++}>
+                    <TaskCard
+                      task={task}
+                      expanded={expanded === task.id}
+                      onToggleExpand={() => setExpanded(expanded === task.id ? null : task.id)}
+                      onOpen={
+                        task.source_session_ids.length > 0
+                          ? () =>
+                              router.push(
+                                `/conversation/${task.source_session_ids[task.source_session_ids.length - 1]}`,
+                              )
+                          : undefined
+                      }
+                    />
+                  </Appear>
+                ))}
+              </View>
+            ))}
+          </View>
         </ScrollView>
       )}
     </Screen>
   );
 }
 
-/**
- * How an owner reads, and how sure we are.
- *
- * `self` is the account holder. It stays the literal string "self" all the
- * way from extraction so that nothing has to know the user's name, and is
- * rendered here - the one place that should decide what it looks like.
- */
-function ownerLabel(task: TaskResponse, isMe: (name: string) => boolean): string {
-  if (task.owner === 'self' || isMe(task.owner)) return 'you';
-  if (task.owner === 'group') return 'everyone';
-  if (!task.owner || task.owner === 'unknown') return 'owner unclear';
-  return task.owner;
-}
-
-/**
- * The sentence under an attribution.
- *
- * Only shown where it changes how much the user should trust it. "Pulkit
- * said so" needs no footnote; "we think this was you because yours was the
- * only voice" very much does.
- */
-function evidenceNote(evidence: OwnerEvidence): string | null {
-  switch (evidence) {
-    case 'sole_speaker':
-      return 'Assumed yours — no one else was speaking in that recording.';
-    case 'stated_alone':
-      return 'Yours — you said nobody else was there.';
-    case 'unresolved_speaker':
-      return 'Somebody said “I will”. The app cannot hear who.';
-    default:
-      return null;
-  }
-}
-
-function ownerColour(evidence: OwnerEvidence): string {
-  // Amber for an attribution resting on inference rather than on
-  // something the user told us, so a glance distinguishes them.
-  if (evidence === 'sole_speaker') return colors.warning;
-  if (evidence === 'unresolved_speaker') return colors.textFaint;
-  return colors.accent;
-}
-
-function TaskCard({
-  task,
-  expanded,
-  onToggleExpand,
-  onComplete,
-  onSetOwner,
-}: {
-  task: TaskResponse;
-  expanded: boolean;
-  onToggleExpand: () => void;
-  onComplete: () => void;
-  onSetOwner: (owner: string) => void;
-}) {
-  const done = task.status === 'done';
-  const note = evidenceNote(task.owner_evidence);
-  const isMe = useIsMe();
-  return (
-    <Card>
-      <Row style={{ alignItems: 'flex-start' }}>
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: done }}
-          accessibilityLabel={done ? 'Mark as not done' : 'Mark as done'}
-          onPress={onComplete}
-          style={[styles.checkbox, done && styles.checkboxDone]}
-        >
-          {done ? <Text style={styles.check}>✓</Text> : null}
-        </Pressable>
-
-        <Pressable style={{ flex: 1 }} onPress={onToggleExpand}>
-          <Text
-            style={[
-              type.body,
-              { fontWeight: '600' },
-              done && styles.struck,
-            ]}
-          >
-            {task.title}
-          </Text>
-
-          <Row style={{ marginTop: space.sm, flexWrap: 'wrap' }}>
-            <ActBadge act={task.act} />
-            <Badge
-              label={ownerLabel(task, isMe)}
-              color={ownerColour(task.owner_evidence)}
-            />
-            {task.is_overdue ? (
-              <Badge label="overdue" color={colors.danger} />
-            ) : null}
-            {task.needs_clarification ? (
-              <Badge label="date unclear" color={colors.warning} />
-            ) : null}
-          </Row>
-
-          <Text style={[type.dim, { marginTop: space.sm }]}>
-            {task.due_date
-              ? `Due ${formatDue(task.due_date, task.needs_clarification ? null : task.due_time)}`
-              : task.due_raw
-                ? `Due “${task.due_raw}” — needs confirming`
-                : 'No deadline'}
-            {task.project ? ` · ${task.project}` : ''}
-          </Text>
-
-          {note ? (
-            <Text
-              style={[
-                type.tiny,
-                {
-                  marginTop: space.xs,
-                  color:
-                    task.owner_evidence === 'sole_speaker'
-                      ? colors.warning
-                      : colors.textFaint,
-                },
-              ]}
-            >
-              {note}
-            </Text>
-          ) : null}
-
-          {/* An unresolved speaker is a question, not a dead end. One tap
-              settles it with certain evidence, which is worth more than
-              any inference the app could have made instead. */}
-          {task.owner_candidates.length > 0 ? (
-            <Row style={{ gap: space.xs, flexWrap: 'wrap', marginTop: space.sm }}>
-              <Text style={type.tiny}>Who said it?</Text>
-              {task.owner_candidates.map((name) => (
-                <Pressable
-                  key={name}
-                  onPress={() =>
-                    onSetOwner(name === 'you' ? 'self' : name)
-                  }
-                >
-                  <Badge label={name} color={colors.accent} />
-                </Pressable>
-              ))}
-            </Row>
-          ) : null}
-
-          {expanded ? (
-            <View style={{ marginTop: space.sm }}>
-              {task.source_quotes.map((quote, index) => (
-                <Quote key={index} text={quote} />
-              ))}
-            </View>
-          ) : task.source_quotes.length > 0 ? (
-            <Text style={[type.tiny, { marginTop: space.sm }]}>
-              Tap to see where this came from
-            </Text>
-          ) : null}
-        </Pressable>
-      </Row>
-    </Card>
-  );
-}
-
-const styles = themed(() => StyleSheet.create({
-  container: { padding: space.lg, paddingBottom: space.xxl },
-  filters: {
-    flexDirection: 'row',
-    gap: space.sm,
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-  },
-  filter: {
-    paddingVertical: space.sm,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.pill,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  filterActive: { backgroundColor: colors.surfaceAlt, borderColor: colors.accent },
-  checkbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  checkboxDone: { backgroundColor: colors.mint, borderColor: colors.mint },
-  check: { color: colors.onPastel, fontSize: 14, fontWeight: '800' },
-  struck: { textDecorationLine: 'line-through', color: colors.textDim },
-}));
+const styles = themed(() =>
+  StyleSheet.create({
+    bar: { paddingHorizontal: space.lg, paddingBottom: space.sm },
+    container: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl },
+    column: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: space.lg },
+    sectionHead: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: space.sm,
+      paddingHorizontal: space.xs,
+    },
+    sectionDot: { width: 8, height: 8, borderRadius: 4 },
+  }),
+);

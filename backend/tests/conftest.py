@@ -30,6 +30,8 @@ def settings(tmp_path: Path) -> Settings:
         llm_provider="fake",
         # Deterministic and torch-free; the real model is the bench's job.
         embedding_provider="fake",
+        # The real voice model is checked by its own tests.
+        voice_provider="fake",
         speech_provider="fake",
         speech_fallbacks=(),
         pipeline_workers=1,
@@ -47,6 +49,7 @@ def settings(tmp_path: Path) -> Settings:
         # configured Google locally, and
         # `test_status_reports_not_configured_without_credentials`
         # started failing on their machine and nobody else's.
+        gemini_api_key="",
         google_client_id="",
         google_client_secret="",
         google_enable_gmail=False,

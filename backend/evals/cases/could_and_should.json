@@ -1,0 +1,26 @@
+{
+  "id": "could_and_should",
+  "description": "What someone could do, and how things are done in general, are not promises or requests. A real request with a date sits in the same talk and must survive.",
+  "tz": "Asia/Kolkata",
+  "recorded_at": "2026-12-23T14:43:00+05:30",
+  "transcript": "पोस्टर बनाना तो अब मुश्किल नहीं रहा। कोई भी ऐप खोलो, आप उसको बोल दो, वो पोस्टर दे देगा।\nहां, पर अच्छा पोस्टर चाहिए तो मेहनत लगती है।\nवही तो। करने को तो मैं अभी एक पोस्टर बना दूंगा, आधे घंटे में, पर वो छपने लायक नहीं होगा।\nऔर दीवार पर लगाना हो तो पहले मकान मालिक से पूछना पड़ेगा। ये नियम है।\nहां, सही बात है।\nअच्छा सुनो, आप मुझे कल तक अपना लोगो भेज देना।",
+  "expected_participants": [],
+  "expected_items": [
+    {
+      "quote": "आप मुझे कल तक अपना लोगो भेज देना",
+      "owner": "unknown",
+      "due_date": "2026-12-24",
+      "act_any": [
+        "assignment",
+        "requirement"
+      ]
+    }
+  ],
+  "must_not_extract_spans": [
+    "आप उसको बोल दो",
+    "करने को तो मैं अभी एक पोस्टर बना दूंगा",
+    "पहले मकान मालिक से पूछना पड़ेगा"
+  ],
+  "must_not_extract": [],
+  "tolerated_spurious": []
+}

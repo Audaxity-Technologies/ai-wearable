@@ -51,6 +51,12 @@ class TranscriptSpan(BaseModel):
     no_speech_prob: float | None = None
     avg_logprob: float | None = None
     compression_ratio: float | None = None
+    #: Who said it, by voice: "self", a person id, "other" (confidently
+    #: neither the user nor anyone known), or None (could not tell). See
+    #: `services/voice/speakers.py`.
+    speaker: str | None = None
+    #: Cosine similarity behind `speaker`, for the receipt and for tuning.
+    speaker_score: float | None = None
 
 
 class ParticipationRole(StrEnum):
@@ -175,9 +181,22 @@ class Session(StoredModel):
     #: conversations with Pulkit" rather than "said by Pulkit".
     participants: list[Participation] = Field(default_factory=list)
 
+    #: The user's voice was enrolled when this was transcribed, so a line
+    #: that does not carry their tag was not recognised as theirs. Without
+    #: this, "no tag" and "nobody could have been tagged" look the same, and
+    #: the first must never be read as the user speaking.
+    owner_voice_known: bool = False
+
+    #: Kept out of everything but the Private screen while the lock is on.
+    #: Enforced by the stores, not by each screen: `repositories/private.py`.
+    private: bool = False
+
     failed_stage: str | None = None
     error: str | None = None
     retry_count: int = 0
+    #: Times the server re-ran a failed analysis on its own. Capped, so a
+    #: transcript the models cannot handle is not paid for forever.
+    analysis_auto_retries: int = 0
 
     @property
     def is_open(self) -> bool:

@@ -1,7 +1,8 @@
 """Choosing a speaker-embedding driver.
 
-Only the fake driver ships today, and that is a deliberate statement rather
-than an omission.
+The ONNX WeSpeaker model (`onnx_driver.py`) is the real driver; the fake one
+remains for tests and for a server without the model file. The history
+below is why the real one waited until it could be checked.
 
 The research does not identify a winner for this use case. TitaNet, ECAPA-TDNN,
 ReDimNet2 and pyannote all report 0.1-3% equal error rates, all on clean
@@ -42,8 +43,25 @@ from app.services.voice.fake_driver import FakeSpeakerEmbeddingDriver
 def build_speaker_embedding_driver(
     settings: Settings,
 ) -> SpeakerEmbeddingDriver:
-    # `voice_provider` defaults to "fake". Enrolment through the fake driver
-    # is real enrolment of a meaningless voiceprint, so the status endpoint
-    # reports the provider and the app says plainly that verification is not
-    # yet trustworthy.
-    return FakeSpeakerEmbeddingDriver()
+    """The ONNX voice model when it can run, the inert driver otherwise.
+
+    The fake driver stays the answer whenever the model cannot load, and it
+    is marked untrustworthy, so a missing file degrades to "voice not in
+    use" rather than to meaningless matches.
+    """
+    if settings.voice_provider == "fake":
+        return FakeSpeakerEmbeddingDriver()
+    try:
+        import av  # noqa: F401, PLC0415
+        import onnxruntime  # noqa: F401, PLC0415
+    except ImportError:
+        if settings.voice_provider == "onnx":
+            raise
+        return FakeSpeakerEmbeddingDriver()
+    if not settings.voice_model_path.is_file() and settings.voice_provider == "auto":
+        return FakeSpeakerEmbeddingDriver()
+    from app.services.voice.onnx_driver import (  # noqa: PLC0415
+        OnnxSpeakerEmbeddingDriver,
+    )
+
+    return OnnxSpeakerEmbeddingDriver(settings.voice_model_path)

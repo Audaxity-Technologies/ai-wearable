@@ -72,6 +72,7 @@ from app.models.tasks import Task, TaskStatus
 from app.models.utterances import Utterance
 from app.repositories.base import Repository
 from app.services.people import PersonService
+from app.services.voice.speakers import OTHER_LABEL
 
 #: How long a silence may be before a stretch is broken in two.
 #:
@@ -838,6 +839,8 @@ class DayService:
 def _is_mine(owner: str, me: set[str]) -> bool:
     """Whether a promise is the user's. Until we know who they are, every
     promise is taken as theirs, as it always was: hiding one is worse."""
+    if owner == OTHER_LABEL:  # a voice known not to be the user's
+        return False
     return (
         not me
         or owner in (OWNER_SELF, OWNER_GROUP, OWNER_UNKNOWN, "")

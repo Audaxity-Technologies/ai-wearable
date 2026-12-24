@@ -47,6 +47,8 @@ export interface SessionSummary {
   places?: SessionPlace[];
   /** Who the user said was here. Presence, not authorship. */
   participants?: Participation[];
+  /** Hidden from everything but the private list. */
+  private?: boolean;
 }
 
 export interface TranscriptSpan {
@@ -94,6 +96,16 @@ export interface AnalysisItem {
   supersedes: string | null;
 }
 
+export type RecordingKind = 'conversation' | 'meeting' | 'learning';
+
+export interface Note {
+  heading: string;
+  points: string[];
+  /** Words from the transcript the note rests on; empty when none could
+   * be found. */
+  quote: string;
+}
+
 export interface AnalysisResponse {
   session_id: string;
   title: string;
@@ -102,6 +114,11 @@ export interface AnalysisResponse {
   projects: string[];
   topics: string[];
   items: AnalysisItem[];
+  /** conversation, meeting, or learning (a lecture, talk, podcast, video).
+   * Older analyses have no kind. */
+  kind?: RecordingKind;
+  /** The recording's content as topics and short points. */
+  notes?: Note[];
   actionable_count: number;
   needs_clarification_count: number;
   dropped: { title: string; reason: string; source_quote: string | null }[];
@@ -190,6 +207,7 @@ export type OwnerEvidence =
   | 'stated_alone'
   /** The speaker took it on, and no second speaker was detected. */
   | 'sole_speaker'
+  | 'voice'
   /** Somebody said "I will" and more than one person could have. Ask. */
   | 'unresolved_speaker'
   | 'unknown';
@@ -212,9 +230,15 @@ export interface TaskResponse {
   source_quotes: string[];
   edited: boolean;
   completed_at: string | null;
+  /** Marked by the user; sorts first. */
+  important?: boolean;
   owner_evidence: OwnerEvidence;
   /** Non-empty only for `unresolved_speaker`: who it could have been. */
   owner_candidates: string[];
+  /** Whose it is. Absent from an older server. */
+  side?: 'mine' | 'shared' | 'theirs' | 'unattributed';
+  /** Whose words it came from, when that was heard. `self` is the user. */
+  said_by?: string | null;
 }
 
 export type ActionType = 'reminder' | 'calendar_event' | 'task' | 'email_draft' | 'message';
@@ -244,6 +268,23 @@ export interface ActionResponse {
   rejection_reason: string | null;
   execution_result: string | null;
   history: { at: string; event: string; detail: string | null }[];
+  /** Approved out loud: has a phone set it? `claimed` = began, never said. */
+  carry?: 'none' | 'waiting' | 'claimed' | 'done';
+  carry_result?: string | null;
+}
+
+/** The privacy lock, as the server sees it. */
+export interface LockStatus {
+  enabled: boolean;
+  unlocked: boolean;
+  after_seconds: number;
+  /** This phone's fingerprint is set up. */
+  biometric: boolean;
+  pin_off: boolean;
+  wait_seconds: number;
+  /** Wrong tries since it was last opened. */
+  failed_since: number;
+  private_conversations: number;
 }
 
 export type FeedbackTarget = 'answer' | 'draft';
@@ -439,6 +480,9 @@ export interface VoiceStatus {
   verification_trustworthy: boolean;
   detail: string;
   others_enrolled: number;
+  quality?: '' | 'strong' | 'fair' | 'weak';
+  /** What would make it better, in one sentence. */
+  advice?: string;
 }
 
 export interface SpeakerMatch {
@@ -540,7 +584,10 @@ export interface UtteranceRow {
   duration_s: number;
   /** A name, never coordinates. */
   place_name: string | null;
+  /** "self", a person id, "other", or null when the voice could not be told. */
   speaker_person_id: string | null;
+  /** "You", a person's name, "Someone else", or null. */
+  speaker_name?: string | null;
   act: SpeechAct | null;
   item_owner: string | null;
   item_title: string | null;
@@ -1049,4 +1096,61 @@ export interface LifeDay {
 export interface LifeSpan {
   first: string | null;
   days: LifeDay[];
+}
+
+export type CardColor = 'lilac' | 'mint' | 'butter' | 'pink' | 'sky' | 'peach';
+
+/** One day something happened. Days with nothing are not sent. */
+export interface StandingDay {
+  date: string;
+  talks: number;
+  done: number;
+  approved: number;
+  asked: number;
+}
+
+export interface Milestone {
+  key: string;
+  /** What it counts: two about talks share this. */
+  of: string;
+  title: string;
+  have: number;
+  need: number;
+  reached: boolean;
+}
+
+/** Everything on the profile page. Counts only, never anything said. */
+export interface Standing {
+  display_name: string;
+  card_color: CardColor;
+  since: string;
+  today: string;
+  /** The Monday the year of squares starts on. */
+  grid_from: string;
+  talks: number;
+  talk_s: number;
+  words: number;
+  people: number;
+  done: number;
+  approved: number;
+  asked: number;
+  active_days: number;
+  talks_mostly: 'morning' | 'afternoon' | 'evening' | 'night' | null;
+  days: StandingDay[];
+  milestones: Milestone[];
+}
+
+export interface ConversationAnswer {
+  question: string;
+  answer: string;
+  provider: string;
+  ok: boolean;
+}
+
+export interface SpeakerResult {
+  utterance: UtteranceRow;
+  learned: boolean;
+  detail: string;
+  /** Lines relabelled: more than one when the whole voice was named. */
+  lines?: number;
 }

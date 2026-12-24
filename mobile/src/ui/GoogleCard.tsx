@@ -31,7 +31,7 @@ import { Linking, View } from 'react-native';
 import { Text } from './Text';
 
 import type { AudaxityApi } from '../api/client';
-import { Badge, Button, Card, Row } from './components';
+import { Badge, Button, Card, Row, plainError } from './components';
 import { colors, space, type } from './theme';
 
 type Status = Awaited<ReturnType<AudaxityApi['googleStatus']>>;
@@ -41,6 +41,15 @@ interface Props {
   status: Status | undefined;
   loading: boolean;
   onChanged: () => void;
+}
+
+/** Said so a person knows what to do, not what the server returned. */
+function googleError(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  if (/not configured|GOOGLE_CLIENT_ID/i.test(text)) {
+    return 'Google isn’t switched on for this Audaxity server yet. The server owner needs to add Google sign-in keys.';
+  }
+  return plainError(text);
 }
 
 export function GoogleCard({ api, status, loading, onChanged }: Props) {
@@ -63,7 +72,7 @@ export function GoogleCard({ api, status, loading, onChanged }: Props) {
       await Linking.openURL(authorization_url);
       setOpened(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(googleError(e));
     } finally {
       setBusy(false);
     }
@@ -78,7 +87,7 @@ export function GoogleCard({ api, status, loading, onChanged }: Props) {
       setOpened(false);
       onChanged();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(googleError(e));
     } finally {
       setBusy(false);
     }

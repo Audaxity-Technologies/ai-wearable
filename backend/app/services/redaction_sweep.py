@@ -26,6 +26,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from app.repositories.private import showing_private
 from app.core.logging import get_logger, log_event
 from app.repositories.base import Repository
 from app.services import redaction
@@ -157,18 +158,8 @@ async def sweep_if_rules_changed(container: Any) -> dict[str, Counter[str]] | No
     marker: Path = container.settings.store_dir / MARKER
     if marker.exists() and marker.read_text().strip() == str(REDACTION_VERSION):
         return None
-    report = await sweep(
-        segments=container.segments_repo,
-        utterances=container.utterances_repo,
-        sessions=container.sessions_repo,
-        derived={
-            "analyses": container.analyses_repo,
-            "memories": container.memories_repo,
-            "tasks": container.tasks_repo,
-            "chat_threads": container.chat_threads_repo,
-            "experiences": container.experiences_repo,
-        },
-    )
+    # Secrets come out of private conversations too.
+    report = await _sweep_everything(container)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(str(REDACTION_VERSION))
     log_event(
@@ -178,3 +169,19 @@ async def sweep_if_rules_changed(container: Any) -> dict[str, Counter[str]] | No
         **{name: dict(found) for name, found in report.items() if found},
     )
     return report
+
+
+async def _sweep_everything(container: Any) -> dict[str, Counter[str]]:
+    with showing_private():
+        return await sweep(
+            segments=container.segments_repo,
+            utterances=container.utterances_repo,
+            sessions=container.sessions_repo,
+            derived={
+                "analyses": container.analyses_repo,
+                "memories": container.memories_repo,
+                "tasks": container.tasks_repo,
+                "chat_threads": container.chat_threads_repo,
+                "experiences": container.experiences_repo,
+            },
+        )

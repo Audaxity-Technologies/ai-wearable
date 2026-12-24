@@ -167,8 +167,8 @@ export function ReceiptCard({ receipt }: { receipt: CaptureReceipt }) {
             </Text>
           ))}
           <Text style={[type.tiny, { marginTop: space.xs }]}>
-            The microphone was muted, the app was closed, or the phone was
-            locked. Anything said then is not recoverable.
+            It was too quiet to hear anyone, the microphone was muted, or the
+            app was closed. Anything said then cannot be recovered.
           </Text>
         </View>
       ) : null}

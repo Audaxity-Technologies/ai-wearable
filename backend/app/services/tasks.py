@@ -9,7 +9,7 @@ commitment.
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from zoneinfo import ZoneInfo
 
 from app.core.identity import canonical_description
@@ -18,6 +18,8 @@ from app.core.logging import get_logger, log_event
 from app.core.text import normalise
 from app.core.time_utils import utc_now
 from app.models.analysis import (
+    OWNER_GROUP,
+    OWNER_SELF,
     OWNER_UNKNOWN,
     ACTIONABLE_ACTS,
     AnalysisItem,
@@ -27,9 +29,15 @@ from app.models.analysis import (
 from app.models.domain import Session
 from app.models.people import AttributionQuality, LabelMeans
 from app.models.tasks import Task, TaskStatus
-from app.services.loops import OpenLoopLedger, build_ledger
-from app.services.attribution import OwnerEvidence, resolve_owner
-from app.services.dedupe import dates_agree, same_commitment
+from app.services.loops import (
+    LoopSide,
+    OpenLoopLedger,
+    build_ledger,
+    classify,
+    classify_person,
+)
+from app.services.attribution import OwnerEvidence, resolve_owner, said_by
+from app.services.dedupe import content_words, dates_agree, same_commitment
 from app.services.people import PersonService
 from app.repositories.base import Repository
 
@@ -58,6 +66,19 @@ def task_dedupe_key(title: str, owner: str, project: str | None) -> str:
     )
 
 
+def _different_people(left: str, right: str, me: Collection[str]) -> bool:
+    """Whether two owners are certainly two people.
+
+    "I'll send the report" from the user and from their professor are two
+    promises, however alike the words. An unknown owner could be either, so
+    it stays mergeable: a later mention settling who is the normal case.
+    """
+    a, b = (
+        OWNER_SELF if normalise(o) in me else normalise(o) for o in (left, right)
+    )
+    return a != b and not {a, b} & {OWNER_UNKNOWN, OWNER_GROUP, ""}
+
+
 class TaskService:
     def __init__(
         self,
@@ -82,7 +103,20 @@ class TaskService:
 
         existing = await self._tasks.list(user_id=session.user_id)
         by_key = {task.dedupe_key: task for task in existing if task.dedupe_key}
+        # A conversation read a second time ("Try again", or the hourly
+        # retry) must not bring back what the user already removed or ticked
+        # off from it. A *later* conversation still can: that is a new mention.
+        settled = [
+            task
+            for task in existing
+            if not task.is_open and session.id in task.source_session_ids
+        ]
         touched: list[Task] = []
+        me = (
+            {normalise(n) for n in await self._people.self_names(session.user_id)}
+            if self._people is not None
+            else set()
+        )
 
         for item in analysis.items:
             if item.act not in ACTIONABLE_ACTS:
@@ -100,7 +134,16 @@ class TaskService:
             item = item.model_copy(update={"owner": owner})
 
             key = task_dedupe_key(item.title, item.owner, item.project)
-            current = self._same_thing_already_open(item, existing)
+            # The model was shown this user's open tasks and asked to name
+            # the one an item changes. A named, open task is the same
+            # commitment even when the dates disagree - which is exactly the
+            # case the date gate below refuses, and why a moved deadline
+            # used to become a second task. The date itself is not moved
+            # here: a changed confident date is a memory conflict the user
+            # settles (see `_merge`).
+            current = self._superseded_open_task(item, existing)
+            if current is None:
+                current = self._same_thing_already_open(item, existing, me)
             if current is None:
                 # The exact-title path, kept for titles that reduce to no
                 # content words at all ("remind me tomorrow"), which the
@@ -121,11 +164,24 @@ class TaskService:
 
             person_id = await self._resolve_owner(session, item)
 
+            if current is None and any(
+                key == task.dedupe_key
+                or same_commitment(
+                    item.title,
+                    task.title,
+                    left_due=item.due.date,
+                    right_due=task.due_date,
+                )
+                for task in settled
+            ):
+                continue
+
             if current is None:
                 task = self._build(item, session, key)
                 task.owner_person_id = person_id
                 task.owner_evidence = evidence.value
                 task.owner_candidates = candidates
+                task.said_by = said_by(item, session)
                 await self._tasks.put(task)
                 by_key[key] = task
                 touched.append(task)
@@ -248,8 +304,78 @@ class TaskService:
         )
 
     @staticmethod
-    def _same_thing_already_open(
+    def _superseded_open_task(
         item: AnalysisItem, existing: list[Task]
+    ) -> Task | None:
+        """The open task this item says it changes, matched by exact title."""
+        wanted = normalise(item.supersedes or "")
+        if not wanted:
+            return None
+        for task in sorted(existing, key=lambda t: t.created_at):
+            if task.is_open and normalise(task.title) == wanted:
+                return task
+        return None
+
+    async def moves_in(
+        self, session: Session, analysis: ConversationAnalysis
+    ) -> list[tuple[Task, AnalysisItem]]:
+        """Open tasks this conversation gives a new, certain date.
+
+        The model names the task it changes (`supersedes`, matched by exact
+        title against what it was shown). The task is not moved here: a
+        certain date only changes when the user approves it, so each move
+        goes on to `ActionEngine.propose_moves` as an approval. Any act
+        counts - "I'll do it Saturday instead" often reads as an update,
+        not as a new commitment.
+        """
+        if analysis.degraded:
+            return []
+        existing = await self._tasks.list(user_id=session.user_id)
+        moves: list[tuple[Task, AnalysisItem]] = []
+        for item in analysis.items:
+            if (
+                item.due.resolution is not DateResolution.CONFIDENT
+                or item.due.date is None
+            ):
+                continue
+            task = self._superseded_open_task(item, existing)
+            if task is None:
+                continue
+            if task.due_date == item.due.date and (
+                item.due.time is None or task.due_time == item.due.time
+            ):
+                continue  # said again, not moved
+            moves.append((task, item))
+        return moves
+
+    async def open_titles_for(
+        self, user_id: str, text: str, *, limit: int = 12
+    ) -> list[str]:
+        """Open tasks this text seems to be about, for the analysis prompt.
+
+        Ranked by shared content words, so a conversation about the Jaipur
+        trip is shown the Jaipur tasks, not the user's whole list. A task
+        sharing no word is left out: showing everything would invite the
+        model to "change" tasks this conversation never mentioned.
+        """
+        spoken = content_words(text)
+        scored: list[tuple[int, Task]] = []
+        for task in await self._tasks.list(user_id=user_id):
+            if not task.is_open:
+                continue
+            shared = len(content_words(task.title) & spoken)
+            if shared:
+                scored.append((shared, task))
+        scored.sort(key=lambda pair: (-pair[0], pair[1].created_at))
+        lines: list[str] = []
+        for _shared, task in scored[:limit]:
+            due = f" (due {task.due_date.isoformat()})" if task.due_date else ""
+            lines.append(f'"{task.title}"{due}')
+        return lines
+
+    @staticmethod
+    def _same_thing_already_open(
+        item: AnalysisItem, existing: list[Task], me: Collection[str] = ()
     ) -> Task | None:
         """An open task that is this same commitment, phrased differently.
 
@@ -268,7 +394,7 @@ class TaskService:
         instead of chaining through a series of near-matches.
         """
         for task in sorted(existing, key=lambda t: t.created_at):
-            if not task.is_open:
+            if not task.is_open or _different_people(item.owner, task.owner, me):
                 continue
             if same_commitment(
                 item.title,
@@ -315,9 +441,11 @@ class TaskService:
 
     # --- reading ----------------------------------------------------------
 
-    async def get(self, task_id: str) -> Task:
+    async def get(self, task_id: str, *, user_id: str | None = None) -> Task:
+        """`user_id` limits it to that person's own. Somebody else's task is
+        "not found", so an id says nothing about whether it exists."""
         task = await self._tasks.get(task_id)
-        if task is None:
+        if task is None or (user_id is not None and task.user_id != user_id):
             raise NotFoundError(f"Task not found: {task_id}")
         return task
 
@@ -445,6 +573,21 @@ class TaskService:
         except Exception:  # pragma: no cover - defensive, tz validated on write
             return utc_now().date()
 
+    async def sides(self, user_id: str, tasks: Sequence[Task]) -> dict[str, LoopSide]:
+        """Whose each task is, by the same rule as the open-loops ledger."""
+        if self._people is None:
+            return {t.id: classify(t.owner, ()) for t in tasks}
+        people = {}
+        for person in await self._people.list_people(user_id):
+            for key in (person.id, *person.merged_from):
+                people[key] = person
+        me = await self._people.self_names(user_id)
+        return {
+            t.id: classify_person(people.get(t.owner_person_id or ""))
+            or classify(t.owner, me)
+            for t in tasks
+        }
+
     def is_overdue(self, task: Task) -> bool:
         return task.is_overdue(self._today(task))
 
@@ -462,8 +605,12 @@ class TaskService:
         project: str | None = None,
         owner_person_id: str | None = None,
         clear_due: bool = False,
+        important: bool | None = None,
+        user_id: str | None = None,
     ) -> Task:
-        task = await self.get(task_id)
+        task = await self.get(task_id, user_id=user_id)
+        if important is not None:
+            task.important = important
         # Read before anything is changed: whether we had given an answer is
         # what separates a correction from a first assignment.
         had_answer = (

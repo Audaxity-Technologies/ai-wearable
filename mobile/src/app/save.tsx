@@ -21,7 +21,7 @@
  * sheet entry is a promise and a silent failure breaks it.
  */
 
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -88,6 +88,9 @@ export default function SaveScreen() {
       setError(e instanceof Error ? e.message : String(e));
     }
   }, [save, text, title, note, payload]);
+
+  // A call recording or other audio: imported as a conversation instead.
+  if (payload?.audioUri) return <Redirect href="/import" />;
 
   if (unsupported) {
     return (

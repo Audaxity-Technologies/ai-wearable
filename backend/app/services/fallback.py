@@ -180,10 +180,17 @@ class FallbackTranscriptionDriver:
         return self._chain.drivers
 
     async def transcribe(
-        self, audio: bytes, *, filename: str, language: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str,
+        language: str | None = None,
+        vocabulary: tuple[str, ...] = (),
     ) -> TranscriptionResult:
         return await self._chain.run(
-            lambda d: d.transcribe(audio, filename=filename, language=language)
+            lambda d: d.transcribe(
+                audio, filename=filename, language=language, vocabulary=vocabulary
+            )
         )
 
     async def readiness(self) -> tuple[bool, str]:

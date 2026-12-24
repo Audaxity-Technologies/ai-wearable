@@ -25,11 +25,12 @@ from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.core.ids import new_id
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now, zone_of
-from app.models.analysis import DateResolution
+from app.models.analysis import OWNER_SELF, OWNER_UNKNOWN, DateResolution
 from app.models.actions import (
     Action,
     ActionStatus,
     ActionType,
+    CarryState,
     assert_transition,
 )
 from app.repositories.base import Repository
@@ -37,6 +38,12 @@ from app.services.tasks import TaskService
 from app.services.executors import ActionExecutor, ExecutionError
 
 logger = get_logger(__name__)
+
+
+#: Types the phone turns into an alarm, a reminder or a calendar entry.
+PHONE_CARRIES = frozenset(
+    {ActionType.REMINDER, ActionType.CALENDAR_EVENT, ActionType.TASK}
+)
 
 
 class ApprovalService:
@@ -205,8 +212,28 @@ class ApprovalService:
         log_event(logger, "action.rejected", action_id=action_id)
         return action
 
-    async def approve(self, action_id: str, *, user_id: str | None = None) -> Action:
+    async def withdraw_for_task(self, task_id: str, *, user_id: str) -> int:
+        """Drop what is still waiting for approval about a removed task.
+
+        Without this, removing "Call Rohan" would leave "Remind you to call
+        Rohan" asking for a decision that has just been made.
+        """
+        waiting = [
+            action
+            for action in await self.list_pending(user_id=user_id)
+            if action.task_id == task_id
+        ]
+        for action in waiting:
+            await self.reject(action.id, reason="Task removed", user_id=user_id)
+        return len(waiting)
+
+    async def approve(
+        self, action_id: str, *, user_id: str | None = None, spoken: str | None = None
+    ) -> Action:
         """Approve and execute. Safe to call more than once.
+
+        `spoken` is what the user said, when the yes was aloud. It is kept in
+        the history, and the phone is left something to carry out.
 
         The lock is held across approval *and* execution, so two concurrent
         approvals cannot both reach the executor.
@@ -230,11 +257,27 @@ class ApprovalService:
             action.status = ActionStatus.APPROVED
             action.decided_at = now
             action.idempotency_key = action.idempotency_key or new_id()
-            action.record("approved", at=now)
+            action.record("approved", f"By voice: {spoken}" if spoken else None, at=now)
+            if spoken and action.payload.get("date") and action.type in PHONE_CARRIES:
+                action.carry = CarryState.WAITING
             action.touch()
             await self._actions.put(action)
+            await self._answered(action)
 
             return await self._execute(action)
+
+    async def _answered(self, action: Action) -> None:
+        """A yes to "Is it yours?" is an answer; Tasks must not ask again."""
+        if self._tasks is None or not action.task_id:
+            return
+        if action.payload.get("owner", OWNER_UNKNOWN) != OWNER_UNKNOWN:
+            return
+        try:
+            task = await self._tasks.get(action.task_id)
+            if task.owner == OWNER_UNKNOWN and task.user_id == action.user_id:
+                await self._tasks.update(task.id, owner=OWNER_SELF)
+        except Exception:  # noqa: BLE001 - never stands in the way of the yes
+            logger.warning("could not settle whose task %s is", action.task_id)
 
     async def _execute(self, action: Action) -> Action:
         """Run an approved action. Caller must hold the action's lock."""
@@ -295,6 +338,41 @@ class ApprovalService:
             reason=reason[:200],
         )
         return action
+
+    # --- the phone's half of a spoken yes ---------------------------------
+
+    async def to_carry_out(self, user_id: str) -> list[Action]:
+        """Approved aloud and not yet known to be set on the phone."""
+        rows = await self._actions.list(user_id=user_id, status=ActionStatus.EXECUTED)
+        return sorted(
+            (a for a in rows if a.carry in (CarryState.WAITING, CarryState.CLAIMED)),
+            key=lambda a: a.executed_at or a.created_at,
+        )
+
+    async def claim(self, action_id: str, *, user_id: str, again: bool = False) -> bool:
+        """True for the one caller that may do it. `again` is the user saying,
+        after a claim that came to nothing, that it was not set."""
+        async with self._locks[action_id]:
+            action = await self.get(action_id, user_id=user_id)
+            allowed = {CarryState.WAITING} | ({CarryState.CLAIMED} if again else set())
+            if action.carry not in allowed or action.status is not ActionStatus.EXECUTED:
+                return False
+            action.carry = CarryState.CLAIMED
+            action.carry_claimed_at = utc_now()
+            action.touch()
+            await self._actions.put(action)
+            return True
+
+    async def carried(self, action_id: str, *, user_id: str, result: str) -> Action:
+        async with self._locks[action_id]:
+            action = await self.get(action_id, user_id=user_id)
+            if action.carry is CarryState.CLAIMED:
+                action.carry = CarryState.DONE
+                action.carry_result = result.strip()[:500]
+                action.record("carried_out", action.carry_result, at=utc_now())
+                action.touch()
+                await self._actions.put(action)
+            return action
 
     # --- maintenance ------------------------------------------------------
 

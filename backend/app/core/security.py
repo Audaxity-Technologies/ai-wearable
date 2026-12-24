@@ -51,8 +51,10 @@ def decode_access_token(token: str, *, secret: str) -> str:
     except jwt.InvalidTokenError as exc:
         raise AuthError("Invalid credentials.") from exc
 
+    # A login token has no purpose. One made for a purpose (linking Google,
+    # an open lock) is signed with the same secret and must not sign in.
     user_id = payload.get("sub")
-    if not isinstance(user_id, str) or not user_id:
+    if not isinstance(user_id, str) or not user_id or "purpose" in payload:
         raise AuthError("Invalid credentials.")
     return user_id
 

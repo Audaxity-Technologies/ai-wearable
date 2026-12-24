@@ -11,10 +11,10 @@
  * week review as the way to look back.
  */
 
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeInDown, LinearTransition } from 'react-native-reanimated';
+import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useDayRecap, useLife, useLifeline } from '@/api/hooks';
@@ -198,8 +198,8 @@ function CloseTheDay({ date }: { date: string | null }) {
   const recap = useDayRecap(date, open);
   const data = open ? recap.data : undefined;
   return (
-    <Animated.View layout={LinearTransition.springify().damping(18)} style={styles.close}>
-      <Tap onPress={() => setOpen(!open)} style={styles.closeHead} scaleTo={0.98}>
+    <Animated.View layout={LinearTransition.duration(180)} style={styles.close}>
+      <Tap onPress={() => setOpen(!open)} style={styles.closeHead}>
         <View style={styles.closeIcon}>
           <Icon name="bedtime" size={20} color={colors.onPastel} />
         </View>
@@ -278,7 +278,7 @@ function MonthGrid({
   const monthTalks = cells.reduce((sum, d) => sum + (d ? byDate.get(d)?.talks ?? 0 : 0), 0);
 
   return (
-    <Animated.View entering={FadeInDown.duration(350)} style={styles.panel}>
+    <Animated.View entering={FadeIn.duration(180)} style={styles.panel}>
       <View style={styles.monthHead}>
         <Tap onPress={() => shift(-1)} style={styles.roundBtn}>
           <Icon name="chevron_left" size={22} color={colors.text} />
@@ -386,10 +386,10 @@ function LifeGrid({
   );
 
   if (!first) {
-    return <EmptyState title="Your life starts with one recording" detail="Record a conversation and day one appears here." />;
+    return <EmptyState icon="timeline" tint={colors.lilac} title="Your life starts with one recording" detail="Record a conversation and day one appears here." />;
   }
   return (
-    <Animated.View entering={FadeInDown.duration(350)} style={{ gap: space.md }}>
+    <Animated.View entering={FadeIn.duration(180)} style={{ gap: space.md }}>
       <Text style={styles.hero}>
         Since <Text style={[styles.mark, { backgroundColor: colors.peach }]}> {longDate(first)} </Text>, {plural(totals.talks, 'talk')} over{' '}
         {plural(totals.active, 'day')}, and {plural(totals.promises, 'promise')} made.
@@ -412,7 +412,7 @@ function LifeGrid({
             <Text style={styles.lifeLabel}>{month.label}</Text>
             <View style={styles.lifeDots}>
               {month.days.map((d) => (
-                <Tap key={d.date} onPress={() => onPick(d.date)} scaleTo={0.8}>
+                <Tap key={d.date} onPress={() => onPick(d.date)}>
                   <View style={[styles.lifeDot, { backgroundColor: heat(d.talks) }]} />
                 </Tap>
               ))}
@@ -457,6 +457,14 @@ export default function LifelineScreen() {
       setPicked(d);
     }
   };
+  // Sent here for one day, from a square on the profile page. `at` tells a
+  // second visit for the same day from this one drawn again.
+  const { date: asked, at } = useLocalSearchParams<{ date?: string; at?: string }>();
+  const [answered, setAnswered] = useState<string | undefined>();
+  if (asked && at !== answered) {
+    setAnswered(at);
+    pick(asked);
+  }
   const onLens = (l: Lens) => {
     setLens(l);
     setPicked(null);

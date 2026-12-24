@@ -1,0 +1,27 @@
+{
+  "id": "showing_the_app",
+  "description": "Someone shows the app to a friend. The example requests, and the old tasks read aloud, are not the speaker's plans. Shape taken from real use on 2026-12-23, where every example became a task; the words are invented. One real appointment is hidden among them and must survive.",
+  "tz": "Asia/Kolkata",
+  "recorded_at": "2026-12-23T13:17:00+05:30",
+  "transcript": "ये ऐप मैंने बनाई है। परसों जो बातें हुई थीं वो इसने लिख ली थीं, पापा को फोन करना है, कोई होटल बता दे, वगैरह।\nअच्छा, तो ये अपने आप लिखता है?\nहां। जैसे अभी इसको बोलूंगा कि मेरे को 4:00 बजे याद दिला देना कि जिम जाना है, तो अलार्म लग जाएगा।\nसही है।\nऔर जैसे बोलूंगा कि मैंने 8:30 बजे दवाई लेनी है तो वो भी अपने आप बजेगा।\nबढ़िया। चल, मुझे शाम को 6 बजे डेंटिस्ट के पास जाना है, मैं निकलता हूं।",
+  "expected_participants": [],
+  "expected_items": [
+    {
+      "quote": "मुझे शाम को 6 बजे डेंटिस्ट के पास जाना है",
+      "owner": "self",
+      "due_time": "18:00",
+      "act_any": [
+        "commitment",
+        "requirement"
+      ]
+    }
+  ],
+  "must_not_extract_spans": [
+    "पापा को फोन करना है",
+    "कोई होटल बता दे",
+    "मेरे को 4:00 बजे याद दिला देना कि जिम जाना है",
+    "मैंने 8:30 बजे दवाई लेनी है"
+  ],
+  "must_not_extract": [],
+  "tolerated_spurious": []
+}

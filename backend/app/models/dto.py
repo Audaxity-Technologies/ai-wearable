@@ -7,13 +7,14 @@ from datetime import date, datetime, time
 
 from pydantic import BaseModel, Field
 
-from app.models.actions import Action, ActionEvent, ActionStatus, ActionType
+from app.models.actions import Action, ActionEvent, ActionStatus, ActionType, CarryState
 from app.models.ask import AskMode
 from app.models.analysis import (
     AnalysisItem,
     ConversationAnalysis,
     DateResolution,
     DroppedItem,
+    Note,
     Participant,
     SpeechAct,
 )
@@ -61,10 +62,12 @@ class SessionSummary(BaseModel):
     #: Who the user told us was here. Certain, unlike a voiceprint - and it
     #: records presence, not who spoke which sentence.
     participants: list[Participation] = Field(default_factory=list)
+    private: bool = False
 
     @classmethod
     def from_domain(cls, session: Session) -> SessionSummary:
         return cls(
+            private=session.private,
             id=session.id,
             user_id=session.user_id,
             status=session.status,
@@ -151,6 +154,10 @@ class AnalysisResponse(BaseModel):
     projects: list[str]
     topics: list[str]
     items: list[AnalysisItem]
+    #: conversation, meeting or learning (a lecture, talk, podcast, video).
+    kind: str = "conversation"
+    #: The recording's content as topics and short points, to skim again.
+    notes: list[Note] = []
     actionable_count: int
     needs_clarification_count: int
     dropped: list[DroppedItem]
@@ -170,6 +177,8 @@ class AnalysisResponse(BaseModel):
             projects=analysis.projects,
             topics=analysis.topics,
             items=analysis.items,
+            kind=analysis.kind,
+            notes=analysis.notes,
             actionable_count=len(analysis.actionable_items),
             needs_clarification_count=sum(
                 1 for item in analysis.items if item.needs_clarification
@@ -361,6 +370,7 @@ class TaskResponse(BaseModel):
     source_quotes: list[str]
     edited: bool
     completed_at: datetime | None
+    important: bool = False
 
     #: Why we believe the owner, and who else it could have been. Sent to
     #: the client rather than kept server-side: an attribution the user
@@ -368,10 +378,19 @@ class TaskResponse(BaseModel):
     #: the claim the whole product rests on.
     owner_evidence: str = "unknown"
     owner_candidates: list[str] = Field(default_factory=list)
+    #: "mine", "shared", "theirs" or "unattributed". Decided here, so no
+    #: screen has to work out whose a task is from an owner string.
+    side: str = "unattributed"
+    #: The voice that said it: "You", a name, "Speaker 2", or None.
+    said_by: str | None = None
 
     @classmethod
-    def from_domain(cls, task: Task, *, overdue: bool = False) -> TaskResponse:
+    def from_domain(
+        cls, task: Task, *, overdue: bool = False, side: str = "unattributed"
+    ) -> TaskResponse:
         return cls(
+            side=side,
+            said_by=task.said_by,
             id=task.id,
             title=task.title,
             owner=task.owner,
@@ -391,6 +410,7 @@ class TaskResponse(BaseModel):
             source_quotes=task.source_quotes,
             edited=task.edited,
             completed_at=task.completed_at,
+            important=task.important,
         )
 
 
@@ -407,6 +427,7 @@ class UpdateTaskRequest(BaseModel):
     due_time: time | None = None
     project: str | None = None
     clear_due: bool = False
+    important: bool | None = None
 
 
 class ActionResponse(BaseModel):
@@ -429,6 +450,8 @@ class ActionResponse(BaseModel):
     rejection_reason: str | None
     execution_result: str | None
     history: list[ActionEvent]
+    carry: CarryState = CarryState.NONE
+    carry_result: str | None = None
 
     @classmethod
     def from_domain(cls, action: Action) -> ActionResponse:
@@ -450,6 +473,8 @@ class ActionResponse(BaseModel):
             rejection_reason=action.rejection_reason,
             execution_result=action.execution_result,
             history=action.history,
+            carry=action.carry,
+            carry_result=action.carry_result,
         )
 
 

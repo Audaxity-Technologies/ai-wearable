@@ -12,7 +12,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, UploadFile, status
 
-from app.api.deps import CurrentUserId, SessionServiceDep
+from app.repositories.private import showing_private
+from app.api.deps import CurrentUserId, SessionServiceDep, open_while_locked
 from app.core.errors import ValidationError
 from app.models.dto import IngestAccepted
 from app.models.places import CoarsePlace
@@ -26,6 +27,7 @@ router = APIRouter(prefix="/ingest", tags=["ingest"])
     status_code=status.HTTP_202_ACCEPTED,
     summary="Upload one audio segment (idempotent on segment_id)",
 )
+@open_while_locked
 async def ingest_audio(
     service: SessionServiceDep,
     user_id: CurrentUserId,
@@ -59,30 +61,31 @@ async def ingest_audio(
     if not mime_type:
         raise ValidationError("Upload is missing a Content-Type")
 
-    segment, created = await service.ingest_segment(
-        segment_id=segment_id,
-        session_id=session_id,
-        seq=seq,
-        started_at=started_at,
-        duration_s=duration_s,
-        mime_type=mime_type,
-        audio=audio,
-        source=source,
-        peak=peak,
-        speech_ms=speech_ms,
-        place=CoarsePlace.build(
-            lat=place_lat,
-            lon=place_lon,
-            label=place_label,
-            locality=place_locality,
-            region=place_region,
-            country=place_country,
-            source="device",
-            reported_accuracy_m=place_accuracy_m,
-            captured_at=started_at,
-        ),
-        user_id=user_id,
-    )
+    with showing_private(only=session_id):
+        segment, created = await service.ingest_segment(
+            segment_id=segment_id,
+            session_id=session_id,
+            seq=seq,
+            started_at=started_at,
+            duration_s=duration_s,
+            mime_type=mime_type,
+            audio=audio,
+            source=source,
+            peak=peak,
+            speech_ms=speech_ms,
+            place=CoarsePlace.build(
+                lat=place_lat,
+                lon=place_lon,
+                label=place_label,
+                locality=place_locality,
+                region=place_region,
+                country=place_country,
+                source="device",
+                reported_accuracy_m=place_accuracy_m,
+                captured_at=started_at,
+            ),
+            user_id=user_id,
+        )
     return IngestAccepted(
         segment_id=segment.id,
         session_id=segment.session_id,

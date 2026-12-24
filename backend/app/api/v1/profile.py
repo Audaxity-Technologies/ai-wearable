@@ -6,12 +6,15 @@ it is kept so the nightly refresh never writes the same thing again.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
-from app.api.deps import ContainerDep, CurrentUserId
+from app.api.deps import AuthServiceDep, ContainerDep, CurrentUserId
 from app.models.profile import ProfileLine, Routine
 from app.services.profile import ProfileReport
+from app.services.standing import Standing, StandingService
 
 router = APIRouter(prefix="/profile", tags=["profile"])
 
@@ -34,6 +37,25 @@ async def get_profile(
         lines=await service.profile(user_id, include_retired=include_retired),
         routines=await service.routines(user_id),
     )
+
+
+@router.get("/standing", response_model=Standing, summary="Totals, a year of days, milestones")
+async def standing(
+    user_id: CurrentUserId,
+    auth: AuthServiceDep,
+    container: ContainerDep,
+    tz: Annotated[str | None, Query()] = None,
+) -> Standing:
+    """Counts only: nothing said, and nobody's name but the user's own."""
+    user = await auth.get_user(user_id)
+    return await StandingService(
+        sessions=container.sessions_repo,
+        tasks=container.tasks_repo,
+        actions=container.actions_repo,
+        threads=container.chat_threads_repo,
+        people=container.people_repo,
+        activity=container.activity,
+    ).of(user, tz=tz or user.tz)
 
 
 @router.post("/refresh", response_model=ProfileReport, summary="Refresh it now")

@@ -130,6 +130,8 @@ export default function LoopsScreen() {
     return (
       <Screen>
         <EmptyState
+          icon="sync_alt"
+          tint={colors.peach}
           title="No open loops"
           detail="Commitments picked out of your conversations appear here - what you took on, and what other people took on for you."
         />
@@ -142,8 +144,7 @@ export default function LoopsScreen() {
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ padding: space.lg }}>
-        <Text style={type.title}>Open loops</Text>
-        <Text style={[type.dim, { marginTop: space.xs }]}>
+        <Text style={type.dim}>
           {data.total} outstanding
           {data.overdue_count > 0 ? ` · ${data.overdue_count} overdue` : ''}
           {data.quiet_count > 0

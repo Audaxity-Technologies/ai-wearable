@@ -26,6 +26,10 @@ _SCRYPT_P = 1
 _SALT_BYTES = 16
 
 
+#: The app's pastels, by name: `mobile/src/ui/theme.ts`.
+CARD_COLORS = ("lilac", "mint", "butter", "pink", "sky", "peach")
+
+
 def hash_password(password: str) -> str:
     """Return `salt$hash`, both hex encoded."""
     salt = secrets.token_bytes(_SALT_BYTES)
@@ -60,6 +64,9 @@ class User(StoredModel):
     #: Local time for the daily briefing, "HH:MM" in the user's own timezone.
     briefing_time: str = "07:00"
     briefing_enabled: bool = True
+
+    #: The colour of their profile card. One of `CARD_COLORS`.
+    card_color: str = "lilac"
 
     disabled: bool = False
     last_login_at: dt.datetime | None = None

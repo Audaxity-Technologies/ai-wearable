@@ -7,6 +7,7 @@ import uuid
 
 from httpx import AsyncClient
 
+from app.services.pipeline import ANALYSIS_ATTEMPTS
 from app.container import Container
 from app.core.time_utils import utc_now
 from app.models.status import JobStatus, JobType, SessionStatus
@@ -110,7 +111,11 @@ async def test_llm_failure_is_retried(
 
     jobs = await container.jobs_repo.list(session_id=session_id)
     analyze = next(j for j in jobs if j.type is JobType.ANALYZE_SESSION)
-    assert analyze.attempts == container.settings.job_max_attempts
+    # Analysis gets more tries than other jobs: its failures are a busy or
+    # slow model, which clears in minutes.
+    assert analyze.attempts == max(
+        container.settings.job_max_attempts, ANALYSIS_ATTEMPTS
+    )
     assert analyze.status is JobStatus.FAILED
 
 
@@ -171,3 +176,21 @@ async def test_health_reports_the_llm(client: AsyncClient) -> None:
     body = (await client.get("/v1/health")).json()
     assert body["llm_provider"] == "fake"
     assert body["llm_ready"] is True
+
+
+async def test_failed_summary_is_rerun_by_the_server(
+    client: AsyncClient, container: Container, wav_bytes: bytes
+) -> None:
+    """A provider outage must not leave a conversation without a summary."""
+    container.llm._fail = True  # noqa: SLF001
+    session_id = await record_and_close(client, container, wav_bytes)
+    assert (await container.analyses_repo.get(session_id)).degraded
+
+    container.llm._fail = False  # noqa: SLF001 - the provider is back
+    assert await container.pipeline.retry_degraded(max_retries=1) == 1
+    await container.pipeline.drain()
+    assert not (await container.analyses_repo.get(session_id)).degraded
+    assert (await container.sessions_repo.get(session_id)).analysis_auto_retries == 1
+
+    # Capped: nothing more to do, and a second failure is not retried forever.
+    assert await container.pipeline.retry_degraded(max_retries=1) == 0

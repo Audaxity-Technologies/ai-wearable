@@ -10,6 +10,7 @@ import httpx
 
 from app.core.errors import LLMError
 from app.core.logging import get_logger, log_event
+from app.services import usage
 from app.services.llm.base import EXTRACTION_SEED, LLMResponse
 
 logger = get_logger(__name__)
@@ -109,6 +110,11 @@ class GroqLLMDriver:
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"Unexpected Groq response shape: {body}") from exc
 
+        tokens_in, tokens_out = usage.openai_tokens(body)
+        await usage.meter.record(
+            provider="groq", model=self._model, kind="llm",
+            input_tokens=tokens_in, output_tokens=tokens_out,
+        )
         return LLMResponse(text=text or "", provider=self.name, model=self._model)
 
     async def readiness(self) -> tuple[bool, str]:

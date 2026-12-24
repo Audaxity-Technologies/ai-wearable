@@ -74,7 +74,9 @@ export const SPEECH_DB = -35;
  * Groq's minimum billing unit, so a segment that costs a full request always
  * contains at least a request's worth of audio.
  */
-export const MIN_SPEECH_SECONDS = 10;
+// Lowered from 10 with the server's gate (gate.py): distant speech, such as
+// a lecture, rarely reads loud for long.
+export const MIN_SPEECH_SECONDS = 3;
 
 /**
  * Sustained quiet after which the conversation is treated as over.

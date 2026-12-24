@@ -3,9 +3,9 @@ import {
   QueryClientProvider,
   focusManager,
 } from '@tanstack/react-query';
-import { Stack, useRouter } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   BricolageGrotesque_300Light,
   BricolageGrotesque_600SemiBold,
@@ -41,6 +41,13 @@ import {
 } from '@/notifications/push';
 import { hasPendingShare, onShared } from '@/../modules/share-intent';
 import { phone } from '@/../modules/phone-actions';
+import { liveVoice } from '@/../modules/live-voice';
+import { carryOutWaiting } from '@/actions/waiting';
+import { AudaxityApi } from '@/api/client';
+import { LockScreen } from '@/lock/LockScreen';
+import { ProveSheet } from '@/lock/ProveSheet';
+import { useLockKeeper } from '@/lock/useLockKeeper';
+import { isLocked, useLock } from '@/store/lock';
 import { useHydrateSession, useIsSignedIn, useSession } from '@/store/session';
 import { normaliseBaseUrl, useHydrateSettings, useSettings } from '@/store/settings';
 import { useWakeStore } from '@/store/wake';
@@ -158,6 +165,49 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, []);
 
+  // --- the privacy lock ---
+  const lockReady = useLock((s) => s.hydrated);
+  useEffect(() => {
+    void useLock.getState().hydrate();
+  }, []);
+  const locked = useLockKeeper(client, settingsReady && sessionReady && lockReady);
+
+  /** Go somewhere, or remember to once it is open: while it is locked there
+   *  are no screens to go to. */
+  const goTo = useCallback(
+    (route: string, how: 'push' | 'replace' | 'navigate' = 'navigate') => {
+      if (isLocked(useLock.getState())) useLock.setState({ next: route });
+      else router[how](route as never);
+    },
+    [router],
+  );
+
+  // Opening it puts them back where they were.
+  const path = usePathname();
+  const lastPath = useRef(path);
+  useEffect(() => {
+    if (!locked) lastPath.current = path;
+  }, [locked, path]);
+  const wasLocked = useRef(false);
+  useEffect(() => {
+    if (locked) {
+      if (!wasLocked.current && !useLock.getState().next && lastPath.current !== '/') {
+        useLock.setState({ next: lastPath.current });
+      }
+      wasLocked.current = true;
+      return;
+    }
+    if (!wasLocked.current) return;
+    wasLocked.current = false;
+    const next = useLock.getState().next;
+    useLock.setState({ next: null });
+    // Talk would open the microphone by itself; that is theirs to start.
+    if (next && !next.startsWith('/talk')) {
+      const timer = setTimeout(() => router.navigate(next as never), 0);
+      return () => clearTimeout(timer);
+    }
+  }, [locked, router]);
+
   /**
    * A share that arrived while the app was already open.
    *
@@ -172,8 +222,8 @@ export default function RootLayout() {
    */
   useEffect(() => {
     if (!signedIn) return;
-    return onShared(() => router.push('/save'));
-  }, [signedIn, router]);
+    return onShared(() => goTo('/save', 'push'));
+  }, [signedIn, goTo]);
 
   /**
    * ...and one that started the app from cold.
@@ -184,10 +234,10 @@ export default function RootLayout() {
    * re-render.
    */
   useEffect(() => {
-    if (!signedIn || !sessionReady || sharedHandled.current) return;
+    if (!signedIn || !sessionReady || !lockReady || sharedHandled.current) return;
     sharedHandled.current = true;
-    if (hasPendingShare()) router.push('/save');
-  }, [signedIn, sessionReady, router]);
+    if (hasPendingShare()) goTo('/save', 'push');
+  }, [signedIn, sessionReady, lockReady, goTo]);
 
   /**
    * Notifications without a push service: the phone asks the server itself.
@@ -210,9 +260,28 @@ export default function RootLayout() {
     return () => clearInterval(timer);
   }, [settingsReady, sessionReady, token, baseUrl]);
 
+  // What was approved out loud, set here once the talk is over; or on
+  // opening the app, if it was closed before that could happen.
+  useEffect(() => {
+    if (!settingsReady || !sessionReady || !token || !baseUrl || locked || !lockReady) return;
+    const api = new AudaxityApi(normaliseBaseUrl(baseUrl), token);
+    const run = () => void carryOutWaiting(api).then(() => client.invalidateQueries({ queryKey: ['actions'] }));
+    run();
+    const opened = AppState.addEventListener('change', (state) => {
+      if (state === 'active') run();
+    });
+    const talked = liveVoice?.addListener('onMessage', ({ json }) => {
+      if (json.includes('"closed"')) run();
+    });
+    return () => {
+      opened.remove();
+      talked?.remove();
+    };
+  }, [settingsReady, sessionReady, lockReady, token, baseUrl, locked, client]);
+
   // A notification tapped while the app was closed is delivered here.
   useEffect(() => {
-    if (!settingsReady || !sessionReady || handled.current) return;
+    if (!settingsReady || !sessionReady || !lockReady || handled.current) return;
     handled.current = true;
     void (async () => {
       const intent = readIntent(await lastResponse());
@@ -221,26 +290,26 @@ export default function RootLayout() {
         // Opens Record with the reason shown. It does NOT start recording:
         // the user's tap on the record button is the consent.
         armWake(intent.reason ?? 'Someone asked you to start recording.');
-        router.replace('/');
+        goTo('/', 'replace');
       } else if (intent.route) {
-        router.replace(intent.route as never);
+        goTo(intent.route, 'replace');
       }
     })();
-  }, [settingsReady, sessionReady, router, armWake]);
+  }, [settingsReady, sessionReady, lockReady, goTo, armWake]);
 
   // And one tapped while the app is already open.
   useEffect(() => {
     return onNotificationTapped((intent) => {
       if (intent.armRecording) {
         armWake(intent.reason ?? 'Someone asked you to start recording.');
-        router.navigate('/');
+        goTo('/');
       } else if (intent.route) {
-        router.navigate(intent.route as never);
+        goTo(intent.route);
       }
     });
-  }, [router, armWake]);
+  }, [goTo, armWake]);
 
-  if (!settingsReady || !sessionReady || !fontsReady) {
+  if (!settingsReady || !sessionReady || !lockReady || !fontsReady) {
     return (
       <View
         style={{ flex: 1, backgroundColor: colors.bg, justifyContent: 'center' }}
@@ -254,6 +323,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <QueryClientProvider client={client}>
         <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+        {/* Instead of the screens, not over them: nothing of theirs is left
+            to show through, be read aloud or be reached by going back. */}
+        {locked ? <LockScreen key={`lock-${scheme}`} /> : (
         <Stack
           // A new key per theme remounts every screen, so each one redraws
           // from the new colours (see `themed` in ui/theme). It must come
@@ -282,6 +354,7 @@ export default function RootLayout() {
               options={{ title: 'Open loops' }}
             />
             <Stack.Screen name="people" options={{ title: 'People' }} />
+            <Stack.Screen name="you" options={{ title: 'Your profile' }} />
             <Stack.Screen name="profile" options={{ title: 'About you' }} />
             <Stack.Screen name="recall" options={{ title: 'Recall' }} />
             <Stack.Screen
@@ -294,13 +367,18 @@ export default function RootLayout() {
                 app: an undeclared route still renders, just with no title
                 and no place in the stack. */}
             <Stack.Screen name="chat" options={{ title: 'Chat' }} />
-            <Stack.Screen name="talk" options={{ title: 'Talk' }} />
+            <Stack.Screen name="talk" options={{ title: 'Talk', headerShown: false }} />
             <Stack.Screen name="saved" options={{ title: 'Saved' }} />
             <Stack.Screen
               name="brief/[id]"
               options={{ title: 'Before you meet' }}
             />
             <Stack.Screen name="save" options={{ title: 'Save this' }} />
+            <Stack.Screen name="import" options={{ title: 'Add a call' }} />
+            <Stack.Screen name="calls" options={{ title: 'Phone calls' }} />
+            <Stack.Screen name="privacy" options={{ title: 'Privacy lock' }} />
+            <Stack.Screen name="voice" options={{ title: 'Your voice' }} />
+            <Stack.Screen name="help" options={{ title: 'How to use Audaxity' }} />
             <Stack.Screen
               name="welcome"
               options={{ headerShown: false, animation: 'fade', gestureEnabled: false }}
@@ -315,6 +393,8 @@ export default function RootLayout() {
               app at a server before you can sign in at all. */}
           <Stack.Screen name="settings" options={{ title: 'Settings' }} />
         </Stack>
+        )}
+        {locked ? null : <ProveSheet key={`prove-${scheme}`} />}
       </QueryClientProvider>
     </SafeAreaProvider>
   );

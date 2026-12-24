@@ -5,13 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.api.deps import (
     CurrentUserId,
     MemoryServiceDep,
     RejectionServiceDep,
 )
+from app.core.errors import NotFoundError
 from app.models.dto import (
     MemoryChange,
     MemoryCorrection,
@@ -194,9 +195,21 @@ async def adjudicate(
     return await service.adjudicate(user_id)
 
 
+async def _own_memory(
+    memory_id: str, service: MemoryServiceDep, user_id: CurrentUserId
+) -> str:
+    """The id, if it is this user's. Somebody else's is simply not found."""
+    if (await service.get(memory_id)).user_id != user_id:
+        raise NotFoundError(f"Memory not found: {memory_id}")
+    return memory_id
+
+
+OwnMemory = Annotated[str, Depends(_own_memory)]
+
+
 @router.get("/{memory_id}", response_model=MemoryResponse)
 async def get_memory(
-    memory_id: str, service: MemoryServiceDep
+    memory_id: OwnMemory, service: MemoryServiceDep
 ) -> MemoryResponse:
     return MemoryResponse.from_domain(await service.get(memory_id))
 
@@ -207,7 +220,7 @@ async def get_memory(
     summary="Delete a memory (user correction)",
 )
 async def delete_memory(
-    memory_id: str,
+    memory_id: OwnMemory,
     service: MemoryServiceDep,
     feedback: Annotated[
         bool,
@@ -230,7 +243,7 @@ async def delete_memory(
     summary="Settle a contradiction: this version is the right one",
 )
 async def resolve_conflict(
-    memory_id: str, service: MemoryServiceDep
+    memory_id: OwnMemory, service: MemoryServiceDep
 ) -> MemoryResponse:
     """Keep this version and close the ones it contradicts.
 
@@ -247,7 +260,7 @@ async def resolve_conflict(
     summary="Rewrite a fact that was recorded wrongly",
 )
 async def correct_memory(
-    memory_id: str, body: MemoryCorrection, service: MemoryServiceDep
+    memory_id: OwnMemory, body: MemoryCorrection, service: MemoryServiceDep
 ) -> MemoryResponse:
     """Write a corrected version, keeping the original as history.
 

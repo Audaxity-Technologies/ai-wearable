@@ -42,6 +42,8 @@ import {
   Row,
   Screen,
 } from '@/ui/components';
+import { Icon } from '@/ui/Icon';
+import { Tap } from '@/ui/motion';
 import { colors, space, type, themed } from '@/ui/theme';
 
 /** YYYY-MM-DD as a LOCAL date; `new Date(iso)` would parse it as UTC. */
@@ -120,13 +122,13 @@ export default function RecapScreen() {
     <Screen>
       <ScrollView contentContainerStyle={styles.container}>
         <Row style={styles.nav}>
-          <Text
-            style={[type.body, { color: colors.accent }]}
+          <Tap
+            accessibilityLabel="Earlier day"
             onPress={() => setOffset(offset + 1)}
-            suppressHighlighting
+            style={styles.step}
           >
-            ‹ earlier
-          </Text>
+            <Icon name="chevron_left" size={22} color={colors.text} />
+          </Tap>
           <Text style={type.heading}>
             {offset === 0
               ? 'Today'
@@ -138,16 +140,14 @@ export default function RecapScreen() {
                     month: 'short',
                   })}
           </Text>
-          <Text
-            style={[
-              type.body,
-              { color: offset === 0 ? colors.textDim : colors.accent },
-            ]}
-            onPress={() => offset > 0 && setOffset(offset - 1)}
-            suppressHighlighting
+          <Tap
+            accessibilityLabel="Later day"
+            disabled={offset === 0}
+            onPress={() => setOffset(offset - 1)}
+            style={[styles.step, offset === 0 && { opacity: 0.35 }]}
           >
-            later ›
-          </Text>
+            <Icon name="chevron_right" size={22} color={colors.text} />
+          </Tap>
         </Row>
 
         {recap.isLoading ? <Loading label="Reading the day…" /> : null}
@@ -214,6 +214,7 @@ export default function RecapScreen() {
 
             {nothing ? (
               <EmptyState
+                icon="event_busy"
                 title={
                   data.conversations === 0
                     ? 'Nothing was recorded'
@@ -239,6 +240,14 @@ export default function RecapScreen() {
 const styles = themed(() => StyleSheet.create({
   container: { padding: space.md, gap: space.md, paddingBottom: space.xl },
   nav: { justifyContent: 'space-between', alignItems: 'center' },
+  step: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
   moment: {
     marginTop: space.sm,
     paddingLeft: space.sm,

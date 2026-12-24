@@ -58,7 +58,13 @@ from pydantic import BaseModel
 #: as `MIN_SPEECH_SECONDS` in `mobile/src/recording/vad.ts`, deliberately -
 #: two gates disagreeing about what "enough speech" means would make the
 #: saving impossible to reason about.
-MIN_SPEECH_MS = 10_000
+#:
+#: Lowered from 10 s on 2026-12-22: a 2 h 40 min lecture heard from across a
+#: room lost about 60 of its 250 pieces to this gate, pieces with 5-9 s of
+#: measured sound and clear peaks. A speaker who is not next to the phone
+#: rarely reads above the metering threshold for long, and transcription now
+#: runs on Gemini, which does not bill a ten-second minimum.
+MIN_SPEECH_MS = 3_000
 
 #: Peak amplitude, linear 0..32767, below which a segment held no sound worth
 #: transcribing at all. 700 is about -33 dBFS, matching `QUIET_PEAK` in the

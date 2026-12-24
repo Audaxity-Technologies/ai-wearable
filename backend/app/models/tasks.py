@@ -11,9 +11,9 @@ from __future__ import annotations
 import datetime as dt
 from enum import StrEnum
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
-from app.models.analysis import DateResolution, SpeechAct
+from app.models.analysis import DateResolution, SpeechAct, is_placeholder_name
 from app.models.domain import StoredModel
 
 
@@ -29,6 +29,8 @@ class Task(StoredModel):
     owner: str
     act: SpeechAct
     status: TaskStatus = TaskStatus.PENDING
+    #: Marked by the user. Sorts first and is never inferred.
+    important: bool = False
     project: str | None = None
 
     #: The timezone of the conversation that produced this task. Overdue is
@@ -49,6 +51,12 @@ class Task(StoredModel):
     #: one tap instead of guessing or going silent.
     owner_candidates: list[str] = Field(default_factory=list)
 
+    @field_validator("owner_candidates")
+    @classmethod
+    def real_names_only(cls, value: list[str]) -> list[str]:
+        """"Who said it? User" is not a question anyone can answer."""
+        return [name for name in value if not is_placeholder_name(name)]
+
     tz: str = "UTC"
     due_date: dt.date | None = None
     due_time: dt.time | None = None
@@ -62,6 +70,11 @@ class Task(StoredModel):
     #: Stable identity across conversations, so re-discussing the same
     #: commitment updates one task instead of creating a second.
     dedupe_key: str = ""
+
+    #: Who said the sentence, when a voice told us: "You", a name,
+    #: "Speaker 2", "Someone else". Not always the owner - someone else
+    #: asking the user to do something makes a task of the user's.
+    said_by: str | None = None
 
     completed_at: dt.datetime | None = None
     edited: bool = False

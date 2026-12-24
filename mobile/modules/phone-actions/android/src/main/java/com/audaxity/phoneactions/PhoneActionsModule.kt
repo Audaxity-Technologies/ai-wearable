@@ -1,16 +1,27 @@
 package com.audaxity.phoneactions
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
+import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
 
 /**
  * What an approval does on the phone, using the apps already on it.
@@ -56,6 +67,44 @@ class PhoneActionsModule : Module() {
       )
     }
 
+    Function("copyText") { text: String ->
+      val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+      clipboard.setPrimaryClip(ClipData.newPlainText("Audaxity", text))
+    }
+
+    /** Writes the notes as a PDF at `path`, which must already be ours. */
+    AsyncFunction("writeNotes") { path: String, title: String, lines: List<String> ->
+      NotesPdf.write(File(path), title, lines)
+    }
+
+    /** Drawn by the view itself, so the privacy lock's block on screenshots,
+     *  which is about the window, does not blank it. */
+    AsyncFunction("savePicture") { nativeID: String, path: String ->
+      val window = appContext.currentActivity?.window ?: error("The app is not open.")
+      val view = named(window.decorView, nativeID) ?: error("Nothing to picture.")
+      check(view.width > 0 && view.height > 0) { "Nothing to picture yet." }
+      val picture = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+      try {
+        view.draw(Canvas(picture))
+        File(path).outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+      } finally {
+        picture.recycle()
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    /** `uri` is a content:// one: other apps cannot open our files. */
+    Function("shareFile") { uri: String, mime: String, title: String ->
+      val file = Uri.parse(uri)
+      val send = Intent(Intent.ACTION_SEND)
+        .setType(mime)
+        .putExtra(Intent.EXTRA_STREAM, file)
+        .putExtra(Intent.EXTRA_SUBJECT, title)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      // The chooser hands the read permission on only through the clip data.
+      send.clipData = ClipData.newRawUri(title, file)
+      open(Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
     Function("openAppSettings") {
       open(
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
@@ -63,9 +112,50 @@ class PhoneActionsModule : Module() {
       )
     }
 
+    Function("fingerprintState") { Fingerprint.state(context) }
+    Function("hasFingerprintKey") { Fingerprint.hasKey() }
+    Function("forgetFingerprintKey") { Fingerprint.forget() }
+    AsyncFunction("makeFingerprintKey") {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) error("Needs Android 11.")
+      Fingerprint.makeKey()
+    }
+    AsyncFunction("signWithFingerprint") { challenge: String, title: String, promise: Promise ->
+      val activity = appContext.currentActivity
+      if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        promise.reject("unavailable", "Fingerprint is not available here.", null)
+      } else {
+        Fingerprint.sign(activity, challenge, title, promise)
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    /** Blank in recent apps, and no screenshots or screen recording. */
+    Function("hideScreen") { on: Boolean ->
+      val activity = appContext.currentActivity
+      activity?.runOnUiThread {
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+      }
+      activity != null
+    }
+
     Function("watchNotices") { baseUrl: String, token: String -> Notices.watch(context, baseUrl, token) }
     Function("stopNotices") { Notices.stop(context) }
     AsyncFunction("checkNotices") { Notices.check(context) }
+  }
+
+  /** The view React Native was given this `nativeID` for. */
+  private fun named(view: View, nativeID: String): View? {
+    // React Native's own id for it, which this module cannot name directly.
+    val tag = context.resources.getIdentifier("view_tag_native_id", "id", context.packageName)
+    return if (tag == 0) null else tagged(view, tag, nativeID)
+  }
+
+  private fun tagged(view: View, tag: Int, value: String): View? {
+    if (view.getTag(tag) == value) return view
+    if (view is ViewGroup) {
+      for (index in 0 until view.childCount) tagged(view.getChildAt(index), tag, value)?.let { return it }
+    }
+    return null
   }
 
   private fun open(intent: Intent): Boolean = try {

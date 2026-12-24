@@ -28,9 +28,17 @@ class TranscriptionDriver(Protocol):
     name: str
 
     async def transcribe(
-        self, audio: bytes, *, filename: str, language: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str,
+        language: str | None = None,
+        vocabulary: tuple[str, ...] = (),
     ) -> TranscriptionResult:
         """Transcribe audio bytes.
+
+        `vocabulary` is names this audio is likely to contain (see
+        `vocabulary.py`). A driver with no term list ignores it.
 
         Raises `TranscriptionError` on failure, with `retryable` set so the
         pipeline can decide between a retry and a permanent failure.

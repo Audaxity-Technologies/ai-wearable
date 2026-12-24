@@ -119,7 +119,11 @@ class CoarsePlace(BaseModel):
     @classmethod
     def _tidy(cls, value: str | None) -> str | None:
         cleaned = (value or "").strip()
-        return cleaned or None
+        # A geocoder may answer with a house number alone ("1 1"). That
+        # names nowhere, and it hid the locality, which does.
+        if not any(character.isalpha() for character in cleaned):
+            return None
+        return cleaned
 
     @property
     def has_point(self) -> bool:

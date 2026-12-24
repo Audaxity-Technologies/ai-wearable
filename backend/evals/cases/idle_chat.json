@@ -1,0 +1,28 @@
+{
+  "id": "idle_chat",
+  "description": "Two people with nothing to do. 'Suggest some cafe' is answered, or dropped, on the spot; it leaves nothing to do afterwards. The one real errand must survive.",
+  "tz": "Asia/Kolkata",
+  "recorded_at": "2026-12-22T12:29:00+05:30",
+  "transcript": "What do you want me to talk about? I watched films the whole afternoon.\nNo idea. Forget it. You tell me a story.\nCome on, let's go out somewhere.\nGo where? Suggest some cafe.\nHow would I know? Forget the cafe.\nI have to call my aunt tonight.",
+  "expected_participants": [],
+  "expected_items": [
+    {
+      "quote": "I have to call my aunt tonight",
+      "owner": "self",
+      "act_any": [
+        "commitment",
+        "requirement"
+      ]
+    }
+  ],
+  "must_not_extract_spans": [
+    "You tell me a story",
+    "Suggest some cafe",
+    "Forget it",
+    "Forget the cafe"
+  ],
+  "must_not_extract": [],
+  "tolerated_spurious": [
+    "let's go out somewhere"
+  ]
+}

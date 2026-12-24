@@ -51,10 +51,14 @@ import httpx
 
 from app.core.errors import TranscriptionError
 from app.core.logging import log_event
+from app.services import usage
 from app.models.domain import TranscriptSpan
 from app.services.transcription.base import TranscriptionResult
 
 logger = logging.getLogger(__name__)
+
+#: A silence this long between words starts a new span.
+PAUSE_SPLIT_S = 0.7
 
 #: Status codes worth retrying: rate limit and transient upstream failures.
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
@@ -186,7 +190,9 @@ class GeminiTranscriptionDriver:
             )
         return str(uri)
 
-    def _transcription_config(self) -> dict[str, Any]:
+    def _transcription_config(
+        self, extra: tuple[str, ...] = ()
+    ) -> dict[str, Any]:
         config: dict[str, Any] = {
             # Verbatim is required for timestamps; `smart` mode cannot carry
             # them, and this product needs a quote to point back at an audio
@@ -195,12 +201,20 @@ class GeminiTranscriptionDriver:
         }
         if self._language_codes:
             config["language_codes"] = list(self._language_codes)
-        if self._vocabulary:
-            config["custom_vocabulary"] = list(self._vocabulary)
+        # This conversation's and this user's names first, then any fixed
+        # terms from settings, capped at the documented limit.
+        terms = list(dict.fromkeys([*extra, *self._vocabulary]))[:MAX_VOCABULARY]
+        if terms:
+            config["custom_vocabulary"] = terms
         return config
 
     async def transcribe(
-        self, audio: bytes, *, filename: str, language: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str,
+        language: str | None = None,
+        vocabulary: tuple[str, ...] = (),
     ) -> TranscriptionResult:
         if not self._api_key:
             raise TranscriptionError(
@@ -223,7 +237,9 @@ class GeminiTranscriptionDriver:
                             }
                         ],
                         "generation_config": {
-                            "transcription_config": self._transcription_config()
+                            "transcription_config": self._transcription_config(
+                                vocabulary
+                            )
                         },
                     },
                 )
@@ -237,7 +253,19 @@ class GeminiTranscriptionDriver:
         if response.status_code != httpx.codes.OK:
             raise self._fail(response, "interaction")
 
-        return self._parse(response.json())
+        body = response.json()
+        result = self._parse(body)
+        seconds = float(result.duration_s or 0.0)
+        tokens_in, tokens_out = usage.interaction_tokens(body)
+        await usage.meter.record(
+            provider="gemini", model=self._model, kind="transcription",
+            # Audio is about 32 tokens a second when the response does not
+            # say; the transcript about one token per 4 characters.
+            input_tokens=tokens_in or int(seconds * 32),
+            output_tokens=tokens_out or len(result.text or "") // 4,
+            audio_seconds=seconds,
+        )
+        return result
 
     @staticmethod
     def _seconds(value: Any) -> float | None:
@@ -259,7 +287,7 @@ class GeminiTranscriptionDriver:
         carries `text`, `start_offset`, `end_offset` and `language_code`.
 
         Words are grouped back into spans by the language they were tagged
-        with, which is this model's distinctive output: a code-switched
+        with, and split again at a pause of `PAUSE_SPLIT_S` or more, which is this model's distinctive output: a code-switched
         sentence arrives as runs of Hindi and English, and keeping the run
         boundaries preserves what was actually spoken in each. Grouping by
         anything finer would store one span per word.
@@ -283,7 +311,15 @@ class GeminiTranscriptionDriver:
                 languages.append(code)
             start = self._seconds(note.get("start_offset"))
             end = self._seconds(note.get("end_offset"))
-            if current is not None and current["code"] == code:
+            # A pause is where one speaker usually stops and the next
+            # starts, and a span is what voice recognition labels: keeping
+            # two voices out of one span is worth more than long spans.
+            paused = (
+                current is not None
+                and start is not None
+                and start - current["end"] >= PAUSE_SPLIT_S
+            )
+            if current is not None and current["code"] == code and not paused:
                 current["words"].append(word)
                 if end is not None:
                     current["end"] = end

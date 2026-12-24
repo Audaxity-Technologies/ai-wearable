@@ -161,7 +161,7 @@ class AskService:
             log_event(
                 logger,
                 "ask.no_match",
-                terms=retrieved.terms,
+                terms=len(retrieved.terms),
                 user_id=user_id,
             )
             return AskResult(

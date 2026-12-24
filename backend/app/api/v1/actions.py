@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel, Field
 
 from app.api.deps import ApprovalServiceDep, CurrentUserId
 from app.models.actions import ActionStatus
@@ -54,6 +55,48 @@ async def list_actions(
         await service.list_actions(
             user_id=user_id, status=action_status, session_id=session_id
         )
+    )
+
+
+# --- approved aloud, to be set on the phone ----------------------------------
+
+
+@router.get(
+    "/to-carry-out",
+    response_model=ActionList,
+    summary="Approved by voice and waiting for the phone to set them",
+)
+async def to_carry_out(service: ApprovalServiceDep, user_id: CurrentUserId) -> ActionList:
+    """`carry: claimed` here means a phone took it and never said how it went."""
+    return _to_list(await service.to_carry_out(user_id))
+
+
+class ClaimRequest(BaseModel):
+    #: The user looked, and it was not set.
+    again: bool = False
+
+
+class Claimed(BaseModel):
+    yours: bool
+
+
+@router.post("/{action_id}/claim", response_model=Claimed, summary="Take it, once")
+async def claim_action(
+    action_id: str, body: ClaimRequest, user_id: CurrentUserId, service: ApprovalServiceDep
+) -> Claimed:
+    return Claimed(yours=await service.claim(action_id, user_id=user_id, again=body.again))
+
+
+class CarriedRequest(BaseModel):
+    result: str = Field(max_length=1000)
+
+
+@router.post("/{action_id}/carried", response_model=ActionResponse, summary="Say what was done")
+async def carried_action(
+    action_id: str, body: CarriedRequest, user_id: CurrentUserId, service: ApprovalServiceDep
+) -> ActionResponse:
+    return ActionResponse.from_domain(
+        await service.carried(action_id, user_id=user_id, result=body.result)
     )
 
 

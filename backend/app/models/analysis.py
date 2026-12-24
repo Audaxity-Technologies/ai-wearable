@@ -133,10 +133,26 @@ MEANS_GROUP = frozenset(
 #: A NUMBERED speaker is different and stays unknown: "speaker 1" really
 #: is a diarization artifact and says nothing about who.
 MEANS_SELF = frozenset(
-    {"speaker", "the speaker", "me", "myself", "i", "self", "the user"}
+    {"speaker", "the speaker", "me", "myself", "i", "self", "user", "the user"}
 )
 
 NUMBERED_SPEAKER = re.compile(r"^speaker[\s_-]*\d+$")
+
+
+def is_placeholder_name(value: str) -> bool:
+    """A word a model writes when it has no name to give.
+
+    "Who said it? Me / User / Unknown" reached a real task list: the model
+    listed "User" as a participant, and every participant is offered as a
+    possible speaker.
+    """
+    folded = (value or "").strip().casefold()
+    return (
+        folded in NOT_A_NAME
+        or folded in MEANS_SELF
+        or folded in MEANS_GROUP
+        or bool(NUMBERED_SPEAKER.match(folded))
+    )
 
 
 
@@ -229,6 +245,19 @@ class RawParticipant(_NullMeansDefault):
         return value.strip()
 
 
+#: What kind of recording this was. "learning" is a lecture, class, talk,
+#: podcast or video the user listened to: it holds knowledge, rarely tasks.
+RECORDING_KINDS = ("conversation", "meeting", "learning")
+
+
+class RawNote(_NullMeansDefault):
+    """One topic of the recording, as short points the user can skim."""
+
+    heading: str
+    points: list[str] = Field(default_factory=list)
+    quote: str = ""
+
+
 class RawAnalysis(_NullMeansDefault):
     """The LLM's output contract. Extra fields are rejected, not ignored."""
 
@@ -245,6 +274,14 @@ class RawAnalysis(_NullMeansDefault):
     #: (see `DroppedItem`), so that over-suppression is visible instead of
     #: silent. Prompt rule 13 governs what belongs here.
     media_quotes: list[str] = Field(default_factory=list)
+    kind: str = "conversation"
+    notes: list[RawNote] = Field(default_factory=list)
+
+    @field_validator("kind")
+    @classmethod
+    def known_kind(cls, value: str) -> str:
+        folded = (value or "").strip().casefold()
+        return folded if folded in RECORDING_KINDS else "conversation"
 
 
 class AnalysisItem(BaseModel):
@@ -261,6 +298,16 @@ class AnalysisItem(BaseModel):
     #: detection in memory when the wording differs from the original.
     supersedes: str | None = None
 
+    # --- whose it is, decided by `services/attribution.py`, not the model ---
+
+    #: What the model wrote ("self" = whoever was speaking), kept so the
+    #: decision can be made again when the user corrects who spoke a line.
+    raw_owner: str | None = None
+    owner_evidence: str | None = None
+    owner_candidates: list[str] = Field(default_factory=list)
+    #: The voice tag of the line: "You", a name, "Speaker 2", or None.
+    said_by: str | None = None
+
     @property
     def is_actionable(self) -> bool:
         return self.act in ACTIONABLE_ACTS
@@ -273,6 +320,15 @@ class AnalysisItem(BaseModel):
 class Participant(BaseModel):
     name: str
     speaking: bool = True
+
+
+class Note(BaseModel):
+    """A stored note: a heading, short points, and a quote proven to be in
+    the transcript (empty when the model's quote could not be found)."""
+
+    heading: str
+    points: list[str] = Field(default_factory=list)
+    quote: str = ""
 
 
 class DroppedItem(BaseModel):
@@ -296,6 +352,8 @@ class ConversationAnalysis(StoredModel):
     projects: list[str] = Field(default_factory=list)
     topics: list[str] = Field(default_factory=list)
     items: list[AnalysisItem] = Field(default_factory=list)
+    kind: str = "conversation"
+    notes: list[Note] = Field(default_factory=list)
 
     dropped: list[DroppedItem] = Field(default_factory=list)
     degraded: bool = False
@@ -304,6 +362,13 @@ class ConversationAnalysis(StoredModel):
     provider: str = "unknown"
     model: str = "unknown"
     repair_attempted: bool = False
+
+    @field_validator("participants")
+    @classmethod
+    def real_names_only(cls, value: list[Participant]) -> list[Participant]:
+        """On the stored model, so conversations saved earlier are cleaned
+        when they are read."""
+        return [p for p in value if not is_placeholder_name(p.name)]
 
     @property
     def actionable_items(self) -> list[AnalysisItem]:

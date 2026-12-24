@@ -47,6 +47,7 @@ import {
   Button,
   Card,
   ErrorBanner,
+  LinkButton,
   Loading,
   Quote,
   Row,
@@ -148,8 +149,10 @@ export default function DayScreen() {
     const from = isoAt(ring, selection.startMin);
     const to = isoAt(ring, selection.endMin);
     router.push({
-      pathname: '/chat',
+      pathname: '/ask',
       params: {
+        mode: 'recall',
+        open: '1',
         since: from,
         until: to,
         label: `${weekday(ring.date)} ${minuteLabel(
@@ -290,14 +293,13 @@ export default function DayScreen() {
               </Card>
             ) : null}
 
-            <Pressable
-              onPress={() => router.push('/review')}
-              style={styles.weekLink}
-            >
-              <Text style={[type.body, { color: colors.accent }]}>
-                See the whole week
-              </Text>
-            </Pressable>
+            <View style={styles.weekLink}>
+              <LinkButton
+                title="See the whole week"
+                icon="calendar_month"
+                onPress={() => router.push('/review')}
+              />
+            </View>
 
             {ring.plans.length > 0 ? (
               <Card>
@@ -522,9 +524,7 @@ function SelectionCard({
           <Text style={type.heading}>
             {minuteLabel(selection.startMin)}–{minuteLabel(selection.endMin)}
           </Text>
-          <Pressable onPress={onClear}>
-            <Badge label="clear" color={colors.textFaint} />
-          </Pressable>
+          <LinkButton title="Clear" tone="dim" onPress={onClear} />
         </Row>
         <Text style={[type.dim, { marginTop: space.xs }]}>
           Nothing was recorded then. Not quiet — no audio at all.
@@ -542,9 +542,7 @@ function SelectionCard({
         <Text style={type.heading}>
           {minuteLabel(selection.startMin)}–{minuteLabel(selection.endMin)}
         </Text>
-        <Pressable onPress={onClear}>
-          <Badge label="clear" color={colors.textFaint} />
-        </Pressable>
+        <LinkButton title="Clear" tone="dim" onPress={onClear} />
       </Row>
 
       <Row style={{ gap: space.xs, flexWrap: 'wrap', marginTop: space.sm }}>

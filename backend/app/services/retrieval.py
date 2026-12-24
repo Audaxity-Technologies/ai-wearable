@@ -341,7 +341,8 @@ class RetrievalService:
         log_event(
             logger,
             "retrieval.completed",
-            terms=terms,
+            # How many, never which: they are the person's own words.
+            terms=len(terms),
             candidates=len(items),
             returned=len(top),
             kinds=sorted({item.kind.value for item in top}),

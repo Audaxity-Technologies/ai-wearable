@@ -12,6 +12,7 @@ import httpx
 
 from app.core.errors import TranscriptionError
 from app.core.logging import get_logger, log_event
+from app.services import usage
 from app.models.domain import TranscriptSpan
 from app.services.transcription.base import TranscriptionResult
 
@@ -61,7 +62,12 @@ class GroqTranscriptionDriver:
         return "translations" if self._translate else "transcriptions"
 
     async def transcribe(
-        self, audio: bytes, *, filename: str, language: str | None = None
+        self,
+        audio: bytes,
+        *,
+        filename: str,
+        language: str | None = None,
+        vocabulary: tuple[str, ...] = (),
     ) -> TranscriptionResult:
         if not self._api_key:
             raise TranscriptionError(
@@ -126,7 +132,12 @@ class GroqTranscriptionDriver:
                 retryable=retryable,
             )
 
-        return self._parse(response.json())
+        result = self._parse(response.json())
+        await usage.meter.record(
+            provider="groq", model=self._model, kind="transcription",
+            audio_seconds=float(response.json().get("duration") or result.duration_s or 0.0),
+        )
+        return result
 
     @staticmethod
     def _number(item: dict, field: str) -> float | None:

@@ -52,6 +52,17 @@ never the topic - which is why "remind me to watch the final" survives it.
 Suppressed spans are not discarded. They are recorded as `DroppedItem`s with
 reason "media", so over-suppression is visible in the session's integrity
 receipt instead of being silent.
+
+## Rule 17: said is not the same as meant
+
+Two days of real use (2026-12-22 and 23) put eleven tasks on one list and
+two were real. The rest were sentences with the right grammar and no intent:
+the owner showing a friend the app ("say I tell it to remind me at 3"), old
+tasks read aloud, "suggest some cafe", "I could make one in half an hour",
+"you'd have to ask the landlord first". The cases `showing_the_app`, `idle_chat`,
+`could_and_should` and `alarm_request` hold those shapes, each with one real
+item beside the noise, because a rule that silences the noise by silencing
+everything would pass a case that had none.
 """
 
 from __future__ import annotations
@@ -157,12 +168,21 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
    must not try to work it out. Resolving "self" to a person happens outside
    this prompt, against who was in the conversation.
 
+   Some lines begin with a voice tag such as "[You]", "[Pulkit]" or
+   "[Someone else]" or "[Speaker 1]": who was speaking, recognised by voice. Keep using
+   "self" for first-person items on any line - the tag is applied outside
+   this prompt. Never copy a tag into `source_quote`. A tagged name other
+   than "You", "Someone else" and "Speaker 1" is a participant who was
+   speaking.
+
    This exists because rule 2 was swallowing a real answer. A first-person
    commitment is not an unknown owner - the speaker is right there in the
    sentence - and reporting it as unknown lost the attribution on 83% of
    real tasks.
 5. If a person is only mentioned but not speaking, include them in
-   `participants` with "speaking": false.
+   `participants` with "speaking": false. List only real names. Never write
+   "User", "Unknown", "Speaker" or "Friend" as a participant: when nobody is
+   named, `participants` is [].
 6. Set `confidence` below 0.5 when the transcript is unclear, garbled, or you
    are inferring rather than reading.
 7. Prefer fewer, high-quality items. A transcript with no commitments should
@@ -350,6 +370,78 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
     something merely mentioned as happening is `discussion`. Getting the
     act slightly wrong is recoverable; losing the time is not.
 
+17. SAID IS NOT MEANT. An item needs somebody to really intend it, or really
+    want it done, after this conversation is over. The right grammar is not
+    enough. Before you write each item, ask: tomorrow, would anyone here be
+    worse off because it was forgotten? If not, leave it out.
+
+    These have the grammar of an item and are NOT items, under any act:
+
+      a. An EXAMPLE, usually while showing or explaining an app, a device or
+         an assistant. Signs: "for example", "like if I tell it", "say I
+         said", "जैसे", "जैसे अभी इसको बोलूंगा कि", "maan lo", "it will
+         automatically".
+           "Like if I tell it to remind me at 3 that I have to go, the alarm
+            sets itself."                         -> NOT an item.
+           "जैसे बोलूंगा कि मैंने 8 बजे दवाई लेनी है तो अलार्म बजेगा"
+                                                  -> NOT an item, even
+              though it holds a time. Rules 11 and 16 do not apply to an
+              example.
+      b. RETELLING: what was said, planned or written down before, or a list
+         being read aloud. "The other day it noted that I should phone dad, find
+         a hotel, all that." -> NOT items.
+      c. Something asked for and over WITHIN the talk: "tell me", "you tell
+         me a story", "suggest some cafe", "forget it", "wait", "show me",
+         "look at this", "type it here", "बता दे", "रुक जा". Nothing is left
+         to do once the talk ends. Asking for something to be sent or done
+         LATER ("send me the address", "भेज देना") is still an assignment.
+      d. What someone COULD do, not what they will: "I could make one in half
+         an hour, but it wouldn't be good", "करने को तो मैं अभी बना दूंगा,
+         पर...". No one took it on.
+      e. How things are done IN GENERAL, advice to nobody in particular:
+         "you just tell the app and it makes it", "you have to ask the
+         landlord before you put up a poster". "You" here means anyone.
+
+    An ordinary question asked and passed over ("will it ring?", "anything
+    else?", "then what?") is not an item either.
+
+    This rule removes sentences nobody meant. It does not make you doubt
+    ones they did: "I have to call my aunt tonight", "I have an interview at
+    5", "send me the logo by tomorrow" are items however casual the talk
+    around them is, and a real plan can sit right after an example.
+
+18. ONE THING TO REMEMBER IS ONE ITEM. "Set an alarm for quarter past one to
+    leave for the station ... I just have to go to the station" is one item:
+    title it after the thing ("Go to the station"), act "commitment", owner "self", with
+    the alarm's time in `due_raw`. Never one item for the alarm and another
+    for the station. Someone answering "yes, it will" is not a promise.
+
+    Copy the WHOLE clock phrase into `due_raw`, hour and minutes and the part
+    of the day if it was said. In Hindi the hour is often a word and the
+    minutes a number: "दोपहर में एक 25 तक" is twenty-five past one, so
+    `due_raw` is "दोपहर में एक 25 तक", never "25 तक".
+
+## Notes: what was said that is worth knowing again
+
+Besides items, write `notes`: the content of the recording, so the user can
+go through it again in a minute instead of listening to it all. Group by
+topic, in the order the topics came up. Each note has a `heading` (a few
+words), 1-6 `points` (one short sentence each: the idea, fact, number, name,
+example or reasoning, stated plainly) and one `quote` COPIED from the
+transcript that the note rests on.
+
+Set `kind`:
+- "learning"     - a lecture, class, talk, podcast, video or audiobook the
+                   user listened to. It is knowledge, not a conversation:
+                   notes are the main output, items are usually `[]`, and
+                   its spans do NOT go in `media_quotes`.
+- "meeting"      - people working something out together.
+- "conversation" - everything else.
+
+For "learning", be thorough: cover every topic, keep definitions, steps,
+numbers and examples. For a short chat, 0-2 notes are enough; small talk
+needs none. Notes paraphrase; they never add anything that was not said.
+
 ## Output format
 
 {
@@ -370,11 +462,19 @@ a question into a task. "We should probably..." is a suggestion, not a plan.
       "supersedes": null
     }
   ],
-  "media_quotes": ["verbatim span that was a TV, an advert or a bystander"]
+  "media_quotes": ["verbatim span that was a TV, an advert or a bystander"],
+  "kind": "conversation",
+  "notes": [
+    {
+      "heading": "Pitch timeline",
+      "points": ["The deck goes to investors on Friday."],
+      "quote": "verbatim span copied from the transcript"
+    }
+  ]
 }
 
 Use exactly these keys. Do not add fields. `due_raw`, `project` and
-`supersedes` may be null. `media_quotes` is `[]` when every speaker was
+`supersedes` may be null. `notes` may be `[]`. `media_quotes` is `[]` when every speaker was
 present - which is the normal case.
 
 `supersedes` is how the assistant avoids holding a stale commitment. Set it
@@ -393,7 +493,7 @@ TRANSCRIPT
 ----------
 {transcript}
 ----------
-{rejected}
+{rejected}{context}
 Return the JSON object now.
 """
 
@@ -445,4 +545,37 @@ Your previous response:
 Return a corrected JSON object that satisfies the schema exactly. Same rules:
 verbatim source_quote, no invented owners, due_raw copied verbatim and never
 converted to a date. Return ONLY the JSON object.
+"""
+
+
+#: Context for a window of a long conversation (see `analysis.split_windows`).
+#: Like `REJECTED_BLOCK`, it follows the transcript and is absent - leaving
+#: the prompt byte-identical - for an ordinary, short conversation.
+EARLIER_BLOCK = """
+EARLIER IN THIS SAME CONVERSATION
+---------------------------------
+The transcript above continues a longer conversation. The previous part
+ended like this - for context only, to understand who or what "he", "it"
+or "that" refers to. Do not extract items from it: they are already noted.
+
+...{tail}
+
+Already noted from earlier parts (do not repeat these):
+{noted}
+---------------------------------
+"""
+
+
+#: The user's open commitments that this conversation seems to touch, from
+#: earlier conversations. Without them "push it to Monday" cannot name what
+#: it moves, and the moved commitment becomes a second, duplicate task.
+OPEN_ITEMS_BLOCK = """
+ALREADY OPEN FROM EARLIER CONVERSATIONS
+---------------------------------------
+If this transcript changes one of these (new date, new owner, cancelled),
+set that item's `supersedes` to the title below, copied exactly. Do not
+create an item just because it is listed here.
+
+{items}
+---------------------------------------
 """

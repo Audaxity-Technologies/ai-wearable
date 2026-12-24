@@ -189,6 +189,8 @@ export default function ReviewScreen() {
 
             {data.days_with_anything === 0 ? (
               <EmptyState
+                icon="calendar_month"
+                tint={colors.mint}
                 title="Nothing to review"
                 detail="No audio reached the server this week, so there is nothing here that would be true."
               />

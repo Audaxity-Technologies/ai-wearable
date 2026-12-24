@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sys
 from typing import Any
 
@@ -21,6 +22,9 @@ REDACTED_KEYS = frozenset(
         "transcript",
         "transcript_text",
         "source_quote",
+        "query",
+        "question",
+        "terms",
         "audio",
         "api_key",
         "groq_api_key",
@@ -31,19 +35,28 @@ REDACTED_KEYS = frozenset(
 )
 
 
+#: A validation error quotes the value it refused, and that value is usually a
+#: model's reply about somebody's conversation.
+_QUOTED_INPUT = re.compile(r"input_value=.*?(?=, input_type=|$)", re.DOTALL | re.MULTILINE)
+
+
+def _without_quotes(text: str) -> str:
+    return _QUOTED_INPUT.sub("input_value=[redacted]", text)
+
+
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         payload: dict[str, Any] = {
             "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
             "level": record.levelname,
             "logger": record.name,
-            "msg": record.getMessage(),
+            "msg": _without_quotes(record.getMessage()),
         }
         extra = getattr(record, "context", None)
         if isinstance(extra, dict):
             payload.update(redact(extra))
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            payload["exc"] = _without_quotes(self.formatException(record.exc_info))
         return json.dumps(payload, default=str)
 
 
@@ -52,7 +65,10 @@ def redact(context: dict[str, Any]) -> dict[str, Any]:
     clean: dict[str, Any] = {}
     for key, value in context.items():
         if key.lower() in REDACTED_KEYS:
-            clean[key] = "[redacted]"
+            # A count under such a name says nothing; anything else might.
+            clean[key] = value if isinstance(value, int | float) else "[redacted]"
+        elif isinstance(value, str):
+            clean[key] = _without_quotes(value)
         elif isinstance(value, dict):
             clean[key] = redact(value)
         else:

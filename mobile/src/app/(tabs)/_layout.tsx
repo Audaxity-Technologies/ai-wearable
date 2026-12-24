@@ -8,11 +8,14 @@
  * Lifeline, without a tab of their own.
  */
 
+import { floatingTabBar, sceneBelowTabBar } from '@/ui/tabBar';
 import { Tabs } from 'expo-router';
 import { type ColorValue, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { usePendingActions } from '@/api/hooks';
+import { useCallImport } from '@/recording/useCallImport';
+import { useIsRecording } from '@/recording/useIsRecording';
 import { Icon, type IconName } from '@/ui/Icon';
 import { colors, font, radius } from '@/ui/theme';
 
@@ -40,6 +43,11 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const pending = usePendingActions();
   const waiting = pending.data?.total ?? pending.data?.actions.length ?? 0;
+  // A red mark on Home from every tab while the microphone is on, so
+  // nobody has to wonder whether it is still listening.
+  const recording = useIsRecording();
+  // Calls the phone recorded become conversations while the app is open.
+  useCallImport();
 
   return (
     <Tabs
@@ -49,32 +57,12 @@ export default function TabsLayout() {
         headerTintColor: colors.text,
         headerTitleStyle: { fontFamily: font.display, fontSize: 22 },
         tabBarShowLabel: false,
-        tabBarStyle: {
-          position: 'absolute',
-          left: 16,
-          right: 16,
-          bottom: Math.max(insets.bottom, 8) + 6,
-          marginHorizontal: 16,
-          height: 66,
-          paddingTop: 10,
-          paddingBottom: 10,
-          borderRadius: 33,
-          borderTopWidth: 0,
-          backgroundColor: colors.tabBar,
-          elevation: 12,
-          shadowColor: '#000',
-          shadowOpacity: 0.25,
-          shadowRadius: 18,
-          shadowOffset: { width: 0, height: 8 },
-        },
+        tabBarStyle: floatingTabBar(insets.bottom),
         tabBarItemStyle: { height: 46 },
         tabBarActiveTintColor: colors.onPastel,
         tabBarInactiveTintColor: colors.tabIcon,
         // The bar floats, so scenes stop above it.
-        sceneStyle: {
-          backgroundColor: colors.bg,
-          paddingBottom: 66 + Math.max(insets.bottom, 8) + 16,
-        },
+        sceneStyle: sceneBelowTabBar(insets.bottom),
         animation: 'shift',
       }}
     >
@@ -84,6 +72,14 @@ export default function TabsLayout() {
           title: 'Home',
           headerShown: false,
           tabBarIcon: tabIcon('home', colors.peach),
+          tabBarBadge: recording ? 'REC' : undefined,
+          tabBarBadgeStyle: {
+            backgroundColor: colors.coral,
+            color: colors.onPastel,
+            fontFamily: font.bodySemi,
+            fontSize: 9,
+          },
+          tabBarAccessibilityLabel: recording ? 'Home, recording' : 'Home',
         }}
       />
       <Tabs.Screen
@@ -98,6 +94,7 @@ export default function TabsLayout() {
         name="ask"
         options={{
           title: 'Ask',
+          headerShown: false,
           tabBarIcon: tabIcon('auto_awesome', colors.pink),
         }}
       />
@@ -109,6 +106,7 @@ export default function TabsLayout() {
         name="tasks"
         options={{
           title: 'Tasks',
+          headerShown: false,
           tabBarIcon: tabIcon('task_alt', colors.mint),
         }}
       />
@@ -116,6 +114,7 @@ export default function TabsLayout() {
         name="approvals"
         options={{
           title: 'Approvals',
+          headerShown: false,
           tabBarIcon: tabIcon('inbox', colors.butter),
           tabBarBadge: waiting > 0 ? (waiting > 99 ? '99+' : waiting) : undefined,
           tabBarBadgeStyle: { backgroundColor: colors.coral, color: colors.onPastel, fontSize: 10 },

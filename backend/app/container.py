@@ -29,11 +29,13 @@ from app.models.profile import ProfileLine, ProfileState, Routine
 from app.services.profile import ProfileService
 from app.models.utterances import Utterance
 from app.models.voice import VoiceProfile
-from app.repositories.blob import LocalBlobStore
+from app.repositories.blob import LocalBlobStore, PostgresBlobStore
 from app.services.embeddings.factory import build_embedder
 from app.services.embeddings.index import VectorIndex
 from app.core.crypto import Cipher, build_cipher
 from app.repositories.base import Repository
+from app.services import usage
+from app.services.activity import ActivityDay, ActivityLog, SurveyAnswer
 from app.repositories.json_repo import JsonRepository
 from app.repositories.postgres import PostgresRepository, PostgresStore
 from app.services.embeddings.pg_index import PgVectorIndex
@@ -75,7 +77,30 @@ from app.services.voice.factory import build_speaker_embedding_driver
 from app.services.transcription.base import TranscriptionDriver
 from app.services.transcription.factory import build_transcription_driver
 from app.services.speech.factory import build_speech_driver
+from app.models.lock import LockState
+from app.repositories.private import HidingRepository, PrivateIndex
+from app.services.lock import LockService
+from app.services.correction import CorrectionService
 from app.services.speech.service import SpeechService
+
+
+#: Collections that hold, or quote, what was said in a conversation.
+#: `tests/test_lock.py` fails when a new collection is on neither list.
+HIDEABLE = frozenset(
+    {
+        "sessions", "segments", "utterances", "analyses", "memories", "tasks",
+        "actions", "notices", "chat_threads", "experiences", "profile",
+        "routines", "saved", "people",
+    }
+)
+NOT_HIDEABLE = frozenset(
+    {
+        "jobs", "rejections", "graph_edges", "loop_reviews", "users", "devices",
+        "google_accounts", "voice_profiles", "profile_state",
+        "consolidation", "feedback", "preferences", "usage_days",
+        "activity_days", "survey_answers", "locks",
+    }
+)
 
 
 @dataclass(slots=True)
@@ -103,7 +128,7 @@ class Container:
     experiences_repo: Repository[Experience]
     experience_service: ExperienceService
     profile_service: ProfileService
-    blobs: LocalBlobStore
+    blobs: LocalBlobStore | PostgresBlobStore
     driver: TranscriptionDriver
     llm: LLMDriver
     analysis_service: AnalysisService
@@ -126,6 +151,9 @@ class Container:
     voice_service: VoiceService
     person_service: PersonService
     utterance_service: UtteranceService
+    correction_service: CorrectionService
+    lock_service: LockService
+    private_index: PrivateIndex
     #: `None` when `embedding_provider` is "none": keyword retrieval only.
     vectors: VectorIndex | PgVectorIndex | None
     #: Set when records or vectors are in Postgres; health reports it.
@@ -142,6 +170,7 @@ class Container:
     push: ExpoPushDriver | NullPushDriver
     pipeline: PipelineService
     session_service: SessionService
+    activity: ActivityLog
 
 
 def build_container(
@@ -184,12 +213,26 @@ def build_container(
             built = PostgresRepository(postgres, name, model, cipher=sealed)
         else:
             built = JsonRepository(settings.store_dir / f"{name}.json", model, cipher=sealed)
+        # The registry holds the store itself: erasing and exporting an
+        # account must reach what every screen leaves out.
         collections[name] = built
+        if index is not None and name in HIDEABLE:
+            return HidingRepository(built, name, index)
         return built
 
     repo_cipher = cipher
+    index: PrivateIndex | None = None
 
-    sessions_repo: Repository[Session] = repo("sessions", Session)
+    lock_service = LockService(
+        locks=repo("locks", LockState), secret=settings.jwt_secret
+    )
+    private_index = PrivateIndex(
+        sessions=repo("sessions", Session), lock_on=lock_service.enabled
+    )
+    index = private_index
+    sessions_repo: Repository[Session] = HidingRepository(
+        collections["sessions"], "sessions", private_index
+    )
     segments_repo: Repository[Segment] = repo("segments", Segment)
     jobs_repo: Repository[Job] = repo("jobs", Job)
     analyses_repo: Repository[ConversationAnalysis] = repo("analyses", ConversationAnalysis)
@@ -203,13 +246,20 @@ def build_container(
     voice_profiles_repo: Repository[VoiceProfile] = repo("voice_profiles", VoiceProfile)
     people_repo: Repository[Person] = repo("people", Person)
     saved_repo: Repository[SavedItem] = repo("saved", SavedItem, cipher=None)
+    # Counts and model names only, never content: kept readable on purpose.
+    usage.meter.attach(repo("usage_days", usage.UsageDay, cipher=None))
     experiences_repo: Repository[Experience] = repo("experiences", Experience)
     profile_repo: Repository[ProfileLine] = repo("profile", ProfileLine)
     routines_repo: Repository[Routine] = repo("routines", Routine)
     profile_state_repo: Repository[ProfileState] = repo("profile_state", ProfileState)
     consolidation_repo: Repository[ConsolidationState] = repo("consolidation", ConsolidationState)
     utterances_repo: Repository[Utterance] = repo("utterances", Utterance)
-    blobs = LocalBlobStore(settings.audio_dir, cipher=cipher)
+    blobs: LocalBlobStore | PostgresBlobStore
+    if settings.blob_backend == "postgres":
+        assert postgres is not None, "BLOB_BACKEND=postgres needs DATABASE_URL"
+        blobs = PostgresBlobStore(postgres, cipher=cipher)
+    else:
+        blobs = LocalBlobStore(settings.audio_dir, cipher=cipher)
     # Its own root, not the audio store's: retention and storage reports walk
     # the audio directory, and a vector file is not a recording.
     embedder = build_embedder(settings)
@@ -362,6 +412,10 @@ def build_container(
         retrieval=retrieval_service,
         tasks=tasks_repo,
         actions=actions_repo,
+        approvals=approval_service,
+        task_service=task_service,
+        voice=voice_service,
+        lock=lock_service,
     )
     notice_service = NoticeService(
         notices=repo("notices", Notice), sessions=sessions_repo
@@ -378,6 +432,7 @@ def build_container(
         tasks=task_service,
         actions=approval_service,
         push=push_driver,
+        lock=lock_service,
         insights=insight_service,
     )
 
@@ -403,6 +458,8 @@ def build_container(
             feedback=feedback_service,
         ),
         briefing=briefing_service,
+        people=person_service,
+        voice=voice_service,
         worker_count=settings.pipeline_workers,
         max_attempts=settings.job_max_attempts,
         retry_backoff_s=settings.job_retry_backoff_s,
@@ -426,6 +483,10 @@ def build_container(
         settings=settings,
     )
     return Container(
+        activity=ActivityLog(
+            repo("activity_days", ActivityDay, cipher=None),
+            repo("survey_answers", SurveyAnswer, cipher=None),
+        ),
         settings=settings,
         sessions_repo=sessions_repo,
         segments_repo=segments_repo,
@@ -471,6 +532,19 @@ def build_container(
         voice_service=voice_service,
         person_service=person_service,
         utterance_service=utterance_service,
+        lock_service=lock_service,
+        private_index=private_index,
+        correction_service=CorrectionService(
+            sessions=sessions_repo,
+            segments=segments_repo,
+            analyses=analyses_repo,
+            utterances=utterances_repo,
+            tasks=tasks_repo,
+            actions=actions_repo,
+            engine=action_engine,
+            memory=memory_service,
+            people=person_service,
+        ),
         chat_threads_repo=chat_threads_repo,
         postgres=postgres,
         collections=collections,

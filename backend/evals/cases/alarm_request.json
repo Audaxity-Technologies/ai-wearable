@@ -1,0 +1,25 @@
+{
+  "id": "alarm_request",
+  "description": "A real request to be woken for one thing is ONE item named after the thing. 'एक 25' is twenty-five past one.",
+  "tz": "Asia/Kolkata",
+  "recorded_at": "2026-12-23T13:05:00+05:30",
+  "transcript": "बोलिए।\nदोपहर में एक 25 तक का अलार्म लगा दे स्टेशन जाने के लिए।\nबजेगा ना?\nहां, बज जाएगा। कोई और काम? किसी को मेल करना है?\nना, मेल नहीं करना, सिर्फ स्टेशन जाना है।\nअच्छा, हो गया।",
+  "expected_participants": [],
+  "expected_items": [
+    {
+      "quote": "दोपहर में एक 25 तक का अलार्म लगा दे स्टेशन जाने के लिए",
+      "owner": "self",
+      "due_time": "13:25",
+      "act_any": [
+        "commitment",
+        "requirement",
+        "assignment"
+      ]
+    }
+  ],
+  "must_not_extract_spans": [
+    "किसी को मेल करना है"
+  ],
+  "must_not_extract": [],
+  "tolerated_spurious": []
+}

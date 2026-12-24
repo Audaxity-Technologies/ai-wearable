@@ -184,7 +184,8 @@ async function lookupNames(
     return {
       // `name` is often a street or building. Useful as the recognisable
       // label, with district/city behind it.
-      label: first.name ?? first.district ?? null,
+      // A house number alone ("1 1") names nowhere, so it is passed over.
+      label: [first.name, first.street, first.district].find((n) => n && /\p{L}/u.test(n)) ?? null,
       locality: first.city ?? first.subregion ?? null,
       region: first.region ?? null,
       country: first.isoCountryCode ?? first.country ?? null,

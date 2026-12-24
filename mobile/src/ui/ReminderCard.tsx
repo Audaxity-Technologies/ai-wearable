@@ -21,12 +21,30 @@ import {
 } from '@/actions/when';
 import { useEditAction } from '@/api/hooks';
 import type { ActionResponse } from '@/api/types';
-import { Badge, Button, Card, ErrorBanner, Quote, Row } from './components';
+import { ActionHead, ConfirmDrop, Why } from './actionCard';
+import { Button, Card, ErrorBanner, Row } from './components';
 import { DatePrompt } from './DatePrompt';
 import { Icon, type IconName } from './Icon';
 import { Tap } from './motion';
 import { Text } from './Text';
 import { colors, radius, space, type, themed } from './theme';
+
+const TYPE_ICON: Record<string, IconName> = {
+  reminder: 'notifications',
+  calendar_event: 'event',
+  task: 'task_alt',
+  email_draft: 'mail',
+  reschedule: 'update',
+};
+
+/** Read at render time: the pastels follow the theme. */
+const TYPE_TINT = (): Record<string, string> => ({
+  reminder: colors.butter,
+  calendar_event: colors.sky,
+  task: colors.mint,
+  email_draft: colors.lilac,
+  reschedule: colors.peach,
+});
 
 const TYPE_LABEL: Record<string, string> = {
   reminder: 'Reminder',
@@ -85,8 +103,11 @@ export function ReminderCard({
   const [picking, setPicking] = useState(false);
   const [alarm, setAlarm] = useState(true);
   const [calendar, setCalendar] = useState(true);
+  const [dropping, setDropping] = useState(false);
 
   const { date, time, due_raw: raw } = action.payload;
+  // A later conversation moved an existing task; approving takes the date.
+  const moved = action.payload.kind === 'reschedule';
   const clock = alarmTimeFrom(action.payload);
   const guesses = action.edited ? [] : readings(raw, time);
   const unsettled = guesses.length > 0;
@@ -107,21 +128,40 @@ export function ReminderCard({
   const choose = (t: ClockTime) =>
     void set(date && !past ? date : nextDateFor(t), asStored(t));
 
+  const kind = moved ? 'reschedule' : action.type;
+  const flag = past ? 'Time has passed' : unsettled ? 'AM or PM?' : !date && action.type !== 'task' ? 'Needs a day' : null;
+
   return (
     <Card>
-      <Row style={{ justifyContent: 'space-between' }}>
-        <Badge label={TYPE_LABEL[action.type] ?? action.type} color={colors.accent} />
-        {!date || unsettled || past ? (
-          <Badge label={past ? 'time has passed' : unsettled ? 'am or pm?' : 'needs a day'} color={colors.warning} />
-        ) : null}
-      </Row>
-
-      <Text style={[type.heading, { marginTop: space.sm }]}>{action.title}</Text>
+      <ActionHead
+        icon={TYPE_ICON[kind] ?? 'notifications'}
+        tint={TYPE_TINT()[kind] ?? colors.butter}
+        label={moved ? 'Date change' : TYPE_LABEL[action.type] ?? action.type}
+        title={action.title}
+        flag={flag}
+      />
       {date ? (
-        <Text style={[type.body, { marginTop: space.xs }]}>
-          {dayLabel(date)}
-          {clock && !unsettled ? `, ${asSaid(clock)}` : ''}
-        </Text>
+        <View style={styles.when}>
+          <Icon name="schedule" size={18} color={colors.text} />
+          <Text style={styles.whenText}>
+            {dayLabel(date)}
+            {clock && !unsettled ? `, ${asSaid(clock)}` : ''}
+          </Text>
+          {moved && action.payload.previous_date ? (
+            <Text style={type.dim}>{`was ${dayLabel(action.payload.previous_date)}`}</Text>
+          ) : null}
+          <View style={{ flex: 1 }} />
+          {!picking && !unsettled && !past ? (
+            <Tap
+              accessibilityLabel="Change the time"
+              onPress={() => setPicking(true)}
+              style={styles.change}
+            >
+              <Icon name="edit" size={15} color={colors.accent} />
+              <Text style={styles.changeText}>Change</Text>
+            </Tap>
+          ) : null}
+        </View>
       ) : null}
       {edit.isError ? <ErrorBanner message={String(edit.error)} /> : null}
 
@@ -171,18 +211,10 @@ export function ReminderCard({
             />
           </Row>
         </View>
-      ) : (
-        <Button
-          title={date ? 'Change the time' : 'Pick a time'}
-          variant={date ? 'ghost' : 'primary'}
-          onPress={() => setPicking(true)}
-          style={{ marginTop: space.sm }}
-        />
-      )}
+      ) : !date ? (
+        <Button title="Pick a time" onPress={() => setPicking(true)} style={{ marginTop: space.md }} />
+      ) : null}
 
-      <Text style={[type.dim, { marginTop: space.sm }]}>{action.reason}</Text>
-      {/* A reminder asked for while talking with Audaxity quotes nobody. */}
-      {action.source_quote ? <Quote text={action.source_quote} /> : null}
 
       {date && !unsettled && !picking && !past ? (
         <Row style={{ marginTop: space.md, flexWrap: 'wrap' }}>
@@ -203,37 +235,65 @@ export function ReminderCard({
         </Row>
       ) : null}
 
-      <Row style={{ marginTop: space.md }}>
-        <Button
-          title="Approve"
-          onPress={() => onApprove({ alarm, calendar: calendar && !calendarIsGoogle })}
-          loading={busy}
-          // Approving without a day would record it and do nothing.
-          disabled={picking || unsettled || past || (!date && action.type !== 'task')}
-          style={{ flex: 1 }}
+      {/* A reminder asked for while talking with Audaxity quotes nobody. */}
+      <Why
+        reason={action.reason}
+        quote={action.source_quote}
+        onOpen={action.source_session_id ? onOpen : undefined}
+      />
+
+      {dropping ? (
+        <ConfirmDrop
+          question="Reject this? It will not be suggested again."
+          yes="Reject"
+          busy={busy}
+          onYes={onReject}
+          onNo={() => setDropping(false)}
         />
-        <Button
-          title="Reject"
-          variant="danger"
-          onPress={onReject}
-          disabled={busy}
-          style={{ flex: 1 }}
-        />
-      </Row>
-      {action.source_session_id ? (
-        <Button
-          title="See the conversation"
-          variant="ghost"
-          onPress={onOpen}
-          style={{ marginTop: space.xs }}
-        />
-      ) : null}
+      ) : (
+        <Row style={{ marginTop: space.md }}>
+          <Button
+            title="Reject"
+            variant="secondary"
+            onPress={() => setDropping(true)}
+            disabled={busy}
+            style={{ flex: 1 }}
+          />
+          <Button
+            title="Approve"
+            onPress={() => onApprove({ alarm, calendar: calendar && !calendarIsGoogle })}
+            loading={busy}
+            // Approving without a day would record it and do nothing.
+            disabled={picking || unsettled || past || (!date && action.type !== 'task')}
+            style={{ flex: 2 }}
+          />
+        </Row>
+      )}
     </Card>
   );
 }
 
 const styles = themed(() => StyleSheet.create({
+  when: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    marginTop: space.md,
+  },
+  whenText: { fontSize: 16, lineHeight: 22, fontWeight: '600', color: colors.text },
+  change: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    backgroundColor: colors.accentSoft,
+  },
+  changeText: { fontSize: 13, fontWeight: '600', color: colors.accent },
   choice: {
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,

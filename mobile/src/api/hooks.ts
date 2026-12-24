@@ -15,9 +15,10 @@ import { useMemo } from 'react';
 
 // Aliased: this module already exports a useSession() for conversations.
 import { useSession as useAuthSession } from '../store/session';
-import { useSettings } from '../store/settings';
+import { markTried, useSettings } from '../store/settings';
 import { AudaxityApi } from './client';
 import type {
+  CardColor,
   ChatRequest,
   FeedbackRequest,
   SaveRequest,
@@ -122,11 +123,28 @@ export function useAnalysis(sessionId: string, status?: SessionStatus) {
   const api = useApi();
   const ready = status === 'ready' || status === 'analyzed';
   return useQuery({
-    queryKey: ['analysis', sessionId],
+    // The status is in the key so a re-analysis that finishes is fetched
+    // fresh instead of showing the result it replaced.
+    queryKey: ['analysis', sessionId, status],
     queryFn: () => api!.getAnalysis(sessionId),
     // 404 until the pipeline reaches analysis, so don't ask before then.
     enabled: !!api && !!sessionId && ready,
     retry: false,
+  });
+}
+
+/** Ask the server to analyse a conversation again, e.g. after the model
+ * was busy and the summary could not be made. */
+export function useReanalyze() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => api!.reanalyze(sessionId),
+    onSuccess: (_data, sessionId) => {
+      void queryClient.invalidateQueries({ queryKey: ['session', sessionId] });
+      void queryClient.invalidateQueries({ queryKey: ['analysis', sessionId] });
+      void queryClient.invalidateQueries({ queryKey: ['sessions'] });
+    },
   });
 }
 
@@ -480,6 +498,15 @@ export function useVoiceEnrol() {
   });
 }
 
+export function useVoiceSample() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (clip: { uri: string; durationS: number }) => api!.voiceSample(clip),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['voice-status'] }),
+  });
+}
+
 export function useVoiceForget() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -527,6 +554,7 @@ export function useApproveAction() {
   return useMutation({
     mutationFn: (id: string) => api!.approveAction(id),
     onSuccess: () => {
+      markTried('answered');
       void qc.invalidateQueries({ queryKey: ['actions'] });
       void qc.invalidateQueries({ queryKey: ['tasks'] });
     },
@@ -539,7 +567,10 @@ export function useRejectAction() {
   return useMutation({
     mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
       api!.rejectAction(id, reason),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['actions'] }),
+    onSuccess: () => {
+      markTried('answered');
+      void qc.invalidateQueries({ queryKey: ['actions'] });
+    },
   });
 }
 
@@ -549,6 +580,32 @@ export function useCompleteTask() {
   return useMutation({
     mutationFn: ({ id, done }: { id: string; done: boolean }) =>
       api!.updateTask(id, { status: done ? 'done' : 'pending' }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['tasks'] }),
+  });
+}
+
+/** Move a task's date, or remove it (`status: 'cancelled'`). Removing also
+ *  withdraws what was waiting in Approvals about it. */
+export function useUpdateTask() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) =>
+      api!.updateTask(id, patch),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['tasks'] });
+      void qc.invalidateQueries({ queryKey: ['actions'] });
+      void qc.invalidateQueries({ queryKey: ['open-loops'] });
+    },
+  });
+}
+
+export function useMarkImportant() {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, important }: { id: string; important: boolean }) =>
+      api!.updateTask(id, { important }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['tasks'] }),
   });
 }
@@ -571,6 +628,7 @@ export function useSetTaskOwner() {
       void qc.invalidateQueries({ queryKey: ['tasks'] });
       void qc.invalidateQueries({ queryKey: ['open-loops'] });
       void qc.invalidateQueries({ queryKey: ['people'] });
+      void qc.invalidateQueries({ queryKey: ['actions'] });
     },
   });
 }
@@ -647,6 +705,7 @@ export function useAsk() {
   const tz = useSettings((s) => s.tz);
   return useMutation({
     mutationFn: (question: string) => api!.ask(question, tz),
+    onSuccess: () => markTried('asked'),
   });
 }
 
@@ -655,6 +714,7 @@ export function useAskByVoice() {
   const tz = useSettings((s) => s.tz);
   return useMutation({
     mutationFn: (uri: string) => api!.askByVoice(uri, tz),
+    onSuccess: () => markTried('asked'),
   });
 }
 
@@ -733,5 +793,107 @@ export function useLife() {
     queryFn: () => api!.life(),
     enabled: !!api,
     staleTime: 5 * 60_000,
+  });
+}
+
+// --- who said each line, one conversation's assistant, the account ---
+
+export function useSetSpeaker(sessionId: string) {
+  const api = useApi();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, who }: { id: string; who: { person_id?: string; me?: boolean } }) =>
+      api!.setSpeaker(id, who),
+    onSuccess: () => {
+      // Naming a voice moves the promises made in it.
+      for (const key of ['voice-status', 'tasks', 'actions', 'open-loops', 'people', 'briefing']) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+      void qc.invalidateQueries({ queryKey: ['analysis', sessionId] });
+      void qc.invalidateQueries({ queryKey: ['utterances', sessionId] });
+    },
+  });
+}
+
+export function useAskSuggestions(sessionId: string) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['ask-suggestions', sessionId],
+    queryFn: () => api!.askSuggestions(sessionId),
+    enabled: !!api && !!sessionId,
+    // They follow the summary, which can still arrive after a failed one.
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+/** A mutation for the same reason Ask is: each question is asked once. */
+export function useAskConversation(sessionId: string) {
+  const api = useApi();
+  return useMutation({
+    mutationFn: (question: string) => api!.askConversation(sessionId, question),
+  });
+}
+
+export function useExportAccount() {
+  const api = useApi();
+  return useMutation({ mutationFn: () => api!.exportAccount() });
+}
+
+export function useEraseAccount() {
+  const api = useApi();
+  return useMutation({ mutationFn: (password: string) => api!.eraseAccount(password) });
+}
+
+/** `fresh` counts again on opening; without it a minute-old answer will do. */
+export function useStanding(fresh = false) {
+  const api = useApi();
+  const tz = useSettings((s) => s.tz);
+  const userId = useAuthSession((s) => s.account?.userId);
+  return useQuery({
+    queryKey: ['standing', userId, tz],
+    queryFn: () => api!.standing(tz),
+    enabled: !!api && !!userId,
+    staleTime: 60_000,
+    refetchOnMount: fresh ? 'always' : true,
+  });
+}
+
+/** The name and colour on the profile card. */
+export function useUpdateProfile() {
+  const api = useApi();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: { display_name?: string; card_color?: CardColor }) => api!.updateMe(patch),
+    onSuccess: async (_, patch) => {
+      const { token, account, signIn } = useAuthSession.getState();
+      if (patch.display_name && token && account) {
+        await signIn(token, { ...account, displayName: patch.display_name });
+        // Whose promise it is follows the name.
+        for (const key of ['tasks', 'people', 'open-loops', 'briefing', 'lifeline']) {
+          void queries.invalidateQueries({ queryKey: [key] });
+        }
+      }
+      await queries.invalidateQueries({ queryKey: ['standing'] });
+    },
+  });
+}
+
+/** Whether to ask "how would you feel without Audaxity?", once. */
+export function useSurvey() {
+  const api = useApi();
+  return useQuery({
+    queryKey: ['survey'],
+    queryFn: () => api!.surveyState(),
+    enabled: !!api,
+    staleTime: 60 * 60 * 1000,
+  });
+}
+
+export function useAnswerSurvey() {
+  const api = useApi();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (answer: 'very' | 'somewhat' | 'not') => api!.answerSurvey(answer),
+    onSuccess: (state) => queries.setQueryData(['survey'], state),
   });
 }

@@ -29,13 +29,11 @@ fix.
 
 ## What it refuses to infer
 
-**`speaker_person_id` stays `None`.** It is tempting to fill it from the
-analysis — if an item's owner resolved to Pulkit, surely Pulkit said it? No:
-`owner` is who took the work on, not who spoke. "You should send the forms"
-has owner Pulkit and was spoken by someone else. Until voice enrolment is
-measured and trusted (roadmap 0a), the speaker of a given span is genuinely
-unknown, and `None` is the honest value — exactly as `OWNER_UNKNOWN` is for
-owners.
+**`speaker_person_id` comes from the voice, never from the analysis.** It
+is tempting to fill it from the analysis - if an item's owner resolved to
+Pulkit, surely Pulkit said it? No: `owner` is who took the work on, not who
+spoke. It is copied from the span's voice match (`TranscriptSpan.speaker`):
+"self", a person id, "other", or `None` when the voice could not be told.
 
 **A span with no matching item gets no act.** Most speech is not a commitment.
 `act` is `None` for the ordinary case and is not a gap.
@@ -83,7 +81,8 @@ class Utterance(StoredModel):
     # --- who ---
     #: Who SPOKE this. Not who owns any commitment in it - those are
     #: different questions, and conflating them would attribute speech to
-    #: whoever was named. Stays `None` until voice enrolment is trusted.
+    #: whoever was named. "self", a person id, "other", or `None` (could
+    #: not tell), from the voice match.
     speaker_person_id: str | None = None
 
     # --- what it was ---
@@ -122,6 +121,8 @@ class UtteranceResponse(BaseModel):
     duration_s: float
     place_name: str | None = None
     speaker_person_id: str | None = None
+    #: "You", a person's name, "Someone else", or None. Filled by the API.
+    speaker_name: str | None = None
     act: SpeechAct | None = None
     item_owner: str | None = None
     item_title: str | None = None

@@ -19,6 +19,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1 import (
+    account,
     actions,
     ask,
     auth,
@@ -27,6 +28,7 @@ from app.api.v1 import (
     feedback,
     lifeline,
     live,
+    lock,
     notices,
     graph,
     health,
@@ -95,6 +97,19 @@ async def _briefing_loop(container) -> None:
             logger.exception("briefing scheduler tick failed")
 
 
+async def _recovery_loop(container, every_s: float = 3600.0) -> None:
+    """Hourly: re-run summaries that failed while a provider was down."""
+    while True:
+        try:
+            await asyncio.sleep(every_s)
+            await container.pipeline.rescue_stranded()
+            await container.pipeline.retry_degraded()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the loop must survive
+            log_event(logger, "pipeline.recovery_failed", error=str(exc)[:200])
+
+
 async def _consolidation_loop(container) -> None:
     """Read the day's conversations for experiences, at night, per user.
 
@@ -153,7 +168,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     scheduler = asyncio.create_task(_briefing_loop(container))
     warmer = asyncio.create_task(_warm_embeddings(container))
     consolidator = asyncio.create_task(_consolidation_loop(container))
+    recovery = asyncio.create_task(_recovery_loop(container))
     requeued = await container.pipeline.requeue_unfinished()
+    await container.pipeline.rescue_stranded()
 
     # The standing retention instruction, applied here rather than by a
     # scheduler. A policy that only runs on a timer silently stops holding
@@ -184,7 +201,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
-        for task in (scheduler, warmer, consolidator):
+        for task in (scheduler, warmer, consolidator, recovery):
             task.cancel()
             try:
                 await task
@@ -256,6 +273,8 @@ def create_app(
     app.include_router(people.router, prefix="/v1")
     app.include_router(utterances.router, prefix="/v1")
     app.include_router(questions.router, prefix="/v1")
+    app.include_router(account.router, prefix="/v1")
+    app.include_router(lock.router, prefix="/v1")
     return app
 
 

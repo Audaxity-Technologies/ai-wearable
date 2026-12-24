@@ -45,6 +45,7 @@ from app.core.time_utils import utc_now
 from app.models.domain import Segment, Session
 from app.models.storage import PurgeResult, StorageReport
 from app.repositories.base import BlobStore, Repository
+from app.repositories.private import showing_private
 
 logger = get_logger(__name__)
 
@@ -173,10 +174,14 @@ class StorageService:
             return PurgeResult(segments_affected=0, bytes_freed=0, cutoff=None)
 
         total = PurgeResult(segments_affected=0, bytes_freed=0, cutoff=None)
-        for user_id in await self._users_with_audio():
-            result = await self.purge_audio(
-                user_id=user_id, older_than_days=retention_days, now=now
-            )
+        # Private recordings are kept no longer than any other.
+        with showing_private():
+            users = await self._users_with_audio()
+        for user_id in users:
+            with showing_private():
+                result = await self.purge_audio(
+                    user_id=user_id, older_than_days=retention_days, now=now
+                )
             total = PurgeResult(
                 segments_affected=total.segments_affected
                 + result.segments_affected,

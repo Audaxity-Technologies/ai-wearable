@@ -8,7 +8,12 @@
 
 import { File, UploadType } from 'expo-file-system';
 
+import { lockHeaders, proveItsYou, useLock, type Proof } from '@/store/lock';
+
 import type {
+  LockStatus,
+  ConversationAnswer,
+  SpeakerResult,
   SpeakResponse,
   VoiceAskResult,
   ChatReply,
@@ -24,6 +29,8 @@ import type {
   Preference,
   LifelineDay,
   LifeSpan,
+  CardColor,
+  Standing,
   DayRing,
   DaySummaryList,
   NoticingList,
@@ -67,6 +74,12 @@ export class ApiError extends Error {
 }
 
 /** Network failure, as opposed to the server rejecting the request. */
+/** Pauses between read retries: about 50 seconds in all, the time the
+ *  free host takes to wake. */
+const WAKE_WAITS_MS = [2500, 5000, 10000, 15000, 15000];
+/** What the host's proxy answers while the server is not up. */
+const WAKING_STATUS = [502, 503, 504];
+
 export class NetworkError extends Error {
   constructor(message: string) {
     super(message);
@@ -132,7 +145,9 @@ export class AudaxityApi {
     private readonly baseUrl: string,
     /** Bearer token. Null before sign-in: only /health and auth work then. */
     private readonly token: string | null = null,
-    private readonly timeoutMs = 30000,
+    // 60 s: an answer that waits on a busy AI model can take over 30 s,
+    // and being cut off then read as "cannot reach the server".
+    private readonly timeoutMs = 60000,
     /**
      * Called when the server rejects our token.
      *
@@ -148,35 +163,80 @@ export class AudaxityApi {
     private readonly onUnauthorized: (() => void) | null = null,
   ) {}
 
-  private authHeaders(): Record<string, string> {
-    return this.token ? { Authorization: `Bearer ${this.token}` } : {};
+  private authHeaders(path = ''): Record<string, string> {
+    return this.token
+      ? { Authorization: `Bearer ${this.token}`, ...lockHeaders(path) }
+      : {};
+  }
+
+  private async send(url: string, init: RequestInit): Promise<Response> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    try {
+      return await fetch(url, {
+        ...init,
+        headers: { ...this.authHeaders(url), ...(init.headers ?? {}) },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * "Cannot reach the server" as opposed to "the server said no": the app
+   * keeps recording offline in this case. Said in words a person can act
+   * on; the server's address is not one of them.
+   */
+  private unreachable(error: unknown): NetworkError {
+    const timedOut = error instanceof Error && error.name === 'AbortError';
+    return new NetworkError(
+      timedOut
+        ? 'Audaxity took too long to answer. Please try again.'
+        : 'Can’t reach Audaxity right now. Check your connection and try again.',
+    );
+  }
+
+  /** The host's proxy answering for a server that is not up. Our own
+   *  server's errors are JSON; the proxy's are not. */
+  private waking(response: Response): boolean {
+    return (
+      WAKING_STATUS.includes(response.status) &&
+      !(response.headers.get('content-type') ?? '').includes('json')
+    );
   }
 
   private async request<T>(
     path: string,
     init: RequestInit = {},
     params?: ListParams,
+    /** Asked again after "is it you?". */
+    proved = false,
   ): Promise<T> {
     const url = buildUrl(this.baseUrl, path, params);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    // The proof this was sent with: an old request coming back must not
+    // lock an app that has been opened since.
+    const proof = useLock.getState().token;
+    const method = (init.method ?? 'GET').toUpperCase();
 
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        ...init,
-        headers: { ...this.authHeaders(), ...(init.headers ?? {}) },
-        signal: controller.signal,
-      });
-    } catch (error) {
-      // Distinguish "cannot reach the server" from "server said no": the app
-      // keeps recording offline in the first case.
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new NetworkError(
-        `Cannot reach ${this.baseUrl}. ${detail}`,
-      );
-    } finally {
-      clearTimeout(timer);
+    // Reads are retried while the server is waking or restarting: the free
+    // host sleeps after 15 idle minutes and answers 502/503 (or not at all)
+    // for up to a minute while it starts. A read is safe to repeat; writes
+    // are not, so they fail at once and say so.
+    const waits = method === 'GET' ? WAKE_WAITS_MS : [];
+    let response: Response | null = null;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        response = await this.send(url, init);
+        if (!this.waking(response) || attempt >= waits.length) break;
+      } catch (error) {
+        const timedOut = error instanceof Error && error.name === 'AbortError';
+        if (timedOut || attempt >= waits.length) throw this.unreachable(error);
+      }
+      await new Promise((resolve) => setTimeout(resolve, waits[attempt]));
+    }
+    if (this.waking(response)) {
+      throw new NetworkError('Audaxity is starting up. Try again in a minute.');
     }
 
     if (!response.ok) {
@@ -196,12 +256,64 @@ export class AudaxityApi {
       } catch {
         // Non-JSON error body; keep the status-based message.
       }
+      if (code === 'locked' && proof === useLock.getState().token) {
+        useLock.getState().close();
+      }
+      // Worth proving again, so ask here, once, for every screen.
+      if (code === 'confirm_unlock' && !proved && (await proveItsYou(message))) {
+        return this.request<T>(path, init, params, true);
+      }
       throw new ApiError(message, response.status, code);
     }
 
     if (response.status === 204) return undefined as T;
     return (await response.json()) as T;
   }
+
+  // --- the privacy lock ---
+  lockStatus = (deviceId: string) =>
+    this.request<LockStatus>('/lock', {}, { device_id: deviceId });
+
+  private lockPost = <T>(path: string, body: object, method = 'POST') =>
+    this.request<T>(`/lock${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  /** With a PIN, the account password, or this phone's signature. */
+  openLock = (
+    way:
+      | { pin: string }
+      | { password: string }
+      | { device_id: string; challenge: string; signature: string },
+  ) => this.lockPost<Proof & { failed_since: number; pin_off: boolean }>('/open', way);
+
+  lockChallenge = (deviceId: string) =>
+    this.lockPost<{ challenge: string }>('/challenge', { device_id: deviceId });
+
+  setLockPin = (pin: string) => this.lockPost<Proof>('/pin', { pin });
+
+  renewLock = () => this.lockPost<Proof>('/renew', {});
+
+  setLockAfter = (seconds: number) =>
+    this.lockPost<void>('', { after_seconds: seconds }, 'PATCH');
+
+  addLockDevice = (deviceId: string, publicKey: string) =>
+    this.lockPost<void>('/device', { device_id: deviceId, public_key: publicKey });
+
+  removeLockDevice = (deviceId: string) =>
+    this.request<void>(`/lock/device/${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+
+  lockEverywhere = () => this.lockPost<void>('/everywhere', {});
+
+  turnLockOff = () => this.request<void>('/lock', { method: 'DELETE' });
+
+  privateConversations = async () =>
+    (await this.request<{ sessions: SessionSummary[] }>('/lock/private')).sessions;
+
+  setPrivate = (sessionId: string, on: boolean) =>
+    this.lockPost<void>(`/private/${sessionId}`, { private: on });
 
   // --- auth ---
   register = (body: {
@@ -245,6 +357,7 @@ export class AudaxityApi {
   updateMe = (patch: {
     tz?: string;
     display_name?: string;
+    card_color?: CardColor;
     briefing_time?: string;
     briefing_enabled?: boolean;
   }) =>
@@ -354,6 +467,10 @@ export class AudaxityApi {
   getAnalysis = (sessionId: string) =>
     this.request<AnalysisResponse>(`/sessions/${sessionId}/analysis`);
 
+  /** Run the analysis again on the kept transcript (no re-transcription). */
+  reanalyze = (sessionId: string) =>
+    this.request<SessionSummary>(`/sessions/${sessionId}/analyze`, { method: 'POST' });
+
   deleteSession = (sessionId: string) =>
     this.request<void>(`/sessions/${sessionId}`, { method: 'DELETE' });
 
@@ -442,6 +559,66 @@ export class AudaxityApi {
     return JSON.parse(result.body) as IngestAccepted;
   };
 
+  /**
+   * Import a whole recording made elsewhere (a phone call). The server cuts
+   * it into pieces and treats it like a recording. No time limit: a long
+   * call can take minutes to upload on a phone connection.
+   */
+  importRecording = async (args: {
+    uri: string;
+    mimeType: string;
+    tz: string;
+    startedAt?: string | null;
+    /** When the recording ended, if its start is unknown. */
+    endedAt?: string | null;
+    title?: string | null;
+    isCall: boolean;
+  }): Promise<SessionSummary> => {
+    const url = buildUrl(this.baseUrl, '/sessions/import');
+    let result: { status: number; body: string };
+    try {
+      result = await new File(args.uri).upload(url, {
+        httpMethod: 'POST',
+        headers: this.authHeaders(),
+        uploadType: UploadType.MULTIPART,
+        fieldName: 'file',
+        mimeType: args.mimeType || 'audio/mp4',
+        parameters: {
+          tz: args.tz,
+          source: args.isCall ? 'call' : 'import',
+          ...(args.startedAt ? { started_at: args.startedAt } : {}),
+          ...(args.endedAt ? { ended_at: args.endedAt } : {}),
+          ...(args.title ? { title: args.title } : {}),
+        },
+      });
+    } catch {
+      throw new NetworkError(
+        'Can’t reach Audaxity right now. Check your connection and try again.',
+      );
+    }
+    if (result.status < 200 || result.status >= 300) {
+      let message = `Import failed (${result.status})`;
+      try {
+        message = JSON.parse(result.body)?.message ?? message;
+      } catch {
+        // keep the status message
+      }
+      throw new ApiError(message, result.status);
+    }
+    return JSON.parse(result.body) as SessionSummary;
+  };
+
+  // --- "how would you feel without it?" ---
+  surveyState = () =>
+    this.request<{ due: boolean; answer: string | null; active_days: number }>('/account/survey');
+
+  answerSurvey = (answer: 'very' | 'somewhat' | 'not') =>
+    this.request<{ due: boolean; answer: string | null; active_days: number }>('/account/survey', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ answer }),
+    });
+
   // --- capture integrity ---
   /** Available at any status, including a failed session: the one call whose
    * job is to report our own failures while things are going wrong. */
@@ -451,6 +628,34 @@ export class AudaxityApi {
   // --- utterances (phase C) ---
   utterancesForSession = (sessionId: string) =>
     this.request<UtteranceList>(`/utterances/by-session/${sessionId}`);
+
+  /** Say who spoke a line; their voice is learned while the audio is kept. */
+  setSpeaker = (utteranceId: string, who: { person_id?: string; me?: boolean }) =>
+    this.request<SpeakerResult>(`/utterances/${utteranceId}/speaker`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(who),
+    });
+
+  askSuggestions = (sessionId: string) =>
+    this.request<string[]>(`/sessions/${sessionId}/ask/suggestions`);
+
+  askConversation = (sessionId: string, question: string) =>
+    this.request<ConversationAnswer>(`/sessions/${sessionId}/ask`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+
+  // --- account ---
+  exportAccount = () => this.request<Record<string, unknown>>('/account/export');
+
+  eraseAccount = (password: string) =>
+    this.request<void>('/account/erase', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    });
 
   // --- the day ring ---
   /** `date` is a local YYYY-MM-DD; omit it for today in the user's zone. */
@@ -614,6 +819,9 @@ export class AudaxityApi {
   // --- who you are: routines and the cited profile ---
   profile = () => this.request<ProfileView>('/profile');
 
+  /** Totals, a year of days and milestones, in the phone's own time. */
+  standing = (tz: string) => this.request<Standing>('/profile/standing', undefined, { tz });
+
   refreshProfile = () =>
     this.request<ProfileReport>('/profile/refresh', { method: 'POST' });
 
@@ -668,6 +876,14 @@ export class AudaxityApi {
     });
   };
 
+  /** One more recording added to the voice already set up. */
+  voiceSample = (clip: { uri: string; durationS: number }) => {
+    const form = new FormData();
+    form.append('file', { uri: clip.uri, name: 'sample.m4a', type: 'audio/m4a' } as unknown as Blob);
+    form.append('duration', String(clip.durationS));
+    return this.request<VoiceStatus>('/voice/sample', { method: 'POST', body: form });
+  };
+
   // --- memory ---
   listMemories = (kind?: MemoryKind, conflictsOnly = false) =>
     this.request<{ memories: MemoryResponse[]; total: number }>(
@@ -696,6 +912,7 @@ export class AudaxityApi {
   correctMemory = (id: string, content: string, name?: string) =>
     this.request<MemoryResponse>(`/memory/${id}/correct`, {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ content, name: name ?? null }),
     });
 
@@ -725,6 +942,27 @@ export class AudaxityApi {
     this.request<{ actions: ActionResponse[]; total: number }>(
       '/actions',
     );
+
+  /** Approved out loud, and for this phone to set. */
+  toCarryOut = async () =>
+    (await this.request<{ actions: ActionResponse[] }>('/actions/to-carry-out')).actions;
+
+  /** True for one caller only. `again` when the user says it was not set. */
+  claimAction = async (id: string, again = false) =>
+    (
+      await this.request<{ yours: boolean }>(`/actions/${id}/claim`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ again }),
+      })
+    ).yours;
+
+  actionCarried = (id: string, result: string) =>
+    this.request<ActionResponse>(`/actions/${id}/carried`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ result: result.slice(0, 1000) }),
+    });
 
   approveAction = (id: string) =>
     this.request<ActionResponse>(`/actions/${id}/approve`, { method: 'POST' });

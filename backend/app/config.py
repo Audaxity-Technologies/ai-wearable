@@ -32,10 +32,13 @@ TranscriptionProvider = Literal["groq", "gemini", "local", "fake"]
 TranscriptionMode = Literal["translate", "transcribe"]
 #: `groq_small` is Groq with `groq_small_llm_model`: a second Groq model,
 #: whose daily allowance is separate from the first's.
-LLMProvider = Literal["groq", "groq_small", "gemini", "fake"]
+#: `gemini_second` and `gemini_lite` are the same thing for Gemini.
+LLMProvider = Literal[
+    "groq", "groq_small", "gemini", "gemini_second", "gemini_lite", "fake"
+]
 SpeechProvider = Literal["gemini", "groq", "fake", "none"]
 #: "none" is a supported mode, not a failure: retrieval runs on keywords alone.
-EmbeddingProvider = Literal["local", "fake", "none"]
+EmbeddingProvider = Literal["local", "gemini", "fake", "none"]
 PushProvider = Literal["expo", "none"]
 
 
@@ -71,6 +74,9 @@ class Settings(BaseSettings):
     #: in the clear there (pgvector cannot search sealed vectors), unlike
     #: the file index - see services/embeddings/pg_index.py.
     vector_backend: Literal["file", "pgvector"] = "file"
+    #: Where audio is kept. "postgres" for a host whose disk is wiped on
+    #: every restart, as free ones are.
+    blob_backend: Literal["file", "postgres"] = "file"
     #: postgresql://user:password@host:5432/dbname
     database_url: str = ""
     groq_api_key: str = ""
@@ -94,9 +100,20 @@ class Settings(BaseSettings):
 
     # Semantic retrieval (docs/PERSONAL_ASSISTANT_MEMORY.md, P1)
     embedding_provider: EmbeddingProvider = "local"
+
+    #: Speaker recognition. "auto" uses the ONNX voice model when its file
+    #: and onnxruntime are present, and the inert development driver
+    #: otherwise; "onnx" and "fake" force one.
+    voice_provider: Literal["auto", "onnx", "fake"] = "auto"
+    voice_model_path: Path = (
+        Path(__file__).resolve().parent.parent / "models/voice/wespeaker_resnet34_lm.onnx"
+    )
     #: The memory bench's winner. Changing it re-embeds everything on the
     #: next query per user, because vectors from two models do not compare.
     embedding_model: str = "BAAI/bge-small-en-v1.5"
+    #: For EMBEDDING_PROVIDER=gemini, where torch will not fit (a free host).
+    gemini_embedding_model: str = "gemini-embedding-001"
+    gemini_embedding_dimensions: int = 768
     #: What bge was trained to see in front of a question (and nothing in
     #: front of a passage). Blank it for models trained without one.
     embedding_query_prefix: str = (
@@ -135,7 +152,16 @@ class Settings(BaseSettings):
     #: chain. A provider with no key is skipped, so with no GEMINI_API_KEY
     #: this is Groq alone.
     llm_provider: LLMProvider = "gemini"
-    llm_fallbacks: tuple[LLMProvider, ...] = ("groq", "groq_small")
+    #: The other Gemini models come before Groq. Measured 2026-12-23: the
+    #: free tier gives gemini-3.8-flash 20 requests a DAY, counted per model.
+    #: Between that limit and its outages, all five conversations the owner
+    #: had summarised on the 22nd and 23rd were done by Groq, whose models
+    #: ignore the subtler extraction rules (17 and 18).
+    llm_fallbacks: tuple[LLMProvider, ...] = (
+        "gemini_second", "gemini_lite", "groq", "groq_small",
+    )
+    gemini_second_model: str = "gemini-3.5-flash"
+    gemini_lite_model: str = "gemini-3.5-flash-lite"
     #: Last resort. Measured 2026-12-16: gpt-oss-120b's free tier allows 100
     #: requests a day; the 20b model has its own allowance and, on the
     #: advice bench, cited the right precedent 8/8 and agreed with the
@@ -149,7 +175,9 @@ class Settings(BaseSettings):
     #: The model the Minutes backend runs on.
     gemini_model: str = "gemini-3.8-flash"
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta"
-    llm_timeout_s: float = 90.0
+    #: A window of a long recording can take Gemini well over a minute to
+    #: answer; 90 s cut such answers off.
+    llm_timeout_s: float = 180.0
 
     local_whisper_model: str = "base"
     local_whisper_device: str = "cpu"

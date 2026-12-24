@@ -170,6 +170,45 @@ class MemoryService:
 
     # --- writing ----------------------------------------------------------
 
+    async def reattribute(
+        self, session: Session, analysis: ConversationAnalysis
+    ) -> int:
+        """Bring facts this conversation wrote into line with a correction.
+
+        Only facts that rest on this conversation alone and that nobody has
+        corrected: a fact other conversations support is not this one's to
+        rewrite.
+        """
+        result = MemoryWriteResult()
+        fresh = {
+            c.key: c
+            for c in self._candidates(analysis, session, result)
+            if c.kind is MemoryKind.FACT
+        }
+        changed: list[Memory] = []
+        for memory in await self._memories.list(user_id=session.user_id):
+            candidate = fresh.get(memory.key)
+            if (
+                candidate is None
+                or memory.source_session_ids != [session.id]
+                or memory.corrected_at is not None
+                or memory.content == candidate.content
+            ):
+                continue
+            memory.content = candidate.content
+            memory.subject = candidate.subject
+            memory.owner_evidence = candidate.owner_evidence
+            memory.attributes = dict(candidate.attributes)
+            memory.touch()
+            await self._memories.put(memory)
+            changed.append(memory)
+        if changed and self._graph is not None:
+            try:
+                await self._graph.rebuild(session.user_id)
+            except Exception:  # pragma: no cover - a projection
+                logger.exception("graph.record_failed")
+        return len(changed)
+
     async def write_from_analysis(
         self, session: Session, analysis: ConversationAnalysis
     ) -> MemoryWriteResult:

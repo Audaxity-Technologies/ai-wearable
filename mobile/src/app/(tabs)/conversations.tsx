@@ -6,8 +6,11 @@ import {
   StyleSheet,
 } from 'react-native';
 import { Text } from '@/ui/Text';
+import { Icon } from '@/ui/Icon';
 
+import { audioImportAvailable } from '@/../modules/share-intent';
 import { useSessions } from '@/api/hooks';
+import { useSettings } from '@/store/settings';
 import type { SessionSummary } from '@/api/types';
 import {
   Badge,
@@ -24,6 +27,7 @@ import {
   formatDuration,
   formatTime,
   languageName,
+  radius,
   space,
   statusLabel,
   type,
@@ -52,6 +56,7 @@ function groupByDay(sessions: SessionSummary[]) {
 export default function ConversationsScreen() {
   const sessions = useSessions();
   const router = useRouter();
+  const importCalls = useSettings((s) => s.importCalls);
 
   if (sessions.isLoading) return <Loading label="Loading conversations…" />;
 
@@ -73,8 +78,20 @@ export default function ConversationsScreen() {
           <ErrorBanner message={String(sessions.error)} />
         ) : null}
 
+        {audioImportAvailable ? (
+          <Tap onPress={() => router.push(importCalls ? '/import' : '/calls')} style={styles.importRow}>
+            <Icon name="call" size={20} color={colors.textDim} />
+            <Text style={[type.body, { flex: 1 }]}>
+              {importCalls ? 'Add a recording by hand' : 'Remember every phone call'}
+            </Text>
+            <Icon name="chevron_right" size={20} color={colors.textFaint} />
+          </Tap>
+        ) : null}
+
         {data.length === 0 ? (
           <EmptyState
+            icon="forum"
+            tint={colors.lilac}
             title="No conversations yet"
             detail="Tap the record button on Home. Each conversation appears here once it has been transcribed."
           />
@@ -135,6 +152,18 @@ function Fragment({
 
 const styles = themed(() => StyleSheet.create({
   container: { padding: space.lg, paddingBottom: space.xxl },
+  importRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    minHeight: 52,
+    paddingHorizontal: space.lg,
+    marginBottom: space.md,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
   dayHeading: {
     textTransform: 'uppercase',
     letterSpacing: 1,

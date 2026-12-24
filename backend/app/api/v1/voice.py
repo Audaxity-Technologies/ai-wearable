@@ -20,7 +20,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Response, UploadFile, status
 
-from app.api.deps import CurrentUserId, VoiceServiceDep
+from app.api.deps import CurrentUserId, FreshUnlock, VoiceServiceDep
 from app.core.errors import ValidationError
 from app.models.voice import SpeakerMatch, VoiceStatus
 from app.services.voice.enrolment import EnrolmentClip
@@ -48,6 +48,7 @@ async def voice_status(
 async def enrol(
     service: VoiceServiceDep,
     user_id: CurrentUserId,
+    _: FreshUnlock,
     files: Annotated[
         list[UploadFile], File(description="Three or more short clips")
     ],
@@ -94,6 +95,27 @@ async def enrol(
 
 
 @router.post(
+    "/sample",
+    response_model=VoiceStatus,
+    summary="Add one more recording to the enrolled voice",
+)
+async def add_sample(
+    service: VoiceServiceDep,
+    user_id: CurrentUserId,
+    _: FreshUnlock,
+    file: Annotated[UploadFile, File(description="One short clip")],
+    duration: Annotated[float, Form(gt=0, le=60)],
+) -> VoiceStatus:
+    """Improves the voiceprint in a new place without starting again."""
+    return await service.add_sample(
+        user_id,
+        await file.read(),
+        mime_type=file.content_type or "audio/m4a",
+        duration_s=duration,
+    )
+
+
+@router.post(
     "/check",
     response_model=SpeakerMatch,
     summary="Does this clip match the enrolled voice?",
@@ -121,7 +143,7 @@ async def check(
     summary="Delete the enrolled voiceprint",
 )
 async def forget(
-    service: VoiceServiceDep, user_id: CurrentUserId
+    service: VoiceServiceDep, user_id: CurrentUserId, _: FreshUnlock
 ) -> Response:
     """Idempotent, so the app can offer the control unconditionally."""
     await service.forget(user_id)

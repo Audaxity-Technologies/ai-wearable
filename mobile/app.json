@@ -2,7 +2,7 @@
   "expo": {
     "name": "Audaxity",
     "slug": "audaxity",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "audaxity",
@@ -20,6 +20,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.audaxity.app",
+      "versionCode": 2,
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION"
       ],
@@ -58,7 +59,8 @@
         }
       ],
       "./plugins/withShareIntent",
-      "./plugins/withCleartextTraffic"
+      "./plugins/withCleartextTraffic",
+      "./plugins/withKeepGLView"
     ],
     "experiments": {
       "typedRoutes": true,

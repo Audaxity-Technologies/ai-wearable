@@ -22,6 +22,7 @@ Design notes:
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 from collections import Counter, defaultdict
 
 from app.core.errors import LLMError, TranscriptionError
@@ -44,12 +45,18 @@ from app.services.analysis import AnalysisService
 from app.services.follow_ups import FollowUpService
 from app.services.hindi import searchable
 from app.services.memory import MemoryService
+from app.services.people import PersonService
 from app.services.tasks import TaskService
 from app.services.utterances import UtteranceService
 from app.services.embeddings.index import VectorIndex, vector_key
 from app.services import redaction
 from app.services.transcription import confidence, gate, hallucination
 from app.services.transcription.base import TranscriptionDriver
+from app.services.transcription.vocabulary import segment_vocabulary
+from app.services.voice.enrolment import VoiceService
+from app.services.voice.speakers import has_speakers, transcript_lines, voice_number
+from app.repositories.private import showing_private
+from app.services.attribution import attribute
 
 logger = get_logger(__name__)
 
@@ -57,8 +64,31 @@ logger = get_logger(__name__)
 #: with the default backoff, one minute and then two.
 DRAFT_PATIENCE = 30
 
+#: Analysis waits much longer between tries than other jobs, and gets more of
+#: them. Its failures are an overloaded or slow model ("503 high demand",
+#: timeouts), which clear in minutes, not seconds. With the default backoff
+#: the waits are 30 s, 1, 2, 4 and 8 minutes. Three tries 2 and 4 seconds
+#: apart gave up on a 2 h 40 min recording, leaving it with no summary.
+ANALYSIS_PATIENCE = 15
+ANALYSIS_ATTEMPTS = 6
+
 #: Segment states that need no further transcription work.
-_TERMINAL_SEGMENT = frozenset({SegmentStatus.TRANSCRIBED, SegmentStatus.FAILED})
+#: SKIPPED is finished too: the gate decided there was nothing to send. Left
+#: out, a recording made only of skipped audio (two words, then stop) waits
+#: forever on a transcription that will never come.
+_TERMINAL_SEGMENT = frozenset(
+    {SegmentStatus.TRANSCRIBED, SegmentStatus.FAILED, SegmentStatus.SKIPPED}
+)
+
+
+#: Finished states a failed summary can be re-run from.
+_RERUNNABLE = frozenset({SessionStatus.READY, SessionStatus.ANALYZED_DEGRADED})
+
+#: Waiting for a summary: some job must be on its way to them.
+_AWAITING_SUMMARY = frozenset({SessionStatus.TRANSCRIBED, SessionStatus.ANALYZING})
+
+#: How long a session must have been still before it counts as stranded.
+RESCUE_AFTER = dt.timedelta(minutes=5)
 
 
 class PipelineService:
@@ -79,6 +109,8 @@ class PipelineService:
         actions: ActionEngine,
         follow_ups: FollowUpService | None = None,
         briefing=None,
+        people: PersonService | None = None,
+        voice: VoiceService | None = None,
         worker_count: int = 1,
         max_attempts: int = 3,
         retry_backoff_s: float = 2.0,
@@ -100,6 +132,12 @@ class PipelineService:
         self._vectors = vectors
         self._actions = actions
         self._follow_ups = follow_ups
+        # Optional: names for the transcriber. Without it each segment is
+        # transcribed with only the names heard earlier in its conversation.
+        self._people = people
+        # Optional: who said each line, by voice. Without it (or without an
+        # enrolled voice) lines simply carry no speaker.
+        self._voice = voice
         #: Optional: used to tell the user their conversation is ready.
         self._briefing = briefing
         self._worker_count = max(1, worker_count)
@@ -143,11 +181,92 @@ class PipelineService:
                 job.status = JobStatus.PENDING
                 job.touch()
                 await self._jobs.put(job)
+                if job.type is JobType.ANALYZE_SESSION:
+                    # The stopped server left the session in ANALYZING, and
+                    # the job would see that, do nothing and call itself
+                    # done. A 2 h 40 min recording stayed on "Understanding"
+                    # for a day this way.
+                    await self._rollback_analysis(job.session_id)
                 self._queue.put_nowait(job.id)
                 requeued += 1
         if requeued:
             log_event(logger, "pipeline.requeued", count=requeued)
         return requeued
+
+    async def rescue_stranded(self) -> int:
+        """Restart summaries that no job is working on. Returns how many.
+
+        A session waiting for its summary (TRANSCRIBED or ANALYZING) must
+        have a live job. One without will wait for ever, whatever the cause,
+        so this looks for the state itself rather than for a known cause.
+        """
+        waiting = [
+            session
+            for session in await self._sessions.list()
+            if session.status in _AWAITING_SUMMARY and session.transcript
+        ]
+        if not waiting:
+            return 0
+        live = {
+            job.session_id
+            for job in await self._jobs.list()
+            if job.status in (JobStatus.PENDING, JobStatus.RUNNING)
+        }
+        rescued = 0
+        for session in waiting:
+            if session.id in live:
+                continue
+            # A job is stored just after its session changes, and finishes
+            # just before: leave anything that moved moments ago.
+            if utc_now() - session.updated_at < RESCUE_AFTER:
+                continue
+            await self._rollback_analysis(session.id)
+            await self.enqueue_analysis(session.id)
+            rescued += 1
+            log_event(logger, "pipeline.rescued", session_id=session.id)
+        return rescued
+
+    async def retry_degraded(
+        self, *, max_retries: int = 4, within: dt.timedelta = dt.timedelta(days=3)
+    ) -> int:
+        """Run a failed analysis again, without anyone pressing Try again.
+
+        A summary that failed because a provider was down or busy usually
+        works an hour later. Recent conversations only, and at most
+        `max_retries` times each. Returns how many were re-queued.
+        """
+        cutoff = dt.datetime.now(dt.UTC) - within
+        queued = 0
+        for session in await self._sessions.list():
+            if (
+                session.status not in _RERUNNABLE
+                or not session.transcript
+                or session.analysis_auto_retries >= max_retries
+                or session.updated_at < cutoff
+            ):
+                continue
+            analysis = await self._analyses.get(session.id)
+            if analysis is None or not analysis.degraded:
+                continue
+            async with self._session_locks[session.id]:
+                fresh = await self._sessions.get(session.id)
+                if fresh is None or fresh.status not in _RERUNNABLE:
+                    continue
+                fresh.status = SessionStatus.TRANSCRIBED
+                fresh.failed_stage = None
+                fresh.error = None
+                fresh.analysis_auto_retries += 1
+                fresh.touch()
+                await self._sessions.put(fresh)
+            await self.enqueue_analysis(session.id)
+            queued += 1
+            log_event(
+                logger,
+                "pipeline.analysis_auto_retry",
+                session_id=session.id,
+                attempt=fresh.analysis_auto_retries,
+            )
+        return queued
 
     @property
     def pending_jobs(self) -> int:
@@ -220,15 +339,18 @@ class PipelineService:
         job.touch()
         await self._jobs.put(job)
 
+        # Its own conversation is always in view, private or not, and no other
+        # private one is: nothing said in private can be merged into it.
         try:
-            if job.type is JobType.TRANSCRIBE_SEGMENT:
-                await self._transcribe_segment(job)
-            elif job.type is JobType.ANALYZE_SESSION:
-                await self._analyze_session(job.session_id)
-            elif job.type is JobType.DRAFT_FOLLOW_UPS:
-                await self._draft_follow_ups(job.session_id)
-            else:
-                await self._finalize_session(job.session_id)
+            with showing_private(only=job.session_id):
+                if job.type is JobType.TRANSCRIBE_SEGMENT:
+                    await self._transcribe_segment(job)
+                elif job.type is JobType.ANALYZE_SESSION:
+                    await self._analyze_session(job.session_id)
+                elif job.type is JobType.DRAFT_FOLLOW_UPS:
+                    await self._draft_follow_ups(job.session_id)
+                else:
+                    await self._finalize_session(job.session_id)
         except (TranscriptionError, LLMError) as exc:
             await self._handle_failure(job, str(exc), retryable=exc.retryable)
             return
@@ -245,7 +367,12 @@ class PipelineService:
     async def _handle_failure(
         self, job: Job, message: str, *, retryable: bool
     ) -> None:
-        can_retry = retryable and job.attempts < self._max_attempts
+        limit = (
+            max(self._max_attempts, ANALYSIS_ATTEMPTS)
+            if job.type is JobType.ANALYZE_SESSION
+            else self._max_attempts
+        )
+        can_retry = retryable and job.attempts < limit
         job.last_error = message
         job.status = JobStatus.PENDING if can_retry else JobStatus.FAILED
         job.touch()
@@ -276,6 +403,12 @@ class PipelineService:
                 # not hold up a transcription meanwhile. If the server stops
                 # first, the job is PENDING and is picked up on restart.
                 self._requeue_later(job.id, backoff * DRAFT_PATIENCE)
+                return
+            if job.type is JobType.ANALYZE_SESSION and backoff > 0:
+                # Rewind first (see below), then wait without holding up
+                # the queue: transcriptions of other recordings go on.
+                await self._rollback_analysis(job.session_id)
+                self._requeue_later(job.id, backoff * ANALYSIS_PATIENCE)
                 return
             if backoff > 0:
                 log_event(
@@ -354,6 +487,8 @@ class PipelineService:
                 speech_ms=segment.speech_ms,
                 peak=segment.peak,
             )
+            # The session may already be closed and waiting on this segment.
+            await self._maybe_finalize(segment.session_id)
             return
 
         segment.status = SegmentStatus.TRANSCRIBING
@@ -362,7 +497,11 @@ class PipelineService:
 
         audio = await self._blobs.get(segment.blob_key)
         filename = segment.blob_key.rsplit("/", 1)[-1]
-        result = await self._driver.transcribe(audio, filename=filename)
+        result = await self._driver.transcribe(
+            audio,
+            filename=filename,
+            vocabulary=await self._vocabulary_for(segment),
+        )
 
         # Whisper does not return nothing for silence - it invents. A quiet
         # segment comes back as ". Thank you." or, observed on the first
@@ -435,6 +574,23 @@ class PipelineService:
             elif segment.text:
                 redacted = redaction.redact(segment.text, context=context)
                 segment.text, secrets = redacted.text, redacted.found
+        if segment.spans and self._voice is not None:
+            segment.spans = await self._voice.label_spans(
+                segment.user_id,
+                audio,
+                segment.spans,
+                conversation=segment.session_id,
+                voices_used=max(
+                    (
+                        voice_number(span.speaker)
+                        for other in await self._segments.list(
+                            session_id=segment.session_id
+                        )
+                        for span in other.spans
+                    ),
+                    default=0,
+                ),
+            )
         if result.duration_s:
             segment.duration_s = result.duration_s
         segment.status = SegmentStatus.TRANSCRIBED
@@ -467,6 +623,71 @@ class PipelineService:
 
         await self._maybe_finalize(segment.session_id)
 
+    async def _vocabulary_for(self, segment: Segment) -> tuple[str, ...]:
+        """Names this segment is likely to contain; see `vocabulary.py`.
+
+        Best effort by design: a failure here costs accuracy on names, never
+        the transcription itself.
+        """
+        try:
+            earlier = sorted(
+                (
+                    item
+                    for item in await self._segments.list(
+                        session_id=segment.session_id
+                    )
+                    if item.seq < segment.seq
+                    and item.status is SegmentStatus.TRANSCRIBED
+                    and item.text
+                ),
+                key=lambda item: item.seq,
+            )
+            known: list[str] = []
+            if self._people is not None:
+                session = await self._sessions.get(segment.session_id)
+                if session is not None:
+                    known = [
+                        person.canonical_name
+                        for person in await self._people.list_people(
+                            session.user_id
+                        )
+                    ]
+            return segment_vocabulary(
+                earlier_texts=[item.text or "" for item in earlier],
+                known_names=known,
+            )
+        except Exception as exc:  # noqa: BLE001 - never block transcription
+            log_event(logger, "transcription.vocabulary_failed", error=repr(exc)[:200])
+            return ()
+
+    async def _transcript_of(self, session: Session, transcribed: list[Segment]) -> str:
+        """The conversation's text, with voice tags where voices were told.
+
+        A segment whose spans carry speakers is written as tagged lines
+        ("[You] ...", "[Pulkit] ..."); one without stays its plain text,
+        exactly as before. See `services/voice/speakers.py`.
+        """
+        names: dict[str, str] = {}
+        if self._people is not None and any(has_speakers(s.spans) for s in transcribed):
+            try:
+                names = {
+                    p.id: p.canonical_name
+                    for p in await self._people.list_people(session.user_id)
+                }
+            except Exception:  # noqa: BLE001 - a missing name degrades to "Someone else"
+                names = {}
+        return transcript_lines(transcribed, names.get)
+
+    async def _open_items(self, session: Session) -> list[str]:
+        """Open tasks this conversation seems to touch. Best effort."""
+        try:
+            return await self._tasks.open_titles_for(
+                session.user_id, session.transcript or ""
+            )
+        except Exception as exc:  # noqa: BLE001 - never block analysis
+            log_event(logger, "analysis.open_items_failed", error=repr(exc)[:200])
+            return []
+
     async def _maybe_finalize(self, session_id: str) -> None:
         """Finalize if the session is closed and all segments are terminal."""
         session = await self._sessions.get(session_id)
@@ -494,7 +715,11 @@ class PipelineService:
             transcribed = [
                 item for item in segments if item.status is SegmentStatus.TRANSCRIBED
             ]
-            if segments and not transcribed:
+            failed = [item for item in segments if item.status is SegmentStatus.FAILED]
+            # Only a real failure fails the session. Audio the gate skipped
+            # was too quiet to send: that ends as a conversation with nothing
+            # in it, not as an error to retry.
+            if segments and not transcribed and len(failed) == len(segments):
                 await self._fail_session(
                     session_id, "transcription", "all segments failed to transcribe"
                 )
@@ -505,9 +730,12 @@ class PipelineService:
             session.touch()
             await self._sessions.put(session)
 
-            session.transcript = "\n".join(
-                item.text.strip() for item in transcribed if item.text
-            ).strip()
+            session.transcript = await self._transcript_of(session, transcribed)
+            if self._voice is not None:
+                session.owner_voice_known = await self._voice.knows_owner(
+                    session.user_id
+                )
+                self._voice.end_conversation(session_id)
             session.duration_s = sum(item.duration_s for item in segments)
             session.language = next(
                 (item.language for item in transcribed if item.language), None
@@ -557,7 +785,10 @@ class PipelineService:
 
         # The LLM call happens outside the lock: it is slow, and nothing else
         # touches this session while it sits in ANALYZING.
-        analysis = await self._analysis.analyze(session)
+        analysis = await self._analysis.analyze(
+            session, open_items=await self._open_items(session)
+        )
+        attribute(analysis, session)
         await self._analyses.put(analysis)
 
         async with self._session_locks[session_id]:
@@ -609,6 +840,8 @@ class PipelineService:
             await self._enqueue(
                 Job(type=JobType.DRAFT_FOLLOW_UPS, session_id=session_id)
             )
+        elif not actions:
+            await self._notify_notes(session_id, analysis)
 
     async def _propose_actions(
         self, session_id: str, analysis: ConversationAnalysis
@@ -627,6 +860,9 @@ class PipelineService:
             tasks = await self._tasks.create_from_analysis(session, analysis)
             actions = await self._actions.propose_from_analysis(
                 session, analysis, tasks
+            )
+            actions += await self._actions.propose_moves(
+                session, await self._tasks.moves_in(session, analysis)
             )
         except Exception as exc:  # pragma: no cover - defensive
             logger.exception("action stage failed for session %s", session_id)
@@ -661,9 +897,23 @@ class PipelineService:
         analysis = await self._analyses.get(session_id)
         if self._follow_ups is None or session is None or analysis is None:
             return
-        await self._notify(
-            session_id, await self._follow_ups.propose(session, analysis)
-        )
+        drafts = await self._follow_ups.propose(session, analysis)
+        await self._notify(session_id, drafts)
+        if not drafts:
+            # Only now is it certain there is nothing to approve.
+            await self._notify_notes(session_id, analysis)
+
+    async def _notify_notes(
+        self, session_id: str, analysis: ConversationAnalysis
+    ) -> None:
+        """Best-effort, like `_notify`."""
+        session = await self._sessions.get(session_id)
+        if self._briefing is None or session is None:
+            return
+        try:
+            await self._briefing.notify_notes_ready(session, analysis)
+        except Exception:  # pragma: no cover - defensive
+            logger.exception("failed to notify about session %s", session_id)
 
     async def _notify(self, session_id: str, actions: list[Action]) -> None:
         # Best-effort: a failed notification must never fail a conversation

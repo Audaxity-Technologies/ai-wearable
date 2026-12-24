@@ -11,9 +11,23 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Query, Response, status
+import shutil
+import tempfile
+from pathlib import Path
 
-from app.api.deps import CurrentUserId, SessionServiceDep
+from fastapi import APIRouter, Body, File, Form, Query, Response, UploadFile, status, Request
+
+from pydantic import BaseModel, Field
+
+from app.api.deps import ContainerDep, CurrentUserId, SessionServiceDep, open_while_locked
+from app.core.errors import NotFoundError, ValidationError
+from app.repositories.private import showing_private
+from app.services import importing
+from app.services.conversation_ask import (
+    ConversationAnswer,
+    ConversationAskService,
+    suggest,
+)
 from app.models.dto import (
     AnalysisResponse,
     OpenSessionRequest,
@@ -35,6 +49,7 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
     status_code=status.HTTP_201_CREATED,
     summary="Open a recording session",
 )
+@open_while_locked
 async def open_session(
     body: OpenSessionRequest,
     service: SessionServiceDep,
@@ -46,6 +61,51 @@ async def open_session(
         title=body.title,
         user_id=user_id,
     )
+    return SessionSummary.from_domain(session)
+
+
+#: Larger than one segment: a whole call. About 2 hours of m4a, or 1 of wav.
+MAX_IMPORT_BYTES = 120 * 1024 * 1024
+
+
+@router.post(
+    "/import",
+    response_model=SessionSummary,
+    status_code=status.HTTP_201_CREATED,
+    summary="Import a recording made elsewhere (a phone call, a voice note)",
+)
+@open_while_locked
+async def import_recording(
+    service: SessionServiceDep,
+    user_id: CurrentUserId,
+    file: Annotated[UploadFile, File(description="The whole recording")],
+    tz: Annotated[str, Form()],
+    started_at: Annotated[datetime | None, Form()] = None,
+    ended_at: Annotated[
+        datetime | None, Form(description="When the recording ended, if the start is unknown")
+    ] = None,
+    title: Annotated[str | None, Form()] = None,
+    source: Annotated[str, Form()] = "import",
+) -> SessionSummary:
+    """Cut into 45 s pieces on the server, then handled like a recording."""
+    if source not in ("import", "call"):
+        raise ValidationError("source must be 'import' or 'call'")
+    with tempfile.TemporaryDirectory(prefix="audaxity-upload-") as folder:
+        path = Path(folder) / "upload"
+        with path.open("wb") as out:
+            shutil.copyfileobj(file.file, out, 1024 * 1024)
+        if path.stat().st_size > MAX_IMPORT_BYTES:
+            raise ValidationError("That file is too large to import (120 MB at most).")
+        session = await importing.import_recording(
+            service,
+            audio_path=path,
+            user_id=user_id,
+            tz=tz,
+            started_at=started_at,
+            ended_at=ended_at,
+            title=(title or "").strip()[:120] or None,
+            source=source,
+        )
     return SessionSummary.from_domain(session)
 
 
@@ -78,12 +138,21 @@ async def get_session(
     response_model=SessionSummary,
     summary="Close a session and trigger the pipeline",
 )
+@open_while_locked
 async def close_session(
-    session_id: str, service: SessionServiceDep, user_id: CurrentUserId
+    session_id: str,
+    request: Request,
+    service: SessionServiceDep,
+    user_id: CurrentUserId,
 ) -> SessionSummary:
-    return SessionSummary.from_domain(
-        await service.close_session(session_id, user_id=user_id)
-    )
+    with showing_private(only=session_id):
+        session = await service.close_session(session_id, user_id=user_id)
+    summary = SessionSummary.from_domain(session)
+    if request.state.locked:
+        # Stopping a recording is allowed while locked; reading one is not.
+        summary.title = summary.error = None
+        summary.places, summary.participants = [], []
+    return summary
 
 
 @router.get(
@@ -115,6 +184,54 @@ async def get_analysis(
 ) -> AnalysisResponse:
     return AnalysisResponse.from_domain(
         await service.get_analysis(session_id, user_id=user_id)
+    )
+
+
+class ConversationQuestion(BaseModel):
+    question: str = Field(min_length=1, max_length=1000)
+
+
+@router.get(
+    "/{session_id}/ask/suggestions",
+    response_model=list[str],
+    summary="One-tap questions for this conversation",
+)
+async def ask_suggestions(
+    session_id: str,
+    service: SessionServiceDep,
+    container: ContainerDep,
+    user_id: CurrentUserId,
+) -> list[str]:
+    await service.get_session(session_id, user_id=user_id)
+    try:
+        analysis = await service.get_analysis(session_id, user_id=user_id)
+    except NotFoundError:
+        analysis = None
+    # So the user is never offered a message to themselves.
+    user = await container.users_repo.get(user_id)
+    names = [user.display_name] if user and user.display_name else []
+    return suggest(analysis, self_names=names)
+
+
+@router.post(
+    "/{session_id}/ask",
+    response_model=ConversationAnswer,
+    summary="Ask about, or draft from, this one conversation",
+)
+async def ask_conversation(
+    session_id: str,
+    body: ConversationQuestion,
+    service: SessionServiceDep,
+    container: ContainerDep,
+    user_id: CurrentUserId,
+) -> ConversationAnswer:
+    session = await service.get_session(session_id, user_id=user_id)
+    try:
+        analysis = await service.get_analysis(session_id, user_id=user_id)
+    except NotFoundError:
+        analysis = None
+    return await ConversationAskService(driver=container.llm).ask(
+        session, analysis, body.question
     )
 
 
@@ -208,5 +325,8 @@ async def reanalyze(
 async def delete_session(
     session_id: str, service: SessionServiceDep, user_id: CurrentUserId
 ) -> Response:
-    await service.delete_session(session_id, user_id=user_id)
+    await service.get_session(session_id, user_id=user_id)
+    with showing_private():
+        # A fact this shares with a private conversation has to let go too.
+        await service.delete_session(session_id, user_id=user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

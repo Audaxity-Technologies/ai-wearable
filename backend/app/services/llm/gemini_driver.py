@@ -11,6 +11,7 @@ import httpx
 
 from app.core.errors import LLMError
 from app.core.logging import get_logger, log_event
+from app.services import usage
 from app.services.llm.base import EXTRACTION_SEED, LLMResponse
 
 logger = get_logger(__name__)
@@ -97,6 +98,11 @@ class GeminiLLMDriver:
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"Unexpected Gemini response shape: {body}") from exc
 
+        tokens_in, tokens_out = usage.gemini_tokens(body)
+        await usage.meter.record(
+            provider="gemini", model=self._model, kind="llm",
+            input_tokens=tokens_in, output_tokens=tokens_out,
+        )
         return LLMResponse(text=text, provider=self.name, model=self._model)
 
     async def readiness(self) -> tuple[bool, str]:

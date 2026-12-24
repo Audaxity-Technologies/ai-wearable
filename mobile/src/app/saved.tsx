@@ -10,7 +10,6 @@
 import { useRouter } from 'expo-router';
 import {
   Linking,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -26,6 +25,7 @@ import {
   Card,
   EmptyState,
   ErrorBanner,
+  LinkButton,
   Loading,
   Quote,
   Row,
@@ -66,6 +66,8 @@ export default function SavedScreen() {
 
         {!saved.isLoading && items.length === 0 ? (
           <EmptyState
+            icon="bookmark"
+            tint={colors.sky}
             title="Nothing saved yet"
             detail="Share a link or some text into Audaxity from any app, or paste it here. It is kept apart from what you said, and labelled that way."
           />
@@ -123,13 +125,13 @@ function SavedCard({
 
       <Row style={{ gap: space.sm, marginTop: space.md }}>
         {item.url ? (
-          <Pressable onPress={() => void Linking.openURL(item.url as string)}>
-            <Text style={[type.tiny, { color: colors.accent }]}>Open link</Text>
-          </Pressable>
+          <LinkButton
+            title="Open link"
+            icon="open_in_new"
+            onPress={() => void Linking.openURL(item.url as string)}
+          />
         ) : null}
-        <Pressable onPress={onDelete}>
-          <Text style={[type.tiny, { color: colors.danger }]}>Remove</Text>
-        </Pressable>
+        <LinkButton title="Remove" icon="delete" tone="danger" onPress={onDelete} />
       </Row>
     </Card>
   );

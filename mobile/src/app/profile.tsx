@@ -31,6 +31,7 @@ import {
   EmptyState,
   ErrorBanner,
   Loading,
+  LinkButton,
   Quote,
   Row,
   Screen,
@@ -80,15 +81,13 @@ function RoutineRow({ routine }: { routine: Routine }) {
             .slice()
             .reverse()
             .map((id) => (
-              <Pressable
-                key={id}
-                onPress={() => router.push(`/conversation/${id}`)}
-                style={{ paddingVertical: space.xs }}
-              >
-                <Text style={[type.dim, { color: colors.accent }]}>
-                  Open conversation
-                </Text>
-              </Pressable>
+              <View key={id} style={{ alignSelf: 'flex-start', marginTop: space.xs }}>
+                  <LinkButton
+                    title="Open conversation"
+                    icon="arrow_forward"
+                    onPress={() => router.push(`/conversation/${id}`)}
+                  />
+              </View>
             ))
         : null}
     </Pressable>
@@ -140,15 +139,13 @@ function LineRow({ line }: { line: ProfileLine }) {
             </Text>
           ) : null}
           {sessions.slice(0, 3).map((id) => (
-            <Pressable
-              key={id}
-              onPress={() => router.push(`/conversation/${id}`)}
-              style={{ paddingVertical: space.xs }}
-            >
-              <Text style={[type.dim, { color: colors.accent }]}>
-                Open the conversation
-              </Text>
-            </Pressable>
+            <View key={id} style={{ alignSelf: 'flex-start', marginTop: space.xs }}>
+                <LinkButton
+                  title="Open the conversation"
+                  icon="arrow_forward"
+                  onPress={() => router.push(`/conversation/${id}`)}
+                />
+            </View>
           ))}
           <Row style={{ marginTop: space.sm, gap: space.sm }}>
             {!confirmed ? (
@@ -232,8 +229,7 @@ export default function ProfileScreen() {
   return (
     <Screen>
       <ScrollView contentContainerStyle={{ padding: space.lg }}>
-        <Text style={type.title}>About you</Text>
-        <Text style={[type.dim, { marginTop: space.xs }]}>
+        <Text style={type.dim}>
           What your conversations show. Every line says why; remove one and it
           is never written again.
         </Text>
@@ -255,6 +251,8 @@ export default function ProfileScreen() {
 
         {lines.length === 0 && routines.length === 0 ? (
           <EmptyState
+            icon="person"
+            tint={colors.butter}
             title="Nothing yet"
             detail="This fills in from your conversations: it is refreshed every night, after the day's are read. A rhythm needs three meetings in three different weeks."
           />

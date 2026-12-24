@@ -26,6 +26,8 @@ from pydantic import BaseModel, Field
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now
 from app.models.actions import Action
+from app.models.analysis import ConversationAnalysis, SpeechAct
+from app.models.domain import Session
 from app.models.tasks import Task, TaskStatus
 from app.models.users import User
 from app.services.auth import AuthService
@@ -118,6 +120,10 @@ class Briefing(BaseModel):
         return "\n".join(lines)
 
 
+#: What a notification says while the lock is on.
+HIDDEN_NOTICE = {"title": "Audaxity", "body": "Something is ready for you."}
+
+
 class BriefingService:
     def __init__(
         self,
@@ -127,6 +133,7 @@ class BriefingService:
         actions,  # ApprovalService; imported lazily to avoid a cycle
         push,  # ExpoPushDriver | NullPushDriver
         notices=None,  # NoticeService; what could not be pushed
+        lock=None,  # LockService; with the lock on, notifications say nothing
         insights=None,  # InsightService; optional so the briefing still
         # builds for callers that do not wire it.
     ) -> None:
@@ -135,6 +142,7 @@ class BriefingService:
         self._actions = actions
         self._push = push
         self._notices = notices
+        self._lock = lock
         self._insights = insights
 
     # --- briefing ---------------------------------------------------------
@@ -284,10 +292,61 @@ class BriefingService:
             session_id=actions[0].source_session_id if actions else None,
         )
 
+    async def notify_notes_ready(
+        self, session: Session, analysis: ConversationAnalysis
+    ) -> PushResult:
+        """A talk that produced something to read, but nothing to approve.
+
+        `notify_actions_ready` covers the rest; without this, a meeting that
+        was all decisions and notes finished in silence. Small talk still
+        does: a notification for every chat is how people turn them off.
+        Counts only, never the words: this shows on a locked screen.
+        """
+        if analysis.degraded:
+            return PushResult()
+        if await self._actions.list_actions(
+            user_id=session.user_id, session_id=session.id
+        ):
+            return PushResult()  # already told, with more to say
+        decisions = sum(item.act is SpeechAct.DECISION for item in analysis.items)
+        found = [
+            f"{count} {one if count == 1 else many}"
+            for count, one, many in (
+                (decisions, "decision", "decisions"),
+                (len(analysis.notes), "topic of notes", "topics of notes"),
+            )
+            if count
+        ]
+        if not found:
+            return PushResult()
+        return await self._deliver(
+            session.user_id,
+            PushMessage(
+                to=[],
+                title="Your notes are ready",
+                body=f"{' and '.join(found)}. Tap to read, ask or share.",
+                data={
+                    "kind": NotificationKind.NOTES_READY.value,
+                    "route": f"/conversation/{session.id}",
+                },
+            ),
+            session_id=session.id,
+        )
+
     async def _deliver(
         self, user_id: str, message: PushMessage, *, session_id: str | None = None
     ) -> PushResult:
-        """Push it, or leave it for the phone to collect. Never both."""
+        """Push it, or leave it for the phone to collect. Never both.
+
+        With the lock on, the words stay inside the app: a notification is
+        read by whoever is looking at the phone.
+        """
+        if (
+            self._lock is not None
+            and message.data["kind"] != NotificationKind.WAKE_REQUEST.value
+            and await self._lock.enabled(user_id)
+        ):
+            message = message.model_copy(update=dict(HIDDEN_NOTICE))
         result = PushResult()
         if tokens := await self._auth.push_tokens_for(user_id):
             result = await self._push.send(message.model_copy(update={"to": tokens}))

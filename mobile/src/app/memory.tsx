@@ -29,7 +29,6 @@ import { useState } from 'react';
 import {
   Alert,
   Modal,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -47,20 +46,25 @@ import {
 import type { MemoryKind } from '@/api/types';
 import {
   Badge,
+  Button,
   Card,
   EmptyState,
   ErrorBanner,
+  FilterChips,
+  LinkButton,
   Loading,
   Quote,
   Row,
   Screen,
 } from '@/ui/components';
 import { useIsMe } from '@/store/useIsMe';
+import { PlacesView } from '@/ui/PlacesView';
 import { colors, formatDate, formatDay, radius, space, type, themed } from '@/ui/theme';
 
-const FILTERS: { label: string; kind?: MemoryKind; conflicts?: boolean }[] = [
+const FILTERS: { label: string; kind?: MemoryKind; conflicts?: boolean; places?: boolean }[] = [
   { label: 'All' },
   { label: 'People', kind: 'person' },
+  { label: 'Places', places: true },
   { label: 'Projects', kind: 'project' },
   { label: 'Facts', kind: 'fact' },
   { label: 'Conflicts', conflicts: true },
@@ -68,12 +72,23 @@ const FILTERS: { label: string; kind?: MemoryKind; conflicts?: boolean }[] = [
 
 /** The stored sentence is written for searching ("Arjun committed to: Book
  *  Goa tickets"). Under a title that already says what, say only who. */
+/** The stored owner is "self" or "unknown"; neither is a word to show. */
+function who(owner: string, isMe: (who: string) => boolean): string {
+  if (owner === 'self' || isMe(owner)) return 'You';
+  if (!owner || owner === 'unknown') return 'Someone';
+  if (owner === 'group') return 'Everyone';
+  return owner;
+}
+
 function plainly(content: string, name: string, isMe: (who: string) => boolean): string {
   const text = content.replace(/ \(due \d{4}-\d{2}-\d{2}\)/, '');
   const promised = text.match(/^(.+?) committed to: /);
-  if (promised) return `${isMe(promised[1]) ? 'You' : promised[1]} promised this.`;
+  if (promised) return `${who(promised[1], isMe)} promised this.`;
   const asked = text.match(/ — assigned to (.+)$/);
-  if (asked) return `${isMe(asked[1]) ? 'You were' : `${asked[1]} was`} asked to do this.`;
+  if (asked) {
+    const name = who(asked[1], isMe);
+    return `${name} ${name === 'You' ? 'were' : 'was'} asked to do this.`;
+  }
   if (text === `Decided: ${name}`) return 'Decided.';
   return text;
 }
@@ -143,30 +158,13 @@ export default function MemoryScreen() {
 
   return (
     <Screen>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.filters}
-      >
-        {FILTERS.map((f, i) => (
-          <Pressable
-            key={f.label}
-            onPress={() => setIndex(i)}
-            style={[styles.filter, i === index && styles.filterActive]}
-          >
-            <Text
-              style={[
-                type.dim,
-                i === index && { color: colors.text, fontWeight: '600' },
-              ]}
-            >
-              {f.label}
-            </Text>
-          </Pressable>
-        ))}
-      </ScrollView>
+      <FilterChips options={FILTERS.map((f) => f.label)} index={index} onChange={setIndex} />
 
-      {memories.isLoading ? (
+      {filter.places ? (
+        <ScrollView contentContainerStyle={styles.container}>
+          <PlacesView />
+        </ScrollView>
+      ) : memories.isLoading ? (
         <Loading />
       ) : (
         <ScrollView
@@ -180,11 +178,11 @@ export default function MemoryScreen() {
           }
         >
           {memories.isError ? (
-            <ErrorBanner message={String(memories.error)} />
-          ) : null}
-
-          {(memories.data ?? []).length === 0 ? (
+            <ErrorBanner message={String(memories.error)} onRetry={() => void memories.refetch()} />
+          ) : (memories.data ?? []).length === 0 ? (
             <EmptyState
+              icon="psychology"
+              tint={colors.lilac}
               title={
                 filter.conflicts ? 'No contradictions' : 'Nothing remembered yet'
               }
@@ -251,15 +249,15 @@ export default function MemoryScreen() {
                   </Text>
                   <Row style={{ gap: space.lg }}>
                     {memory.has_conflict ? (
-                      <Pressable
+                      <LinkButton
+                        title="This one’s right"
+                        tone="success"
                         onPress={() => confirmKeep(memory.id, memory.name)}
-                      >
-                        <Text style={[type.tiny, { color: colors.success }]}>
-                          This one&apos;s right
-                        </Text>
-                      </Pressable>
+                      />
                     ) : null}
-                    <Pressable
+                    <LinkButton
+                      title="Correct"
+                      icon="edit"
                       onPress={() => {
                         setEditing({
                           id: memory.id,
@@ -268,18 +266,13 @@ export default function MemoryScreen() {
                         });
                         setDraft(memory.content);
                       }}
-                    >
-                      <Text style={[type.tiny, { color: colors.accent }]}>
-                        Correct
-                      </Text>
-                    </Pressable>
-                    <Pressable
+                    />
+                    <LinkButton
+                      title="Forget"
+                      icon="delete"
+                      tone="danger"
                       onPress={() => confirmForget(memory.id, memory.name)}
-                    >
-                      <Text style={[type.tiny, { color: colors.danger }]}>
-                        Forget
-                      </Text>
-                    </Pressable>
+                    />
                   </Row>
                 </View>
               </Card>
@@ -314,28 +307,15 @@ export default function MemoryScreen() {
               The version recorded now stays readable underneath, along with
               what was actually said.
             </Text>
-            <Row style={{ justifyContent: 'flex-end', gap: space.lg, marginTop: space.lg }}>
-              <Pressable onPress={() => setEditing(null)}>
-                <Text style={[type.body, { color: colors.textDim }]}>
-                  Cancel
-                </Text>
-              </Pressable>
-              <Pressable
+            <Row style={{ marginTop: space.lg }}>
+              <Button title="Cancel" variant="secondary" onPress={() => setEditing(null)} style={{ flex: 1 }} />
+              <Button
+                title="Save"
+                loading={correct.isPending}
+                disabled={!draft.trim()}
                 onPress={saveCorrection}
-                disabled={!draft.trim() || correct.isPending}
-              >
-                <Text
-                  style={[
-                    type.body,
-                    {
-                      color: draft.trim() ? colors.accent : colors.textFaint,
-                      fontWeight: '600',
-                    },
-                  ]}
-                >
-                  {correct.isPending ? 'Saving…' : 'Save'}
-                </Text>
-              </Pressable>
+                style={{ flex: 1 }}
+              />
             </Row>
           </View>
         </View>

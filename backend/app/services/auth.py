@@ -109,6 +109,7 @@ class AuthService:
         briefing_time: str | None = None,
         briefing_enabled: bool | None = None,
         display_name: str | None = None,
+        card_color: str | None = None,
     ) -> User:
         user = await self.get_user(user_id)
         if tz is not None:
@@ -119,6 +120,8 @@ class AuthService:
             user.briefing_enabled = briefing_enabled
         if display_name is not None:
             user.display_name = display_name.strip() or user.display_name
+        if card_color is not None:
+            user.card_color = card_color
         user.touch()
         await self._users.put(user)
         return user

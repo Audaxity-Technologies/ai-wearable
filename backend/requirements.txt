@@ -20,3 +20,8 @@ numpy>=2.0
 # VECTOR_BACKEND=pgvector). Unused, and harmless, on the JSON store.
 psycopg[binary]>=3.2
 pgvector>=0.3
+# Speaker recognition (app/services/voice/onnx_driver.py): the WeSpeaker
+# ONNX model runs on onnxruntime, and PyAV (which bundles ffmpeg) decodes the
+# phone's m4a audio. No torch.
+onnxruntime>=1.20
+av>=14

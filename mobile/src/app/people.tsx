@@ -219,6 +219,8 @@ export default function PeopleScreen() {
     return (
       <Screen>
         <EmptyState
+          icon="group"
+          tint={colors.mint}
           title="Nobody yet"
           detail="People named in your conversations appear here, so that one person stays one person even when their name is misheard."
         />
