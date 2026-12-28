@@ -592,7 +592,9 @@ class PipelineService:
                 ),
             )
         if result.duration_s:
-            segment.duration_s = result.duration_s
+            # Only ever longer. Some models report where the last word ended,
+            # and a talk of 58 minutes with quiet stretches became 42.
+            segment.duration_s = max(segment.duration_s, result.duration_s)
         segment.status = SegmentStatus.TRANSCRIBED
         segment.error = None
         segment.touch()

@@ -190,3 +190,20 @@ async def test_delete_session_removes_audio_and_records(
     assert await container.segments_repo.get(segment_id) is None
     assert (await client.get(f"/v1/sessions/{session_id}")).status_code == 404
     assert await container.jobs_repo.count(session_id=session_id) == 0
+
+
+async def test_a_quiet_ending_still_counts_towards_the_length(client, container, wav_bytes) -> None:
+    """The last word ends at 20 s; the phone recorded for 45."""
+    session_id = (await client.post("/v1/sessions", json={"tz": "Asia/Kolkata"})).json()["id"]
+    response = await client.post(
+        "/v1/ingest/audio",
+        data={
+            "segment_id": str(uuid.uuid4()), "session_id": session_id, "seq": "0",
+            "started_at": utc_now().isoformat(), "duration_s": "45.0", "source": "phone",
+        },
+        files={"file": ("seg.wav", wav_bytes, "audio/wav")},
+    )
+    assert response.status_code == 202, response.text
+    await client.post(f"/v1/sessions/{session_id}/close")
+    await container.pipeline.drain()
+    assert (await container.sessions_repo.get(session_id)).duration_s == 45.0
