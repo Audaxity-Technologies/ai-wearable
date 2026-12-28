@@ -159,7 +159,11 @@ async def _now(room: Room, action: Action) -> Action:
 
 
 async def test_a_plain_yes_after_a_full_read_back_sets_it(room) -> None:
-    action = await room.waits("Call the dentist")
+    # The date is given: 26 hours from now is not "tomorrow" after 10 pm.
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=5.5)))
+    action = await room.waits(
+        "Call the dentist", payload={"date": (now.date() + dt.timedelta(days=1)).isoformat()}
+    )
     asked = await room.read()
     assert "Call the dentist" in asked["say_exactly"] and "tomorrow" in asked["say_exactly"].lower()
     room.hears("Haan, kar do.")
