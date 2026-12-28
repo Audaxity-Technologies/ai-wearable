@@ -102,6 +102,7 @@ async def _recovery_loop(container, every_s: float = 3600.0) -> None:
     while True:
         try:
             await asyncio.sleep(every_s)
+            await container.session_service.finish_left_open()
             await container.pipeline.rescue_stranded()
             await container.pipeline.retry_degraded()
         except asyncio.CancelledError:
@@ -171,6 +172,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     recovery = asyncio.create_task(_recovery_loop(container))
     requeued = await container.pipeline.requeue_unfinished()
     await container.pipeline.rescue_stranded()
+    await container.session_service.finish_left_open()
 
     # The standing retention instruction, applied here rather than by a
     # scheduler. A policy that only runs on a timer silently stops holding

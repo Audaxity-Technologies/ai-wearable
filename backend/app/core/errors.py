@@ -31,6 +31,17 @@ class ConflictError(AudaxityError):
     code = "conflict"
 
 
+class BusyError(AudaxityError):
+    """Not now, but the same request will work shortly.
+
+    A 5xx on purpose: the app gives up on a recording for good when it gets
+    most 4xx answers, and tries again after this one.
+    """
+
+    status_code = 503
+    code = "busy"
+
+
 class InvalidTransitionError(ConflictError):
     code = "invalid_transition"
 

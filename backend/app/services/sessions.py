@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.config import Settings
 from app.core.errors import (
+    BusyError,
     ConflictError,
     NotFoundError,
     PayloadTooLargeError,
@@ -59,6 +60,17 @@ _REANALYSABLE = frozenset(
         SessionStatus.TRANSCRIBED,
         SessionStatus.FAILED,
     }
+)
+
+
+#: How long an open recording must have been quiet before the server ends it.
+#: Long, because the phone sends nothing while it is in a pocket: a talk that
+#: is still being recorded can look exactly like one that was forgotten.
+LEFT_OPEN_AFTER = timedelta(hours=3)
+
+#: Segments with no work left to do.
+_SETTLED = frozenset(
+    {SegmentStatus.TRANSCRIBED, SegmentStatus.FAILED, SegmentStatus.SKIPPED}
 )
 
 
@@ -192,6 +204,61 @@ class SessionService:
 
         await self._pipeline.enqueue_finalize(session.id)
         return session
+
+    async def finish_left_open(
+        self, *, quiet_for: timedelta = LEFT_OPEN_AFTER
+    ) -> int:
+        """End recordings the phone never said were over. Returns how many.
+
+        The phone closes a recording once all of it has been sent. If that
+        call never comes, 13 minutes of talk sit here fully transcribed with
+        no summary, for ever. A recording with no audio at all is left
+        alone: its audio may still be on the phone.
+        """
+        cutoff = utc_now() - quiet_for
+        finished = 0
+        for session in await self._sessions.list():
+            if (
+                not session.is_open
+                or not session.segment_ids
+                or session.updated_at > cutoff
+            ):
+                continue
+            segments = await self.get_segments(session.id)
+            if any(
+                item.status not in _SETTLED or item.updated_at > cutoff
+                for item in segments
+            ):
+                continue
+            session.closed_by_server = True
+            await self._sessions.put(session)
+            await self.close_session(session.id)
+            finished += 1
+            log_event(
+                logger,
+                "session.finished_left_open",
+                session_id=session.id,
+                segment_count=len(segments),
+            )
+        return finished
+
+    async def _reopen(self, session: Session) -> None:
+        """Let late audio into a recording the server ended by itself."""
+        if not session.closed_by_server:
+            raise ConflictError(
+                f"Session {session.id} is {session.status.value}, "
+                "it no longer accepts segments"
+            )
+        if session.status not in (SessionStatus.READY, SessionStatus.FAILED):
+            raise BusyError("This recording is being summarised. Try again shortly.")
+        session.status = SessionStatus.OPEN
+        session.closed_by_server = False
+        session.closed_at = None
+        session.failed_stage = None
+        session.error = None
+        session.touch()
+        await self._sessions.put(session)
+        log_event(logger, "session.reopened", session_id=session.id)
 
     async def _fail_empty_session(self, session: Session) -> None:
         session.status = SessionStatus.FAILED
@@ -508,13 +575,9 @@ class SessionService:
         # push audio into someone else's conversation.
         session = await self.get_session(session_id, user_id=user_id)
 
-        if not session.is_open:
-            raise ConflictError(
-                f"Session {session_id} is {session.status.value}, "
-                "it no longer accepts segments"
-            )
-
-        # Idempotency check before doing any expensive work.
+        # Before anything else, the open check included: a phone that never
+        # heard its first upload succeed must be told "I have it", whatever
+        # has happened to the recording since. Told "refused", it gives up.
         existing = await self._segments.get(segment_id)
         if existing is not None:
             if existing.session_id != session_id:
@@ -530,6 +593,8 @@ class SessionService:
             return existing, False
 
         self._validate_upload(mime_type, audio, duration_s)
+        if not session.is_open:
+            await self._reopen(session)
         extension = extension_for(mime_type)
         assert extension is not None  # guaranteed by _validate_upload
 

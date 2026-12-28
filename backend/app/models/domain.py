@@ -158,6 +158,10 @@ class Session(StoredModel):
     status: SessionStatus = SessionStatus.OPEN
     title: str | None = None
     closed_at: datetime | None = None
+    #: The phone never said this was over, so the server ended it after hours
+    #: of quiet (`SessionService.finish_left_open`). Audio that turns up later
+    #: opens it again; a recording the phone ended itself stays ended.
+    closed_by_server: bool = False
 
     segment_ids: list[str] = Field(default_factory=list)
     duration_s: float = 0.0
