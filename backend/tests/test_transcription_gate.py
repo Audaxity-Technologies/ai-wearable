@@ -36,6 +36,17 @@ def test_a_failed_measurement_is_not_silence(
     assert decide(duration_s=45.0, peak=0).transcribe
 
 
+def test_a_failed_measurement_takes_its_other_number_with_it() -> None:
+    """Both come from the same readings, so a zero peak makes "no sound" unknown."""
+    assert decide(duration_s=45.0, peak=0, speech_ms=0).transcribe
+
+
+def test_a_few_words_said_in_a_few_seconds_are_kept() -> None:
+    assert decide(duration_s=3.0, peak=3800, speech_ms=2000).transcribe
+    assert decide(duration_s=3.0, peak=3800, speech_ms=500).skipped
+    assert decide(duration_s=9.0, peak=3800, speech_ms=2500).skipped
+
+
 def test_a_loud_segment_with_no_duration_measure_is_transcribed() -> None:
     assert decide(duration_s=45.0, peak=9000).transcribe
 

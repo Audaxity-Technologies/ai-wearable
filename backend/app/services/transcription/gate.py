@@ -66,6 +66,11 @@ from pydantic import BaseModel
 #: runs on Gemini, which does not bill a ten-second minimum.
 MIN_SPEECH_MS = 3_000
 
+#: How much of a short clip must be sound. Three seconds cannot be asked of a
+#: three-second clip: a voice note of a few words, sound for two thirds of it,
+#: was always skipped. Only clips under nine seconds are judged by this.
+SHORT_CLIP_SHARE = 1 / 3
+
 #: Peak amplitude, linear 0..32767, below which a segment held no sound worth
 #: transcribing at all. 700 is about -33 dBFS, matching `QUIET_PEAK` in the
 #: Android capture service. A segment under this never contained speech at
@@ -120,8 +125,10 @@ def decide(
     """
     if peak is not None and peak <= 0:
         # The measurement itself failed. Zero is not quiet; it is unknown,
-        # and the Android service documents it the same way.
-        peak = None
+        # and the Android service documents it the same way. The time spent
+        # above a threshold came from the same readings, so it is unknown
+        # too: trusting its zero dropped 45 seconds of a real conversation.
+        peak = speech_ms = None
 
     if peak is not None and peak < QUIET_PEAK:
         return GateDecision(
@@ -130,7 +137,8 @@ def decide(
             detail=_describe(duration_s, speech_ms, peak),
         )
 
-    if speech_ms is not None and speech_ms < MIN_SPEECH_MS:
+    enough = min(MIN_SPEECH_MS, duration_s * 1000 * SHORT_CLIP_SHARE)
+    if speech_ms is not None and speech_ms < enough:
         return GateDecision(
             transcribe=False,
             reason=SKIP_TOO_LITTLE_SPEECH,
