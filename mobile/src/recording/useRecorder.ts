@@ -28,33 +28,17 @@ import { AppState } from 'react-native';
 import { nativeCapture } from './nativeCapture';
 import { useNativeRecorder } from './useNativeRecorder';
 
-import { ApiError, AudaxityApi } from '../api/client';
+import { AudaxityApi } from '../api/client';
 import { useSettings } from '../store/settings';
+import { oneAtATime } from './drain';
 import * as outbox from './outbox';
 import { capturePlace, hasPlacePermission } from './place';
+import { sendWaiting } from './send';
 import {
   IDLE_CLOSE_SECONDS,
   SegmentActivity,
   describeSkip,
 } from './vad';
-
-/**
- * Whether the server has refused this segment for good.
- *
- * A 4xx means the request itself is wrong, and sending the identical bytes
- * again cannot change the answer. Four mean "later", not "never", and must
- * not be discarded: 401 (sign in again), 408 (timeout), 423 (locked) and
- * 429 (rate limited).
- *
- * Anything else - a network error, a 5xx - is treated as transient, which
- * is the safe direction: a segment wrongly kept is retried, while a segment
- * wrongly rejected stops being sent.
- */
-function permanentlyRejected(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false;
-  if ([401, 408, 423, 429].includes(error.status)) return false;
-  return error.status >= 400 && error.status < 500;
-}
 
 /** Named so this hold can never be released by unrelated code. */
 const KEEP_AWAKE_TAG = 'audaxity-recording';
@@ -196,55 +180,7 @@ function useExpoRecorder(api: AudaxityApi | null) {
   /** Upload whatever is queued. Safe to call often: ingest is idempotent. */
   const flush = useCallback(async () => {
     if (!api) return;
-    const queued = await outbox.pending();
-    for (const segment of queued) {
-      try {
-        await api.uploadSegment({
-          segmentId: segment.id,
-          sessionId: segment.session_id,
-          seq: segment.seq,
-          startedAt: segment.started_at,
-          durationS: segment.duration_s,
-          uri: segment.uri,
-          peak: segment.peak,
-          speechMs: segment.speech_ms,
-          place: {
-            lat: segment.place_lat,
-            lon: segment.place_lon,
-            accuracyM: segment.place_accuracy_m,
-            label: segment.place_label,
-            locality: segment.place_locality,
-            region: segment.place_region,
-            country: segment.place_country,
-          },
-        });
-        await outbox.markUploaded(segment.id);
-        // The backend holds it now, so the local copy has no job. Without
-        // this a day of wear leaves ~0.5GB in the app cache.
-        await outbox.deleteRecording(segment.uri);
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : String(error);
-        logError(`upload failed for segment ${segment.id}`, error);
-
-        if (permanentlyRejected(error)) {
-          // The server refused this segment on its merits and always will.
-          // Retrying blocks every segment behind it - which is exactly what
-          // happened: one 317-second segment, produced while the JS timer
-          // was stalled, held up six good ones behind a 422 that could
-          // never succeed. Set it aside and keep draining.
-          await outbox.markRejected(segment.id, message);
-          continue;
-        }
-
-        // Transient: a dropped connection, a restart, a rate limit. Stop
-        // here rather than hammering the rest of the queue against a
-        // server that is not answering. Recording is never blocked by a
-        // failed upload.
-        await outbox.markFailed(segment.id, message);
-        break;
-      }
-    }
+    await oneAtATime(() => sendWaiting(api));
     await refreshPending();
     await closeIfDrained();
   }, [api, refreshPending, closeIfDrained]);

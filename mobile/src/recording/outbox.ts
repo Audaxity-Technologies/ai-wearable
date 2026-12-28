@@ -22,10 +22,14 @@ import type { CapturedPlace } from './place';
  * segment produced while the JS timer was stalled did exactly that: six
  * later segments sat behind a 422 that could never succeed.
  *
+ * `lost` is terminal too: the file is gone from the phone and the server
+ * never had it. There is nothing left to wait for, so it does not keep the
+ * rest of its recording from being summarised.
+ *
  * It is NOT the same as `failed`, which means "try again" - a dropped
  * connection, a server restart, a rate limit.
  */
-export type OutboxStatus = 'pending' | 'uploaded' | 'failed' | 'rejected';
+export type OutboxStatus = 'pending' | 'uploaded' | 'failed' | 'rejected' | 'lost';
 
 export interface OutboxSegment {
   id: string;
@@ -229,7 +233,7 @@ export async function markRejected(id: string, error: string): Promise<void> {
   await database.runAsync(
     `UPDATE segments
         SET status = 'rejected', attempts = attempts + 1, last_error = ?
-      WHERE id = ?`,
+      WHERE id = ? AND status != 'uploaded'`,
     error.slice(0, 500),
     id,
   );
@@ -249,8 +253,18 @@ export async function markFailed(id: string, error: string): Promise<void> {
   await database.runAsync(
     `UPDATE segments
         SET status = 'failed', attempts = attempts + 1, last_error = ?
-      WHERE id = ?`,
+      WHERE id = ? AND status != 'uploaded'`,
     error.slice(0, 500),
+    id,
+  );
+}
+
+export async function markLost(id: string): Promise<void> {
+  const database = await db();
+  await database.runAsync(
+    `UPDATE segments
+        SET status = 'lost', last_error = 'The audio file is gone and the server never had it.'
+      WHERE id = ? AND status != 'uploaded'`,
     id,
   );
 }
@@ -270,7 +284,7 @@ export async function pendingForSession(sessionId: string): Promise<number> {
 export async function unresolvedForSession(sessionId: string): Promise<number> {
   const database = await db();
   const row = await database.getFirstAsync<{ count: number }>(
-    `SELECT COUNT(*) AS count FROM segments WHERE session_id = ? AND status != 'uploaded'`,
+    `SELECT COUNT(*) AS count FROM segments WHERE session_id = ? AND status NOT IN ('uploaded', 'lost')`,
     sessionId,
   );
   return row?.count ?? 0;

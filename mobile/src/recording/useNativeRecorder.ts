@@ -6,7 +6,9 @@ import { useSettings } from '../store/settings';
 import { captureSnapshot, nativeCapture } from './nativeCapture';
 import { importCaptureReceipts } from './captureHandoff';
 import { capturePlace, type CapturedPlace } from './place';
+import { oneAtATime } from './drain';
 import * as outbox from './outbox';
+import { sendWaiting } from './send';
 import type { RecorderStatus } from './useRecorder';
 
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
@@ -46,7 +48,6 @@ function placeFor(startedAt: string, durationS: number, fixes: (Fix | null)[]): 
 export function useNativeRecorder(api: AudaxityApi | null) {
   const tz = useSettings((s) => s.tz);
   const seconds = useSettings((s) => s.segmentSeconds);
-  const flushing = useRef<Promise<void> | null>(null);
   const changing = useRef(false);
   const remember = useSettings((s) => s.capturePlace);
   const startFix = useRef<Fix | null>(null);
@@ -78,73 +79,54 @@ export function useNativeRecorder(api: AudaxityApi | null) {
     }
   }, []);
 
-  const flush = useCallback((): Promise<void> => {
-    if (flushing.current) return flushing.current;
+  const flush = useCallback(async (): Promise<void> => {
     const work = async () => {
-      try {
-        // Commit to SQLite BEFORE acknowledging. A crash between these steps
-        // replays the same stable ID and INSERT OR IGNORE prevents duplicates.
-        const snapshot = captureSnapshot();
-        // One fresh fix per pass, only when there is audio to place and the
-        // app is open (Android gives no location to a backgrounded app).
-        let nowFix: Fix | null = null;
-        if (remember && snapshot.segments.length > 0 && AppState.currentState === 'active') {
-          const place = await capturePlace();
-          if (place) nowFix = { place, at: Date.now() };
-        }
-        await importCaptureReceipts(
-          snapshot.segments,
-          (receipt) =>
-            outbox.enqueue({
-              ...receipt,
-              place: remember
-                ? placeFor(receipt.startedAt, receipt.durationS, [nowFix, startFix.current])
-                : null,
-            }),
-          (id) => nativeCapture!.acknowledgeCapture('segments', id),
-        );
-        if (api) {
-          const queued = await outbox.pending(100);
-          for (const row of queued) {
-            try {
-              await api.uploadSegment({
-                segmentId: row.id, sessionId: row.session_id, seq: row.seq,
-                startedAt: row.started_at, durationS: row.duration_s, uri: row.uri,
-                peak: row.peak, speechMs: row.speech_ms,
-                place: {
-                  lat: row.place_lat, lon: row.place_lon, accuracyM: row.place_accuracy_m,
-                  label: row.place_label, locality: row.place_locality,
-                  region: row.place_region, country: row.place_country,
-                },
-              });
-              await outbox.markUploaded(row.id);
-              await outbox.deleteRecording(row.uri);
-            } catch (error) {
-              if (error instanceof ApiError && error.status >= 400 && error.status < 500 && ![401, 408, 423, 429].includes(error.status)) {
-                await outbox.markRejected(row.id, message(error));
-              } else {
-                await outbox.markFailed(row.id, message(error));
-                break; // Offline: do not make one doomed request per file.
-              }
-            }
-          }
-          // Re-read after importing: a stopped session must never close while
-          // a final native receipt is still waiting to enter the outbox.
-          const latest = captureSnapshot();
-          for (const session of latest.closed) {
-            if (latest.segments.some((row) => row.sessionId === session)) continue;
-            if (await outbox.unresolvedForSession(session)) continue;
+      // Commit to SQLite BEFORE acknowledging. A crash between these steps
+      // replays the same stable ID and INSERT OR IGNORE prevents duplicates.
+      const snapshot = captureSnapshot();
+      // One fresh fix per pass, only when there is audio to place and the
+      // app is open (Android gives no location to a backgrounded app).
+      let nowFix: Fix | null = null;
+      if (remember && snapshot.segments.length > 0 && AppState.currentState === 'active') {
+        const place = await capturePlace();
+        if (place) nowFix = { place, at: Date.now() };
+      }
+      await importCaptureReceipts(
+        snapshot.segments,
+        (receipt) =>
+          outbox.enqueue({
+            ...receipt,
+            place: remember
+              ? placeFor(receipt.startedAt, receipt.durationS, [nowFix, startFix.current])
+              : null,
+          }),
+        (id) => nativeCapture!.acknowledgeCapture('segments', id),
+      );
+      if (api) {
+        await sendWaiting(api);
+        // Re-read after importing: a stopped session must never close while
+        // a final native receipt is still waiting to enter the outbox.
+        const latest = captureSnapshot();
+        for (const session of latest.closed) {
+          if (latest.segments.some((row) => row.sessionId === session)) continue;
+          if (await outbox.unresolvedForSession(session)) continue;
+          try {
             await api.closeSession(session);
-            nativeCapture!.acknowledgeCapture('closed', session);
+          } catch (error) {
+            // Deleted since: nothing to close, and it must not keep every
+            // later recording from being closed.
+            if (!(error instanceof ApiError && error.status === 404)) throw error;
           }
+          nativeCapture!.acknowledgeCapture('closed', session);
         }
-        await refresh();
-      } catch (error) {
-        setStatus((old) => ({ ...old, error: message(error) }));
       }
     };
-    flushing.current = work().finally(() => { flushing.current = null; });
-    return flushing.current;
+    try {
+      await oneAtATime(work);
+      await refresh();
+    } catch (error) {
+      setStatus((old) => ({ ...old, error: message(error) }));
+    }
   }, [api, refresh, remember]);
 
   const start = useCallback(async () => {
