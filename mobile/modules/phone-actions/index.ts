@@ -8,6 +8,20 @@
 
 import { requireOptionalNativeModule } from 'expo-modules-core';
 
+/** One thing in the phone's calendar. All-day ones begin and end at midnight
+ *  UTC, whatever zone the phone is in. */
+export interface PhoneEvent {
+  id: number;
+  title: string;
+  begin: number;
+  end: number;
+  allDay: boolean;
+  /** The user marked it as not taking up their time. */
+  free: boolean;
+  /** Written by this app, so it may move it. */
+  ours: boolean;
+}
+
 interface PhoneActionsModule {
   /** False when no clock app answers. */
   setClockAlarm(hour: number, minute: number, label: string): boolean;
@@ -19,7 +33,11 @@ interface PhoneActionsModule {
     zone: string,
     notes: string,
     remindMinutes: number,
-  ): Promise<string | null>;
+  ): Promise<{ id: number; name: string } | null>;
+  /** Needs the calendar permission. Absent from builds before this one. */
+  calendarEvents?(begin: number, end: number): Promise<PhoneEvent[]>;
+  /** False unless this app wrote it and it is still there. */
+  moveCalendarEvent?(id: number, begin: number, end: number): Promise<boolean>;
   openWhatsApp(text: string): boolean;
   openEmail(subject: string, body: string): boolean;
   openAppSettings(): boolean;

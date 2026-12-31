@@ -48,9 +48,22 @@ class PhoneActionsModule : Module() {
       )
     }
 
-    /** The calendar's name once added, or null when there is none to add to. */
+    /** The event's id and its calendar's name, or null when there is no
+     *  calendar to add to. */
     AsyncFunction("addCalendarEvent") { title: String, begin: Double, end: Double, zone: String, notes: String, remindMinutes: Int ->
       addEvent(title, begin.toLong(), end.toLong(), zone, notes, remindMinutes)
+    }
+
+    /** What the calendars the user has switched on hold between two instants.
+     *  Read on the phone and kept there; the notes of an event never leave
+     *  this function. */
+    AsyncFunction("calendarEvents") { begin: Double, end: Double ->
+      Calendars.between(context, begin.toLong(), end.toLong())
+    }
+
+    /** Only ever an event this app wrote. False when it is not, or is gone. */
+    AsyncFunction("moveCalendarEvent") { id: Double, begin: Double, end: Double ->
+      moveEvent(id.toLong(), begin.toLong(), end.toLong())
     }
 
     Function("openWhatsApp") { text: String ->
@@ -165,7 +178,7 @@ class PhoneActionsModule : Module() {
     true
   } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
 
-  private fun addEvent(title: String, begin: Long, end: Long, zone: String, notes: String, remindMinutes: Int): String? {
+  private fun addEvent(title: String, begin: Long, end: Long, zone: String, notes: String, remindMinutes: Int): Map<String, Any>? {
     val (id, name) = calendar() ?: return null
     val resolver = context.contentResolver
     val uri = resolver.insert(CalendarContract.Events.CONTENT_URI, ContentValues().apply {
@@ -182,7 +195,20 @@ class PhoneActionsModule : Module() {
       put(CalendarContract.Reminders.MINUTES, remindMinutes)
       put(CalendarContract.Reminders.METHOD, CalendarContract.Reminders.METHOD_ALERT)
     })
-    return name
+    return mapOf("id" to ContentUris.parseId(uri).toDouble(), "name" to name)
+  }
+
+  private fun moveEvent(id: Long, begin: Long, end: Long): Boolean {
+    val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
+    val columns = arrayOf(CalendarContract.Events.DESCRIPTION, CalendarContract.Events.DELETED)
+    val ours = context.contentResolver.query(uri, columns, null, null, null)?.use {
+      it.moveToFirst() && Calendars.wroteIt(it.getString(0)) && it.getInt(1) == 0
+    } ?: false
+    if (!ours) return false
+    return context.contentResolver.update(uri, ContentValues().apply {
+      put(CalendarContract.Events.DTSTART, begin)
+      put(CalendarContract.Events.DTEND, end)
+    }, null, null) > 0
   }
 
   /** The one the user most likely looks at: visible and theirs to write,

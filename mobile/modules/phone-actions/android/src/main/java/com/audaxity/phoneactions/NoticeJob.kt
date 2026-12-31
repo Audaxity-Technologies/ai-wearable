@@ -1,8 +1,10 @@
 package com.audaxity.phoneactions
 
+import android.Manifest
 import android.app.*
 import android.app.job.*
 import android.content.*
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import org.json.JSONObject
@@ -108,6 +110,35 @@ object Notices {
     }
   }
 
+  /**
+   * Whether something new lands on a meeting. Looked at here, because the
+   * calendar does not leave the phone, and said without naming the meeting:
+   * this may be read on a locked screen.
+   */
+  private fun clash(context: Context, notice: JSONObject): String {
+    val times = notice.optJSONArray("times") ?: return ""
+    if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) return ""
+    try {
+      for (i in 0 until minOf(times.length(), 10)) {
+        val new = times.getJSONObject(i)
+        val title = new.getString("title").trim()
+        val begin = new.getLong("start")
+        val end = new.getLong("end")
+        val taken = Calendars.between(context, begin, end).any {
+          val from = (it["begin"] as Double).toLong()
+          it["allDay"] != true && it["free"] != true && it["ours"] != true &&
+            from < end && (it["end"] as Double).toLong() > begin &&
+            // Already in the calendar: the same thing, not another.
+            !(from == begin && (it["title"] as String).trim().equals(title, ignoreCase = true))
+        }
+        if (taken) return " “$title” is at the same time as something in your calendar."
+      }
+    } catch (_: Throwable) {
+      // The notice matters more than this line on it.
+    }
+    return ""
+  }
+
   private fun show(context: Context, notice: JSONObject) {
     val manager = context.getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= 26) {
@@ -126,7 +157,7 @@ object Notices {
     @Suppress("DEPRECATION")
     val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(context, CHANNEL)
       else Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
-    val body = notice.getString("body")
+    val body = notice.getString("body") + clash(context, notice)
     manager.notify(
       id,
       builder
