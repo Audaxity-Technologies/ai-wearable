@@ -71,6 +71,8 @@ export async function ring(
         type: Notifications.SchedulableTriggerInputTypes.DATE,
         date: at,
         channelId: CHANNEL,
+        // Some phones (Oppo, 2026-12-31) let any other kind come an hour late.
+        delivery: 'alarmClock',
       },
     });
     return true;
@@ -78,6 +80,14 @@ export async function ring(
     console.warn('[reminder] could not be scheduled:', error);
     return false;
   }
+}
+
+/** What approving will set. Android's clock app holds only the next day, so
+ *  anything later is a reminder from Audaxity and is not called an alarm. */
+export function alarmLabel(date: string, time: { hour: number; minute: number } | null, tz?: string): string {
+  if (!time) return `Reminder ${asSaid(MORNING)}`;
+  const clock = Platform.OS === 'android' && clockCanRepresent({ ...time, date, tz });
+  return `${clock ? 'Alarm' : 'Reminder'} ${asSaid(time)}`;
 }
 
 /** An approved action, or a task the user just typed in. */

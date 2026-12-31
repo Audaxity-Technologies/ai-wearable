@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { alarmTimeFrom } from '@/actions/alarm';
-import { dayLabel, MORNING } from '@/actions/carryOut';
+import { alarmLabel, dayLabel, MORNING } from '@/actions/carryOut';
 import {
   addDays,
   asSaid,
@@ -266,7 +266,7 @@ export function ReminderCard({
         <Row style={{ marginTop: space.md, flexWrap: 'wrap' }}>
           <Choice
             icon="alarm"
-            label={clock ? `Alarm ${asSaid(clock)}` : `Reminder ${asSaid(MORNING)}`}
+            label={alarmLabel(date, clock, action.payload.tz)}
             on={alarm}
             onPress={() => setAlarm(!alarm)}
           />

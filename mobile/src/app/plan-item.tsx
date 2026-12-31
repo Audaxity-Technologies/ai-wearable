@@ -13,7 +13,7 @@ import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { phone } from '@/../modules/phone-actions';
-import { carryOut, dayLabel, MORNING } from '@/actions/carryOut';
+import { alarmLabel, carryOut, dayLabel } from '@/actions/carryOut';
 import { addDays, asSaid, instantOf, wallClock } from '@/actions/when';
 import type { TaskResponse } from '@/api/types';
 import { ClashNote } from '@/plan/ClashNote';
@@ -261,7 +261,7 @@ function Form({ task, date: startDate, time: startTime }: { task?: TaskResponse;
               <View style={styles.picks}>
                 <Pick
                   role="switch"
-                  label={`${clock ? `Alarm ${clock}` : `Reminder ${asSaid(MORNING)}`}${alarm ? '' : ' off'}`}
+                  label={`${alarmLabel(date, time ? { hour, minute } : null, tz)}${alarm ? '' : ' off'}`}
                   on={alarm}
                   onPress={() => setAlarm(!alarm)}
                 />
