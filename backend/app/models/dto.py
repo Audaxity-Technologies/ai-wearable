@@ -554,6 +554,10 @@ class HealthResponse(BaseModel):
     speech_provider: str = "none"
     speech_ready: bool = False
     speech_detail: str = "speech is turned off"
+    #: Whether a voice can be told from another here. False on a server with
+    #: no voice model, where every line is nobody's.
+    voice_ready: bool = False
+    voice_detail: str = "voice recognition is not in use"
     #: "json" or "postgres", with vectors' home: "file" or "pgvector".
     storage: str = "json"
     storage_ready: bool = True

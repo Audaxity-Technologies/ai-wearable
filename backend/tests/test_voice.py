@@ -197,6 +197,24 @@ async def test_too_few_clips_is_refused(repo) -> None:
         await service.enrol("u1", _clips(count=MIN_ENROLMENT_CLIPS - 1))
 
 
+async def test_the_recording_that_failed_is_named_and_in_plain_words(repo) -> None:
+    """The app asks again for the one it names, and shows the rest as it is."""
+    service = _service(repo)
+    embed = service._driver.embed
+
+    async def second_is_broken(audio, **kwargs):
+        if audio == b"broken":
+            raise RuntimeError("[Errno 541478725] End of file: '<none>'")
+        return await embed(audio, **kwargs)
+
+    service._driver.embed = second_is_broken
+    clips = [EnrolmentClip(audio=a, mime_type="audio/m4a", duration_s=6)
+             for a in (b"one", b"broken", b"three")]
+    with pytest.raises(ValidationError) as caught:
+        await service.enrol("u", clips)
+    assert str(caught.value).startswith("Recording 2: ") and "Errno" not in str(caught.value)
+
+
 async def test_too_little_audio_is_refused(repo) -> None:
     """The centroid of three two-second clips is not a voiceprint."""
     service = _service(repo)

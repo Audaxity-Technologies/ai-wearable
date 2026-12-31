@@ -1,5 +1,6 @@
 /**
- * Owner voice enrolment, in Settings.
+ * Your voice, in Settings: how well it is known, one more recording to know
+ * it better, or none of it. The first setup is guided, on `/voice`.
  *
  * Three promises are made on this card, and all three are stated where the
  * user actually grants the permission rather than buried in a policy:
@@ -18,30 +19,16 @@
  * a confident "Enrolled ✓".
  */
 
+import { useRouter } from 'expo-router';
 import { AudioModule, RecordingPresets, useAudioRecorder } from 'expo-audio';
 import { useCallback, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { Text } from './Text';
 
-import { useVoiceEnrol, useVoiceForget, useVoiceSample } from '../api/hooks';
+import { useVoiceForget, useVoiceSample } from '../api/hooks';
 import type { VoiceStatus } from '../api/types';
 import { Badge, Button, Card, Row } from './components';
 import { colors, radius, space, type } from './theme';
-
-/** Backend requires three clips and 15 seconds in total. */
-const CLIPS_NEEDED = 3;
-const SECONDS_NEEDED = 15;
-
-const PROMPTS = [
-  'Read this out: “This is my voice. I am teaching it to Audaxity, so that it knows which promises are mine and which are not.”',
-  'Say what you did this morning, as you would tell a friend. About 8 seconds.',
-  'Say what you are planning for the weekend. About 8 seconds.',
-];
-
-interface Clip {
-  uri: string;
-  durationS: number;
-}
 
 export function VoiceCard({
   status,
@@ -53,11 +40,10 @@ export function VoiceCard({
   onChanged: () => void;
 }) {
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const enrol = useVoiceEnrol();
+  const router = useRouter();
   const forget = useVoiceForget();
   const sample = useVoiceSample();
 
-  const [clips, setClips] = useState<Clip[]>([]);
   const [recording, setRecording] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
@@ -90,30 +76,15 @@ export function VoiceCard({
         // captured, and that must be said rather than silently swallowed.
         throw new Error('The recorder produced no file. Please try again.');
       }
-      if (status?.enrolled) {
-        await sample.mutateAsync({ uri, durationS });
-        onChanged();
-      } else {
-        setClips((previous) => [...previous, { uri, durationS }]);
-      }
+      await sample.mutateAsync({ uri, durationS });
+      onChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setRecording(false);
       setStartedAt(null);
     }
-  }, [recorder, startedAt, status, sample, onChanged]);
-
-  const submit = useCallback(async () => {
-    setError(null);
-    try {
-      await enrol.mutateAsync(clips);
-      setClips([]);
-      onChanged();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  }, [clips, enrol, onChanged]);
+  }, [recorder, startedAt, sample, onChanged]);
 
   const remove = useCallback(() => {
     Alert.alert(
@@ -139,11 +110,9 @@ export function VoiceCard({
     );
   }, [forget, onChanged]);
 
-  const seconds = clips.reduce((sum, clip) => sum + clip.durationS, 0);
-  const enough = clips.length >= CLIPS_NEEDED && seconds >= SECONDS_NEEDED;
   const enrolled = status?.enrolled === true;
   const trusted = status?.verification_trustworthy === true;
-  const busy = enrol.isPending || forget.isPending || sample.isPending || recording;
+  const busy = forget.isPending || sample.isPending || recording;
   const quality = status?.quality ?? '';
 
   return (
@@ -218,21 +187,7 @@ export function VoiceCard({
             <Text style={[type.dim, { marginTop: space.sm }]}>{status.advice}</Text>
           ) : null}
         </View>
-      ) : (
-        <View style={{ marginTop: space.md }}>
-          <Text style={type.body}>
-            {enough
-              ? 'That is enough. Save it below.'
-              : PROMPTS[clips.length] ??
-                `Almost there. ${Math.ceil(SECONDS_NEEDED - seconds)} more seconds: say anything, like what you had for lunch.`}
-          </Text>
-          <Text style={[type.tiny, { marginTop: space.xs }]}>
-            {recording
-              ? 'Listening. Tap Stop when you are done.'
-              : `${Math.min(clips.length, CLIPS_NEEDED)} of ${CLIPS_NEEDED} done`}
-          </Text>
-        </View>
-      )}
+      ) : null}
 
       {error ? (
         <Text
@@ -256,32 +211,7 @@ export function VoiceCard({
             <Button title="Delete my voice" variant="ghost" onPress={remove} disabled={busy} />
           </>
         ) : (
-          <>
-            {recording ? (
-              <Button title="Stop" onPress={() => void stopClip()} />
-            ) : enough ? null : (
-              <Button
-                title={clips.length === 0 ? 'Start recording' : 'Record the next one'}
-                onPress={() => void startClip()}
-                disabled={busy}
-              />
-            )}
-            {enough ? (
-              <Button
-                title={enrol.isPending ? 'Saving…' : 'Save my voice'}
-                onPress={() => void submit()}
-                disabled={busy}
-              />
-            ) : null}
-            {clips.length > 0 && !recording ? (
-              <Button
-                title="Start over"
-                variant="ghost"
-                onPress={() => setClips([])}
-                disabled={busy}
-              />
-            ) : null}
-          </>
+          <Button title="Set up my voice" onPress={() => router.push('/voice')} disabled={loading} />
         )}
       </Row>
     </Card>

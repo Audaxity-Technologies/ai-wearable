@@ -420,3 +420,8 @@ async def test_export_has_everything_but_secrets_and_erase_removes_it_all(
     # Someone else's account is untouched.
     assert await container.users_repo.get(theirs) is not None
     assert len(await container.people_repo.list(user_id=theirs)) == 1
+
+
+async def test_health_says_whether_voices_can_be_told_apart(client) -> None:
+    body = (await client.get("/v1/health")).json()
+    assert isinstance(body["voice_ready"], bool) and body["voice_detail"]

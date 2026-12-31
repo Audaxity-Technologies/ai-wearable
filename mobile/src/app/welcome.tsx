@@ -1,6 +1,7 @@
 /**
- * The first run: three pages. What it does, who is in charge, and the one
- * permission worth explaining before it is asked for.
+ * The first run: four pages. What it does, who is in charge, your voice
+ * (done right here, or skipped), and the one permission worth explaining
+ * before it is asked for.
  *
  * It does not teach the app. Nobody remembers five pages of text, so that is
  * left to the first steps on Home (ui/FirstSteps) and to Help.
@@ -28,6 +29,8 @@ import { Button } from '@/ui/components';
 import { Icon, type IconName } from '@/ui/Icon';
 import { Appear, Tap } from '@/ui/motion';
 import { alpha, colors, font, radius, space, type, themed } from '@/ui/theme';
+import { VoiceActions, VoiceStage } from '@/ui/VoiceStage';
+import { useVoiceSetup } from '@/voice/useVoiceSetup';
 
 interface Page {
   icon: IconName | null;
@@ -35,6 +38,8 @@ interface Page {
   title: string;
   body: string;
   points: string[];
+  /** Not read but done: see `VoiceStage`. */
+  voice?: true;
 }
 
 const PAGES: Page[] = [
@@ -57,6 +62,7 @@ const PAGES: Page[] = [
       'Delete any conversation, any time',
     ],
   },
+  { icon: 'record_voice_over', tint: 'lilac', title: 'Teach it your voice', body: '', points: [], voice: true },
   {
     icon: 'location_on',
     tint: 'mint',
@@ -74,6 +80,7 @@ export default function Welcome() {
   const welcomed = useSettings((s) => s.welcomed);
   const x = useSharedValue(0);
   const [page, setPage] = useState(0);
+  const setup = useVoiceSetup();
   const scrollRef = useAnimatedRef<Animated.ScrollView>();
 
   const onScroll = useAnimatedScrollHandler((e) => {
@@ -81,12 +88,14 @@ export default function Welcome() {
   });
 
   async function finish() {
+    setup.pause();
     await setSettings(welcomed ? { welcomed: true } : { welcomed: true, guide: true });
     // Home, wherever it was opened from: that is where the first steps are.
     router.dismissTo('/');
   }
 
   const last = page === PAGES.length - 1;
+  const onVoice = PAGES[page]?.voice === true;
 
   // From the position itself: the web never says when a swipe has ended.
   useAnimatedReaction(
@@ -97,6 +106,7 @@ export default function Welcome() {
   );
 
   function next() {
+    setup.pause();
     scrollRef.current?.scrollTo({ x: (page + 1) * width, animated: true });
   }
 
@@ -119,6 +129,8 @@ export default function Welcome() {
         ref={scrollRef}
         horizontal
         pagingEnabled
+        // A swipe must not end a line half read.
+        scrollEnabled={!setup.active}
         showsHorizontalScrollIndicator={false}
         style={{ flex: 1 }}
         contentContainerStyle={{ minHeight: '100%' }}
@@ -127,21 +139,28 @@ export default function Welcome() {
       >
         {PAGES.map((p, i) => (
           <View key={p.title} style={[styles.page, { width }]}>
-            {p.icon ? (
+            {p.voice ? (
+              // Not drawn until it is near: the orb is the one costly thing here.
+              page >= i - 1 ? <VoiceStage setup={setup} title={p.title} shown={page === i} /> : null
+            ) : p.icon ? (
               <PageArt index={i} x={x} width={width} icon={p.icon} tint={colors[p.tint]} />
             ) : (
               <Example />
             )}
-            <Text style={styles.title}>{p.title}</Text>
-            <Text style={[type.body, styles.body]}>{p.body}</Text>
-            <View style={styles.points}>
-              {p.points.map((pt) => (
-                <View key={pt} style={styles.point}>
-                  <Icon name="check_circle" size={18} color={colors[p.tint]} />
-                  <Text style={type.dim}>{pt}</Text>
+            {p.voice ? null : (
+              <>
+                <Text style={styles.title}>{p.title}</Text>
+                <Text style={[type.body, styles.body]}>{p.body}</Text>
+                <View style={styles.points}>
+                  {p.points.map((pt) => (
+                    <View key={pt} style={styles.point}>
+                      <Icon name="check_circle" size={18} color={colors[p.tint]} />
+                      <Text style={type.dim}>{pt}</Text>
+                    </View>
+                  ))}
                 </View>
-              ))}
-            </View>
+              </>
+            )}
           </View>
         ))}
       </Animated.ScrollView>
@@ -153,10 +172,14 @@ export default function Welcome() {
       </View>
 
       <Appear index={2} style={{ paddingHorizontal: space.xl }}>
-        <Button
-          title={last ? 'Allow location' : 'Next'}
-          onPress={() => (last ? void allowPlace() : next())}
-        />
+        {onVoice ? (
+          <VoiceActions setup={setup} onDone={next} doneTitle="Next" onSkip={next} />
+        ) : (
+          <Button
+            title={last ? 'Allow location' : 'Next'}
+            onPress={() => (last ? void allowPlace() : next())}
+          />
+        )}
         {last ? (
           <Button
             title="Not now"

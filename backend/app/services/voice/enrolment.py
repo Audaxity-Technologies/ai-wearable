@@ -101,6 +101,9 @@ FAIR_AT = 0.50
 STRONG_AT = 0.62
 
 
+UNREADABLE = "That one did not come through. Please record it again."
+
+
 def clip_problem(samples) -> str | None:  # noqa: ANN001
     """Why this recording cannot be learned from, said to the speaker."""
     size = getattr(samples, "size", 0)
@@ -375,6 +378,11 @@ class VoiceService:
 
     # --- status ---------------------------------------------------------
 
+    async def readiness(self) -> tuple[bool, str]:
+        """For the health page: a model that is here AND can be believed."""
+        ready, detail = await self._driver.readiness()
+        return ready and self._driver.trustworthy, detail
+
     async def status(self, user_id: str) -> VoiceStatus:
         ready, detail = await self._driver.readiness()
         trustworthy = self._driver.trustworthy
@@ -453,11 +461,12 @@ class VoiceService:
                     clip.audio, mime_type=clip.mime_type
                 )
             except Exception as exc:
-                raise ValidationError(
-                    f"A recording could not be processed: {exc}"
-                ) from exc
+                # Named, so only this one is asked for again, and in words
+                # meant for the person; the cause is for the log.
+                log_event(logger, "voice.clip_unreadable", number=number, error=type(exc).__name__)
+                raise ValidationError(f"Recording {number}: {UNREADABLE}") from exc
             if not embedding:
-                raise ValidationError("A recording produced no voiceprint.")
+                raise ValidationError(f"Recording {number}: {UNREADABLE}")
             embeddings.append(embedding)
 
         dims = {len(embedding) for embedding in embeddings}
@@ -528,7 +537,7 @@ class VoiceService:
         try:
             embedding = await self._driver.embed(audio, mime_type=mime_type)
         except Exception as exc:
-            raise ValidationError(f"That could not be processed: {exc}") from exc
+            raise ValidationError(UNREADABLE) from exc
         _, other_below = profile.thresholds(self.default_thresholds)
         similarity = cosine(profile.centroid, embedding)
         if similarity < other_below:

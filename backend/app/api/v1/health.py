@@ -15,6 +15,7 @@ async def health(container: ContainerDep) -> HealthResponse:
     stt_ready, stt_detail = await container.driver.readiness()
     llm_ready, llm_detail = await container.llm.readiness()
     speech_ready, speech_detail = await container.speech_service.readiness()
+    voice_ready, voice_detail = await container.voice_service.readiness()
     settings = container.settings
     storage_ready, storage_detail = True, "json files"
     if container.postgres is not None:
@@ -42,6 +43,8 @@ async def health(container: ContainerDep) -> HealthResponse:
         speech_provider=container.settings.speech_provider,
         speech_ready=speech_ready,
         speech_detail=speech_detail,
+        voice_ready=voice_ready,
+        voice_detail=voice_detail,
         storage=f"{settings.storage_backend}+{settings.vector_backend}",
         storage_ready=storage_ready,
         storage_detail=storage_detail,

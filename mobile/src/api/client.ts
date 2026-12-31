@@ -7,6 +7,7 @@
  */
 
 import { File, UploadType } from 'expo-file-system';
+import { Platform } from 'react-native';
 
 import { lockHeaders, proveItsYou, useLock, type Proof } from '@/store/lock';
 
@@ -140,6 +141,16 @@ function placeParameters(
   if (place.region) fields.place_region = place.region;
   if (place.country) fields.place_country = place.country;
   return fields;
+}
+
+/** A recording as part of a form. React Native reads the file from its uri;
+ *  a browser needs the bytes themselves. */
+async function attach(form: FormData, field: string, uri: string, name: string, mime = 'audio/m4a') {
+  if (Platform.OS === 'web') {
+    form.append(field, await (await fetch(uri)).blob(), name);
+  } else {
+    form.append(field, { uri, name, type: mime } as unknown as Blob);
+  }
 }
 
 export class AudaxityApi {
@@ -858,12 +869,7 @@ export class AudaxityApi {
   ): Promise<VoiceStatus> => {
     const form = new FormData();
     for (const [index, clip] of clips.entries()) {
-      form.append('files', {
-        uri: clip.uri,
-        name: `clip${index}.m4a`,
-        type: clip.mimeType ?? 'audio/m4a',
-        // React Native's FormData takes this shape rather than a Blob.
-      } as unknown as Blob);
+      await attach(form, 'files', clip.uri, `clip${index}.m4a`, clip.mimeType);
     }
     form.append(
       'durations',
@@ -881,7 +887,7 @@ export class AudaxityApi {
   /** One more recording added to the voice already set up. */
   voiceSample = (clip: { uri: string; durationS: number }) => {
     const form = new FormData();
-    form.append('file', { uri: clip.uri, name: 'sample.m4a', type: 'audio/m4a' } as unknown as Blob);
+    await attach(form, 'file', clip.uri, 'sample.m4a');
     form.append('duration', String(clip.durationS));
     return this.request<VoiceStatus>('/voice/sample', { method: 'POST', body: form });
   };

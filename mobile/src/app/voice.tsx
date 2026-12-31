@@ -1,40 +1,55 @@
-/** Setting up your own voice, on a screen of its own (first steps, Help). */
+/** Your own voice: taught here the first time, looked after here later.
+ *  Reached from the first steps, Settings, Help and About you. */
 
 import { useRouter } from 'expo-router';
-import { ScrollView } from 'react-native';
+import { useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useVoiceStatus } from '@/api/hooks';
-import { Button, Screen } from '@/ui/components';
-import { Text } from '@/ui/Text';
-import { space, type } from '@/ui/theme';
+import { Loading, Screen } from '@/ui/components';
+import { space } from '@/ui/theme';
 import { VoiceCard } from '@/ui/VoiceCard';
+import { VoiceActions, VoiceStage } from '@/ui/VoiceStage';
+import { useVoiceSetup } from '@/voice/useVoiceSetup';
 
 export default function VoiceScreen() {
-  const router = useRouter();
   const voice = useVoiceStatus();
-  const enrolled = voice.data?.enrolled === true;
+  // Decided once: finishing the setup ends on "It knows your voice", and does
+  // not swap the screen away under the person.
+  const [first, setFirst] = useState<boolean | null>(null);
+  if (first === null && !voice.isLoading) setFirst(voice.data?.enrolled !== true);
+
+  if (first === null) return <Loading label="Looking for your voice" />;
+  if (first) return <Setup />;
   return (
     <Screen>
-      <ScrollView contentContainerStyle={{ padding: space.lg, gap: space.md }}>
-        <Text style={type.body}>
-          {enrolled && voice.data?.verification_trustworthy
-            ? 'Audaxity knows your voice. What you promise is yours; what others promise is theirs.'
-            : enrolled
-              ? 'Your voice is saved.'
-              : 'Three short recordings, somewhere quiet, holding the phone as you usually do.'}
-        </Text>
+      <ScrollView contentContainerStyle={{ padding: space.lg }}>
         <VoiceCard
           status={voice.data}
           loading={voice.isLoading}
           onChanged={() => void voice.refetch()}
         />
-        {enrolled ? (
-          <Button
-            title="Done"
-            onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-          />
-        ) : null}
       </ScrollView>
+    </Screen>
+  );
+}
+
+function Setup() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const setup = useVoiceSetup();
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  return (
+    <Screen>
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: space.xl }}
+      >
+        <VoiceStage setup={setup} title="Teach it your voice" />
+      </ScrollView>
+      <View style={{ paddingHorizontal: space.xl, paddingBottom: insets.bottom + space.lg }}>
+        <VoiceActions setup={setup} onDone={leave} doneTitle="Done" onSkip={leave} />
+      </View>
     </Screen>
   );
 }
