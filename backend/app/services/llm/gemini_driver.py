@@ -17,6 +17,9 @@ from app.services.llm.base import EXTRACTION_SEED, LLMResponse
 logger = get_logger(__name__)
 
 RETRYABLE_STATUS = frozenset({408, 429, 500, 502, 503, 504})
+#: Longest wait for a short text, and how much text earns a second more.
+SHORT_WAIT_S = 45.0
+CHARS_PER_SECOND = 400
 
 
 class GeminiLLMDriver:
@@ -37,6 +40,15 @@ class GeminiLLMDriver:
         self._timeout_s = timeout_s
         # Test seam; see the Groq transcription driver for the rationale.
         self._transport = transport
+
+    def _patience(self, chars: int) -> float:
+        """How long to wait for an answer about this much text.
+
+        A model that is overloaded does not say so, it goes quiet: a talk of
+        twelve words once waited the full three minutes before the next model
+        was asked. An hour of talk may honestly need them.
+        """
+        return min(self._timeout_s, SHORT_WAIT_S + chars / CHARS_PER_SECOND)
 
     async def complete_json(
         self,
@@ -62,9 +74,10 @@ class GeminiLLMDriver:
             },
         }
 
+        wait = self._patience(len(user))
         try:
             async with httpx.AsyncClient(
-                timeout=self._timeout_s, transport=self._transport
+                timeout=wait, transport=self._transport
             ) as client:
                 response = await client.post(
                     f"{self._base_url}/models/{self._model}:generateContent",
@@ -74,7 +87,7 @@ class GeminiLLMDriver:
                     json=payload,
                 )
         except httpx.TimeoutException as exc:
-            raise LLMError(f"Gemini timed out after {self._timeout_s}s") from exc
+            raise LLMError(f"Gemini timed out after {wait:.0f}s") from exc
         except httpx.HTTPError as exc:
             raise LLMError(f"Gemini request failed: {exc}") from exc
 
