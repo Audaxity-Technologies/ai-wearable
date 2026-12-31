@@ -8,7 +8,7 @@ import json
 
 import pytest
 
-from app.models.actions import ActionStatus, ActionType
+from app.models.actions import Action, ActionStatus, ActionType
 from app.models.analysis import (
     AnalysisItem,
     ConversationAnalysis,
@@ -173,6 +173,23 @@ async def test_analysing_a_talk_again_does_not_draft_it_again(container, llm, se
     calls = len(llm.calls)
     assert await draft(container, llm, session, reply()) == []
     assert len(llm.calls) == calls
+
+
+async def test_a_message_written_meanwhile_is_the_only_one(container, llm, session, monkeypatch):
+    """The user asked to move it while "I'll see you then" was being drafted."""
+    service = container.pipeline._follow_ups  # noqa: SLF001
+    ask = service._ask  # noqa: SLF001
+
+    async def slowly(prompt, session_id):
+        await container.actions_repo.put(Action(
+            user_id="u1", type=ActionType.MESSAGE, title="Message to Rahul", reason="r",
+            payload={"to": "Rahul"}, source_session_id="s1", source_quote="",
+        ))
+        return await ask(prompt, session_id)
+
+    monkeypatch.setattr(service, "_ask", slowly)
+    assert await draft(container, llm, session, reply()) == []
+    assert len(await container.actions_repo.list(user_id="u1")) == 1
 
 
 async def test_a_conversation_deleted_meanwhile_leaves_no_message(container, llm, session):

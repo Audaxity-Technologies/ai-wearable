@@ -24,6 +24,7 @@ from app.models.people import Person, is_name
 from app.models.tasks import Task
 from app.models.users import User
 from app.repositories.base import Repository
+from app.services.actions import action_dedupe_key
 from app.services.people import PersonService
 from app.services.query import Language, language_of
 
@@ -125,18 +126,31 @@ class AnotherTimeService:
         if name:
             payload["to"] = name
 
+        reason = f"You asked for this: “{item.title}” overlaps something else."
         key = f"another-time:{root}:{was[0].isoformat()}T{was[1]:%H:%M}"
-        waiting = next(
-            (
-                a for a in await self._actions.list(user_id=user_id)
-                if a.dedupe_key == key and a.status is ActionStatus.PROPOSED
-            ),
-            None,
-        )
+        open_ones = [
+            a for a in await self._actions.list(user_id=user_id)
+            if a.type is ActionType.MESSAGE and a.status is ActionStatus.PROPOSED
+        ]
+        waiting = next((a for a in open_ones if a.dedupe_key == key), None)
+        if waiting is None and name:
+            # The follow-up saying "see you at four" becomes this one: two
+            # messages that disagree is worse than none. Only when it is about
+            # nothing else, and not once the user has made it theirs.
+            follow_up = action_dedupe_key(ActionType.MESSAGE, item.title, name)
+            waiting = next(
+                (
+                    a for a in open_ones
+                    if a.dedupe_key == follow_up and not a.edited
+                    and a.source_session_id == session_id
+                    and a.reason == f"To put in writing: {item.title}."
+                ),
+                None,
+            )
         if waiting is not None:
             if waiting.edited:
                 return waiting  # Their words now.
-            waiting.payload = payload
+            waiting.payload, waiting.dedupe_key, waiting.reason = payload, key, reason
             waiting.touch()
             return await self._actions.put(waiting)
         log_event(logger, "another_time.drafted", user_id=user_id, named=bool(name))
@@ -145,7 +159,7 @@ class AnotherTimeService:
                 user_id=user_id,
                 type=ActionType.MESSAGE,
                 title=f"Message to {name}" if name else "Message to suggest another time",
-                reason=f"You asked for this: “{item.title}” overlaps something else.",
+                reason=reason,
                 payload=payload,
                 source_session_id=session_id,
                 source_quote=quote,

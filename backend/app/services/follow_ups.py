@@ -239,11 +239,7 @@ class FollowUpService:
         if not others:
             return []
 
-        existing = [
-            a
-            for a in await self._actions.list(user_id=session.user_id)
-            if a.type is ActionType.MESSAGE
-        ]
+        existing = await self._messages(session.user_id)
         if any(a.source_session_id == session.id for a in existing):
             return []  # Analysed again; it was drafted the first time.
 
@@ -284,6 +280,10 @@ class FollowUpService:
         # not come back as a message quoting it.
         if proposed and await self._sessions.get(session.id) is None:
             return []
+        # Nor may "see you at four" join a message, written meanwhile, that
+        # asks to move the four o'clock. Seen on a phone, 2026-12-31.
+        if any(a.source_session_id == session.id for a in await self._messages(session.user_id)):
+            return []
         for action in proposed.values():
             await self._actions.put(action)
         log_event(
@@ -295,6 +295,11 @@ class FollowUpService:
             provider=provider,
         )
         return list(proposed.values())
+
+    async def _messages(self, user_id: str) -> list[Action]:
+        return [
+            a for a in await self._actions.list(user_id=user_id) if a.type is ActionType.MESSAGE
+        ]
 
     async def _ask(self, prompt: str, session_id: str) -> tuple[list[RawDraft], str]:
         response = await self._driver.complete_json(system=SYSTEM_PROMPT, user=prompt)

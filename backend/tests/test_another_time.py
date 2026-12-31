@@ -11,6 +11,7 @@ from app.models.analysis import ConversationAnalysis, DateResolution, Participan
 from app.models.domain import Session
 from app.models.tasks import Task
 from app.models.users import User
+from app.services.actions import action_dedupe_key
 from app.services.another_time import write
 from app.services.query import Language
 
@@ -102,6 +103,28 @@ async def test_nothing_moves_and_a_second_tap_makes_no_second_message(client, co
     assert (await ask(client, action_id=item.id))["payload"]["message"] == "Hey, 6?"
     # The task and the action made from it are one thing to move.
     assert len(await container.actions_repo.list(user_id="dev-user")) == 2
+
+
+@pytest.mark.parametrize(
+    ("reason", "edited", "left"),
+    [
+        ("To put in writing: Design review.", False, 1),
+        ("To put in writing: Design review; Send the deck.", False, 2),  # says more than that
+        ("To put in writing: Design review.", True, 2),  # theirs now
+    ],
+)
+async def test_the_follow_up_does_not_say_the_opposite(client, container, reason, edited, left) -> None:
+    await talk(container, ("Priya", True))
+    item = await waiting(container)
+    await waiting(
+        container, "Message to Priya", type=ActionType.MESSAGE, reason=reason, edited=edited,
+        payload={"to": "Priya", "message": "Hi Priya, see you at four."},
+        dedupe_key=action_dedupe_key(ActionType.MESSAGE, "Design review", "Priya"),
+    )
+    draft = await ask(client, action_id=item.id)
+    assert "Could we do" in draft["payload"]["message"]
+    messages = [a for a in await container.actions_repo.list(user_id="dev-user") if a.type is ActionType.MESSAGE]
+    assert len(messages) == left
 
 
 async def test_a_task_can_be_the_one_to_move(client, container) -> None:
