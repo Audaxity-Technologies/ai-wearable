@@ -33,6 +33,15 @@ worth handing over, judgement is not.
       draft per late promise, once ever, at most two a day, before the brief
 - [ ] Approving does it: an alarm in the clock app, an entry in the phone's
       calendar. Built 2026-12-17, not yet tried on a real phone
+- [ ] The plan: a day-by-day page in Tasks with the phone's calendar, timed tasks
+      and the gaps between them. Tasks can be added by hand, with a length, and a
+      reminder that overlaps something says so before it is approved and offers
+      other times for either one. It warns and never refuses. "Am I free
+      Thursday at 4?" is answered aloud and in Ask, a new plan that lands on an
+      old one is said right after the talk, and it can draft the message asking
+      the other person to move. The calendar is read on the phone: only free or
+      taken hours are sent, to answer aloud, never what an entry is called.
+      Built 2026-12-31, not yet tried on a real phone
 - [ ] WhatsApp or the mail app opened with the message written. Built the same
       day, same caveat. The user still picks the person and presses send:
       sending for them needs the WhatsApp Business API, or a decision not to
