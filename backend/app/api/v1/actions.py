@@ -5,12 +5,13 @@
 
 from __future__ import annotations
 
+import datetime as dt
 from typing import Annotated
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from app.api.deps import ApprovalServiceDep, CurrentUserId
+from app.api.deps import ApprovalServiceDep, ContainerDep, CurrentUserId
 from app.models.actions import ActionStatus
 from app.models.dto import (
     ActionList,
@@ -85,6 +86,45 @@ async def claim_action(
     action_id: str, body: ClaimRequest, user_id: CurrentUserId, service: ApprovalServiceDep
 ) -> Claimed:
     return Claimed(yours=await service.claim(action_id, user_id=user_id, again=body.again))
+
+
+class OtherTime(BaseModel):
+    date: dt.date
+    time: dt.time
+
+
+class AnotherTimeRequest(BaseModel):
+    """What to move, and where to. One of the two ids."""
+
+    action_id: str | None = None
+    task_id: str | None = None
+    times: list[OtherTime] = Field(min_length=1, max_length=2)
+
+    @model_validator(mode="after")
+    def one_thing(self) -> AnotherTimeRequest:
+        if (self.action_id is None) == (self.task_id is None):
+            raise ValueError("Give an action_id or a task_id.")
+        return self
+
+
+@router.post(
+    "/another-time",
+    response_model=ActionResponse,
+    summary="Draft a message asking to move something. Sends and moves nothing.",
+)
+async def another_time(
+    body: AnotherTimeRequest, user_id: CurrentUserId, container: ContainerDep
+) -> ActionResponse:
+    """The draft waits in Approvals. Asked again, the same one is refreshed,
+    unless the user has already rewritten it."""
+    return ActionResponse.from_domain(
+        await container.another_time_service.draft(
+            user_id,
+            action_id=body.action_id,
+            task_id=body.task_id,
+            times=[(when.date, when.time) for when in body.times],
+        )
+    )
 
 
 class CarriedRequest(BaseModel):

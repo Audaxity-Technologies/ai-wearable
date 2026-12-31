@@ -53,6 +53,7 @@ from app.services.google import GoogleOAuthService
 from app.services.feedback import FeedbackService
 from app.services.follow_ups import FollowUpService
 from app.services.graph import GraphService
+from app.services.another_time import AnotherTimeService
 from app.services.chasing import ChasingService
 from app.services.notices import Notice, NoticeService
 from app.services.memory import MemoryService
@@ -140,6 +141,7 @@ class Container:
     action_engine: ActionEngine
     notice_service: NoticeService
     chasing_service: ChasingService
+    another_time_service: AnotherTimeService
     feedback_service: FeedbackService
     approval_service: ApprovalService
     retrieval_service: RetrievalService
@@ -420,6 +422,14 @@ def build_container(
     notice_service = NoticeService(
         notices=repo("notices", Notice), sessions=sessions_repo
     )
+    another_time_service = AnotherTimeService(
+        actions=actions_repo,
+        tasks=tasks_repo,
+        sessions=sessions_repo,
+        analyses=analyses_repo,
+        users=users_repo,
+        people=person_service,
+    )
     chasing_service = ChasingService(
         tasks=tasks_repo,
         actions=actions_repo,
@@ -521,6 +531,7 @@ def build_container(
         action_engine=action_engine,
         notice_service=notice_service,
         chasing_service=chasing_service,
+        another_time_service=another_time_service,
         live_service=live_service,
         feedback_service=feedback_service,
         approval_service=approval_service,
