@@ -14,12 +14,13 @@
  */
 
 import * as Notifications from 'expo-notifications';
-import { PermissionsAndroid, Platform } from 'react-native';
+import { Platform } from 'react-native';
 
 import { phone } from '@/../modules/phone-actions';
-import type { ActionResponse, TaskResponse } from '@/api/types';
+import type { TaskResponse } from '@/api/types';
 import { alarmTimeFrom, describeOutcome, setAlarm } from './alarm';
 import { clockCanRepresent } from './alarmDate';
+import { addToCalendar } from './calendar';
 import { asSaid, asStored, instantOf } from './when';
 
 export const MORNING = { hour: 9, minute: 0 };
@@ -32,7 +33,13 @@ export function dayLabel(date: string): string {
   });
 }
 
-async function ring(action: ActionResponse, at: Date): Promise<boolean> {
+/** What a scheduled reminder is about, so it can follow a task that moves. */
+export const aboutTask = (taskId: string) => ({ kind: 'task_due', route: '/tasks', taskId });
+
+export async function ring(
+  it: { id: string; title: string; taskId?: string | null },
+  at: Date,
+): Promise<boolean> {
   if (Platform.OS === 'web') return false;
   try {
     const allowed =
@@ -53,12 +60,12 @@ async function ring(action: ActionResponse, at: Date): Promise<boolean> {
       });
     }
     await Notifications.scheduleNotificationAsync({
-      identifier: `action-${action.id}`,
+      identifier: `action-${it.id}`,
       content: {
-        title: action.title,
+        title: it.title,
         body: 'You asked to be reminded.',
         sound: 'default',
-        data: { kind: 'task_due', route: '/tasks' },
+        data: it.taskId ? aboutTask(it.taskId) : { kind: 'task_due', route: '/tasks' },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -73,35 +80,18 @@ async function ring(action: ActionResponse, at: Date): Promise<boolean> {
   }
 }
 
-async function addToCalendar(
-  entry: { title: string; quote?: string; tz?: string },
-  at: Date,
-): Promise<string> {
-  if (!phone) return 'Not added to a calendar: this build cannot do that here.';
-  const { READ_CALENDAR, WRITE_CALENDAR } = PermissionsAndroid.PERMISSIONS;
-  const answer = await PermissionsAndroid.requestMultiple([READ_CALENDAR, WRITE_CALENDAR]);
-  if (answer[WRITE_CALENDAR] !== 'granted' || answer[READ_CALENDAR] !== 'granted') {
-    return 'Not added to your calendar: the calendar permission is off.';
-  }
-  try {
-    const name = await phone.addCalendarEvent(
-      entry.title,
-      at.getTime(),
-      at.getTime() + 60 * 60 * 1000,
-      entry.tz || Intl.DateTimeFormat().resolvedOptions().timeZone,
-      `${entry.quote ? `“${entry.quote}”\n\n` : ''}From Audaxity.`,
-      10,
-    );
-    return name
-      ? `Added to your calendar (${name}).`
-      : 'Not added: there is no calendar on this phone.';
-  } catch (error) {
-    return `Not added to your calendar: ${String(error)}`;
-  }
+/** An approved action, or a task the user just typed in. */
+export interface Carryable {
+  id: string;
+  title: string;
+  source_quote?: string;
+  payload: Record<string, string>;
+  task_id?: string | null;
+  minutes?: number | null;
 }
 
 export async function carryOut(
-  action: ActionResponse,
+  action: Carryable,
   want: { alarm: boolean; calendar: boolean },
 ): Promise<string[]> {
   const { date, tz } = action.payload;
@@ -117,7 +107,9 @@ export async function carryOut(
   // First, because it may ask permission, and setting an alarm can bring
   // the clock app to the front and hide the question.
   if (want.calendar && time) {
-    const entry = { title: action.title, quote: action.source_quote, tz };
+    const entry = {
+      title: action.title, quote: action.source_quote, tz, taskId: action.task_id, minutes: action.minutes,
+    };
     done.push(await addToCalendar(entry, at));
   }
   if (want.alarm) {
@@ -131,7 +123,7 @@ export async function carryOut(
       );
     } else {
       done.push(
-        (await ring(action, at))
+        (await ring({ id: action.id, title: action.title, taskId: action.task_id }, at))
           ? `Audaxity will remind you on ${when}.`
           : 'No reminder was set: allow notifications for Audaxity first.',
       );
@@ -158,5 +150,10 @@ export function calendarSlot(task: TaskResponse, now = new Date()): CalendarSlot
 
 /** Says what happened, including when nothing did. */
 export function addTaskToCalendar(task: TaskResponse, slot: CalendarSlot): Promise<string> {
-  return addToCalendar({ title: task.title, quote: task.source_quotes[0], tz: task.tz }, slot.at);
+  return addToCalendar(
+    {
+      title: task.title, quote: task.source_quotes[0], tz: task.tz, taskId: task.id, minutes: task.duration_min,
+    },
+    slot.at,
+  );
 }

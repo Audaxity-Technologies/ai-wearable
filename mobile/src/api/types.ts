@@ -5,6 +5,8 @@
  * them would add a translation layer whose only job is to drift.
  */
 
+import type { PlanAsk } from '@/plan/say';
+
 export type SessionStatus =
   | 'open'
   | 'queued'
@@ -239,6 +241,19 @@ export interface TaskResponse {
   side?: 'mine' | 'shared' | 'theirs' | 'unattributed';
   /** Whose words it came from, when that was heard. `self` is the user. */
   said_by?: string | null;
+  /** Minutes, when the user said how long. Absent from an older server. */
+  duration_min?: number | null;
+  by_hand?: boolean;
+}
+
+/** A task typed in by the user. `id` makes pressing Add twice add one. */
+export interface NewTask {
+  id: string;
+  title: string;
+  tz: string;
+  due_date?: string;
+  due_time?: string;
+  duration_min?: number;
 }
 
 export type ActionType = 'reminder' | 'calendar_event' | 'task' | 'email_draft' | 'message';
@@ -346,6 +361,9 @@ export interface AskResult {
   /** The answer cut at sentences into parts of at most 200 characters,
    *  each spoken by one POST /speech. */
   speech_parts?: string[];
+  /** "Am I free Thursday at 4?": the server says which time was meant and the
+   *  phone, which has the calendar, writes the answer (`plan/look.ts`). */
+  plan?: PlanAsk | null;
 }
 
 /** A question asked aloud: what was heard, and the answer. */

@@ -73,7 +73,13 @@ test('nothing is left to press once the talk is over', () => {
 });
 
 test('the opening message carries the proof only when there is one', () => {
-  assert.deepEqual(JSON.parse(opening('t', null)), { token: 't', can: ['approvals'] });
+  assert.deepEqual(JSON.parse(opening('t', null)), { token: 't', can: ['approvals', 'plan'] });
   assert.deepEqual(JSON.parse(opening('t', 'u', 'approvals')),
-    { token: 't', unlock: 'u', can: ['approvals'], about: 'approvals' });
+    { token: 't', unlock: 'u', can: ['approvals', 'plan'], about: 'approvals' });
+});
+
+test('asking about a day leaves a way to open it; a look before setting something does not', () => {
+  const about = { type: 'plan', id: '1', date: '2030-01-14', days: 1, time: '16:00', minutes: null };
+  assert.equal(step(EMPTY, about).day, '2030-01-14');
+  assert.equal(step(EMPTY, { ...about, title: 'Dentist' }).day, null);
 });

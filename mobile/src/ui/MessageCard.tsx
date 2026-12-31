@@ -34,7 +34,7 @@ export function MessageCard({
 }) {
   const edit = useEditAction();
   const [text, setText] = useState(action.payload.message ?? '');
-  const to = action.payload.to ?? 'them';
+  const to = action.payload.to ?? 'them'; // Nobody named: a message to suggest another time.
   const [asking, setAsking] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

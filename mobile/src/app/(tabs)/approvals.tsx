@@ -7,6 +7,7 @@
  * screen sends.
  */
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
@@ -19,6 +20,7 @@ import {
   usePendingActions,
   useRejectAction,
   useGoogleStatus,
+  useTasks,
 } from '@/api/hooks';
 import type { ActionResponse } from '@/api/types';
 import { Button, Card, EmptyState, ErrorBanner, Loading, PageHeader, Row, Screen } from '@/ui/components';
@@ -37,6 +39,8 @@ export default function ApprovalsScreen() {
   const approve = useApproveAction();
   const reject = useRejectAction();
   const router = useRouter();
+  const queries = useQueryClient();
+  const tasks = useTasks('pending');
   const [working, setWorking] = useState<string | null>(null);
 
   const [problem, setProblem] = useState<string | null>(null);
@@ -58,7 +62,10 @@ export default function ApprovalsScreen() {
         setProblem(result.execution_result ?? 'That could not be completed.');
         return;
       }
-      const done = want ? await carryOut(result, want) : [];
+      // How long it takes is kept on the task behind it, when that was said.
+      const minutes = tasks.data?.find((t) => t.id === action.task_id)?.duration_min;
+      const done = want ? await carryOut({ ...result, minutes }, want) : [];
+      if (want?.calendar) void queries.invalidateQueries({ queryKey: ['calendar'] });
       setNotice({ title: action.title, lines: done.length > 0 ? done : ['Approved.'] });
     } catch (error) {
       setProblem(String(error));

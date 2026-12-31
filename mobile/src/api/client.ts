@@ -20,6 +20,7 @@ import type {
   ChatRequest,
   ChatThread,
   ActionResponse,
+  ActionStatus,
   ActionType,
   AnalysisResponse,
   AskResult,
@@ -52,6 +53,7 @@ import type {
   PeopleList,
   PersonSummary,
   SessionSummary,
+  NewTask,
   TaskResponse,
   TaskStatus,
   TranscriptResponse,
@@ -923,6 +925,13 @@ export class AudaxityApi {
       overdue: overdue || undefined,
     });
 
+  createTask = (task: NewTask) =>
+    this.request<TaskResponse>('/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(task),
+    });
+
   updateTask = (id: string, patch: Record<string, unknown>) =>
     this.request<TaskResponse>(`/tasks/${id}`, {
       method: 'PATCH',
@@ -938,10 +947,19 @@ export class AudaxityApi {
       needs_clarification_count: number;
     }>('/actions/pending');
 
-  listActions = () =>
-    this.request<{ actions: ActionResponse[]; total: number }>(
-      '/actions',
-    );
+  listActions = (status?: ActionStatus) =>
+    this.request<{ actions: ActionResponse[]; total: number }>('/actions', {}, { status });
+
+  /** A message asking to move something, for the user to read and send. */
+  askAnotherTime = (
+    what: { action_id: string } | { task_id: string },
+    times: { date: string; time: string }[],
+  ) =>
+    this.request<ActionResponse>('/actions/another-time', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...what, times }),
+    });
 
   /** Approved out loud, and for this phone to set. */
   toCarryOut = async () =>
@@ -1009,7 +1027,7 @@ export class AudaxityApi {
     this.request<AskResult>('/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, tz, limit: 8 }),
+      body: JSON.stringify({ question, tz, limit: 8, can: ['plan'] }),
     });
 
   /** Ask aloud. The clip is transcribed and answered on the server, then
@@ -1022,6 +1040,7 @@ export class AudaxityApi {
       type: mimeType,
     } as unknown as Blob);
     form.append('tz', tz);
+    form.append('can', 'plan');
     return this.request<VoiceAskResult>('/ask/voice', {
       method: 'POST',
       body: form,

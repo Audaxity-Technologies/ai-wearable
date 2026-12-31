@@ -98,3 +98,24 @@ export function instantOf(date: string, time: string, tz?: string): Date | null 
     return new Date(y, mo - 1, d, h, mi);
   }
 }
+
+/** The other way round: what a wall clock in that zone says at an instant. */
+export function wallClock(at: number, tz?: string): { date: string; time: string } {
+  const local = new Date(at);
+  const here = {
+    date: localDate(local),
+    time: asStored({ hour: local.getHours(), minute: local.getMinutes() }),
+  };
+  if (!tz) return here;
+  try {
+    const p = Object.fromEntries(
+      new Intl.DateTimeFormat('en-GB', {
+        timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+      }).formatToParts(local).map((x) => [x.type, x.value]),
+    );
+    return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` };
+  } catch {
+    return here;
+  }
+}

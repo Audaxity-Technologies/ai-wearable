@@ -373,6 +373,7 @@ export default function RootLayout() {
               name="brief/[id]"
               options={{ title: 'Before you meet' }}
             />
+            <Stack.Screen name="plan-item" options={{ title: 'Plan' }} />
             <Stack.Screen name="save" options={{ title: 'Save this' }} />
             <Stack.Screen name="import" options={{ title: 'Add a call' }} />
             <Stack.Screen name="calls" options={{ title: 'Phone calls' }} />

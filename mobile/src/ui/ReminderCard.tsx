@@ -17,10 +17,14 @@ import {
   instantOf,
   nextDateFor,
   readings,
+  wallClock,
   type ClockTime,
 } from '@/actions/when';
 import { useEditAction } from '@/api/hooks';
 import type { ActionResponse } from '@/api/types';
+import { ClashNote } from '@/plan/ClashNote';
+import { clashesWith, endOf } from '@/plan/plan';
+import { useAskAnotherTime, useMoveOther, usePlan } from '@/plan/usePlan';
 import { ActionHead, ConfirmDrop, Why } from './actionCard';
 import { Button, Card, ErrorBanner, Row } from './components';
 import { DatePrompt } from './DatePrompt';
@@ -115,6 +119,18 @@ export function ReminderCard({
   // into nothing.
   const ends = date ? instantOf(date, unsettled ? '23:59' : asStored(clock ?? MORNING), action.payload.tz) : null;
   const past = !!ends && ends.getTime() < now;
+
+  // Said before the yes, not found out after it.
+  const settled = !!date && !!clock && !unsettled && !past && !!ends;
+  const start = settled ? ends.getTime() : 0;
+  const plan = usePlan(settled ? wallClock(start).date : addDays(0), 9, settled);
+  const other = useMoveOther();
+  const message = useAskAnotherTime();
+  const behind = plan.tasks.data?.find((t) => t.id === action.task_id);
+  const wanted = { start, ...endOf(start, behind?.duration_min), key: behind ? `task-${behind.id}` : undefined };
+  const clashes = settled
+    ? clashesWith({ ...wanted, title: action.title, taskId: action.task_id }, plan.entries)
+    : [];
 
   async function set(nextDate: string, nextTime?: string) {
     try {
@@ -215,6 +231,36 @@ export function ReminderCard({
         <Button title="Pick a time" onPress={() => setPicking(true)} style={{ marginTop: space.md }} />
       ) : null}
 
+      {settled && !picking ? (
+        <ClashNote
+          wanted={wanted}
+          clashes={clashes}
+          entries={plan.entries}
+          busy={edit.isPending || other.busy || message.busy || busy}
+          onMove={(at) => {
+            const to = wallClock(at, action.payload.tz);
+            void set(to.date, to.time);
+          }}
+          onMoveOther={(entry, at) => void other.moveOther(entry, at)}
+          onAsk={
+            action.source_session_id
+              ? (times) => message.askTo({ what: { action_id: action.id }, times, tz: action.payload.tz })
+              : undefined
+          }
+          onAskOther={(entry, times) =>
+            message.askTo({ what: { task_id: entry.task!.id }, times, tz: entry.task!.tz })
+          }
+          drafted={message.drafted}
+        />
+      ) : null}
+      {other.error || message.error ? (
+        <ErrorBanner message={String(other.error ?? message.error)} />
+      ) : null}
+      {other.said.map((line) => (
+        <Text key={line} accessibilityLiveRegion="polite" style={[type.dim, { marginTop: space.sm }]}>
+          {line}
+        </Text>
+      ))}
 
       {date && !unsettled && !picking && !past ? (
         <Row style={{ marginTop: space.md, flexWrap: 'wrap' }}>
@@ -260,7 +306,7 @@ export function ReminderCard({
             style={{ flex: 1 }}
           />
           <Button
-            title="Approve"
+            title={clashes.length > 0 && !picking ? 'Keep both' : 'Approve'}
             onPress={() => onApprove({ alarm, calendar: calendar && !calendarIsGoogle })}
             loading={busy}
             // Approving without a day would record it and do nothing.

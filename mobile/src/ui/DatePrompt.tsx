@@ -1,7 +1,7 @@
 /**
  * Pick a day and a time, without typing.
  *
- * Days are chips for the coming two weeks. The time is a clock face: tap the
+ * Days are chips for the coming two months. The time is a clock face: tap the
  * hour, then the minute, then am or pm. When the words named an hour but not
  * which half of the day, both readings sit at the top as one tap.
  */
@@ -23,7 +23,10 @@ function dayName(days: number): string {
   if (days === 1) return 'Tomorrow';
   const at = new Date();
   at.setDate(at.getDate() + days);
-  return at.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric' });
+  // Past this week a bare number could be either month.
+  return at.toLocaleDateString('en-IN', {
+    weekday: 'short', day: 'numeric', ...(days > 6 ? { month: 'short' } : {}),
+  });
 }
 
 function Chip({ label, on, onPress }: { label: string; on: boolean; onPress: () => void }) {
@@ -145,7 +148,7 @@ export function DatePrompt({
     return match ? { hour: Number(match[1]), minute: Number(match[2]) } : null;
   });
 
-  const days = Array.from({ length: 14 }, (_, i) => ({ label: dayName(i), value: addDays(i) }));
+  const days = Array.from({ length: 60 }, (_, i) => ({ label: dayName(i), value: addDays(i) }));
 
   return (
     <View style={styles.sheet}>

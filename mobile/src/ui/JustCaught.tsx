@@ -11,6 +11,9 @@ import { useRouter } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
 import { useAnalysis, usePendingActions, useSession } from '@/api/hooks';
+import { addDays } from '@/actions/when';
+import { firstClash, spanSaid, timeSaid } from '@/plan/plan';
+import { usePlan } from '@/plan/usePlan';
 import { Button } from './components';
 import { Icon } from './Icon';
 import { Text } from './Text';
@@ -39,9 +42,14 @@ export function JustCaught({ sessionId }: { sessionId: string }) {
     decisions ? plural(decisions, 'decision', 'decisions') : null,
     notes ? plural(notes, 'topic of notes', 'topics of notes') : null,
   ].filter(Boolean);
-  const followUps = (pending.data?.actions ?? []).filter(
+  const waiting = (pending.data?.actions ?? []).filter(
     (action) => action.source_session_id === sessionId,
-  ).length;
+  );
+  const followUps = waiting.length;
+  // Two weeks: what a talk plans is nearly always closer than that.
+  const timed = waiting.some((action) => action.payload.time);
+  const plan = usePlan(addDays(0), 14, timed);
+  const clash = timed ? firstClash(waiting, plan.entries) : null;
 
   let title = 'Processing your conversation';
   let detail = 'Transcribing, then finding tasks, promises and notes.';
@@ -67,6 +75,15 @@ export function JustCaught({ sessionId }: { sessionId: string }) {
         </Text>
       </View>
       <Text style={[type.dim, { color: alpha(colors.onPastel, 0.75) }]}>{detail}</Text>
+      {done && clash ? (
+        <View style={styles.clash}>
+          <Icon name="event_busy" size={18} color={colors.onPastel} />
+          <Text style={styles.clashText}>
+            “{clash.action.title}” overlaps “{clash.other.title}”,{' '}
+            {clash.other.guessed ? timeSaid(clash.other.start) : spanSaid(clash.other)}. Nothing is set yet.
+          </Text>
+        </View>
+      ) : null}
       {done && followUps > 0 ? (
         <Button
           title={followUps === 1 ? 'Review the follow-up' : `Review ${followUps} follow-ups`}
@@ -88,6 +105,8 @@ const styles = themed(() =>
   StyleSheet.create({
     card: { backgroundColor: colors.sky, borderRadius: radius.lg, padding: space.lg, gap: space.xs },
     head: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+    clash: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
+    clashText: { flex: 1, color: colors.onPastel, fontSize: 14, lineHeight: 20, fontWeight: '600' },
     title: { flex: 1, color: colors.onPastel, fontSize: 17, fontWeight: '600' },
   }),
 );

@@ -61,6 +61,19 @@ const TOPICS: {
     href: '/tasks',
   },
   {
+    icon: 'calendar_month',
+    tint: 'sky',
+    title: 'See your day, and where the gaps are',
+    steps: [
+      'Tasks, then Plan, lays your calendar and tasks along each day. Tap a gap to put something in it.',
+      'A gap means nothing is booked that Audaxity knows of. What is in your calendar stays on this phone. If you ask aloud, only the busy times are used to answer, never the names.',
+      'Ask or Talk: “Am I free Thursday at 4?” answers from the same plan, in English or Hindi.',
+      'If a new reminder overlaps something, it says so before you approve, and offers other times. It can also write the message asking someone to move it. You send it.',
+    ],
+    action: 'Open the plan',
+    href: '/tasks?view=plan',
+  },
+  {
     icon: 'auto_awesome',
     tint: 'pink',
     title: 'Ask about anything you said',

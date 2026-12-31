@@ -4,14 +4,17 @@
  * The list is grouped by what needs you first: late things, then things the
  * app could not settle on its own (whose promise, or which day), then the
  * rest. Every task keeps the words it came from one tap away.
+ *
+ * Plan is the same tasks laid along the days, with the phone's calendar.
  */
 
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { useTasks } from '@/api/hooks';
 import type { TaskResponse } from '@/api/types';
+import { PlanView } from '@/plan/PlanView';
 import {
   EmptyState,
   ErrorBanner,
@@ -20,12 +23,13 @@ import {
   Screen,
   Segmented,
 } from '@/ui/components';
-import { Appear } from '@/ui/motion';
+import { Icon } from '@/ui/Icon';
+import { Appear, Tap } from '@/ui/motion';
 import { TaskCard } from '@/ui/TaskCard';
 import { Text } from '@/ui/Text';
 import { colors, space, type, themed } from '@/ui/theme';
 
-type Filter = 'mine' | 'others' | 'done';
+type Filter = 'mine' | 'plan' | 'others' | 'done';
 
 /** Said by the server; an older one says nothing, and all were yours. */
 const sideOf = (task: TaskResponse) => task.side ?? 'mine';
@@ -35,7 +39,16 @@ const nameOf = (task: TaskResponse) =>
 
 export default function TasksScreen() {
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>('mine');
+  const { view, date } = useLocalSearchParams<{ view?: string; date?: string }>();
+  const [filter, setFilter] = useState<Filter>(view === 'plan' ? 'plan' : 'mine');
+  // This tab stays mounted, so a link to a day has to be noticed later too.
+  const arrival = `${view ?? ''}|${date ?? ''}`;
+  const [seen, setSeen] = useState(arrival);
+  if (arrival !== seen) {
+    setSeen(arrival);
+    if (view === 'plan') setFilter('plan');
+  }
+  const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined;
   const done = filter === 'done';
   const tasks = useTasks(done ? 'done' : 'pending');
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -77,6 +90,8 @@ export default function TasksScreen() {
 
   const summary = tasks.isLoading
     ? 'Loading…'
+    : filter === 'plan'
+      ? 'What is on, and when nothing is'
     : done
       ? `${data.length} finished`
       : others
@@ -97,7 +112,20 @@ export default function TasksScreen() {
 
   return (
     <Screen>
-      <PageHeader title="Tasks" subtitle={summary} />
+      <PageHeader
+        title="Tasks"
+        subtitle={summary}
+        right={
+          <Tap
+            accessibilityRole="button"
+            accessibilityLabel="Add a task"
+            onPress={() => router.push('/plan-item')}
+            style={styles.add}
+          >
+            <Icon name="add" size={24} color={colors.onInk} />
+          </Tap>
+        }
+      />
       <View style={styles.bar}>
         <Segmented
           value={filter}
@@ -107,13 +135,16 @@ export default function TasksScreen() {
           }}
           options={[
             { value: 'mine', label: 'Mine' },
+            { value: 'plan', label: 'Plan' },
             { value: 'others', label: 'Others', count: theirs.length },
             { value: 'done', label: 'Done' },
           ]}
         />
       </View>
 
-      {tasks.isLoading ? (
+      {filter === 'plan' ? (
+        <PlanView key={day ?? 'today'} day={day} />
+      ) : tasks.isLoading ? (
         <Loading />
       ) : (
         <ScrollView
@@ -181,6 +212,14 @@ export default function TasksScreen() {
 
 const styles = themed(() =>
   StyleSheet.create({
+    add: {
+      width: 48,
+      height: 48,
+      borderRadius: 24,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.ink,
+    },
     bar: { paddingHorizontal: space.lg, paddingBottom: space.sm },
     container: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl },
     column: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: space.lg },

@@ -98,6 +98,7 @@ interface Frame {
 
 const ASK_PROMPTS = [
   'What did I promise this week?',
+  'When am I free this week?',
   'What is still pending?',
   'What do I need to follow up on?',
   'Kal maine kya promise kiya tha?',

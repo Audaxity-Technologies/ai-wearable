@@ -6,6 +6,7 @@
  * phone's calendar, move the date, remove it, and the words it came from.
  */
 
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
@@ -18,6 +19,7 @@ import {
   useUpdateTask,
 } from '@/api/hooks';
 import type { OwnerEvidence, TaskResponse } from '@/api/types';
+import { useMoveTask } from '@/plan/usePlan';
 import { useIsMe } from '@/store/useIsMe';
 import { ConfirmDrop } from './actionCard';
 import { ActBadge, ErrorBanner, Quote } from './components';
@@ -99,6 +101,8 @@ export function TaskCard({
   const setOwner = useSetTaskOwner();
   const markImportant = useMarkImportant();
   const update = useUpdateTask();
+  const move = useMoveTask();
+  const router = useRouter();
   const [picking, setPicking] = useState(false);
   const [dropping, setDropping] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -124,7 +128,7 @@ export function TaskCard({
       ? colors.warning
       : colors.textDim;
   const slot = done ? null : calendarSlot(task);
-  const failed = complete.error ?? setOwner.error ?? markImportant.error ?? update.error;
+  const failed = complete.error ?? setOwner.error ?? markImportant.error ?? update.error ?? move.error;
 
   async function addToCalendar() {
     if (!slot || adding) return;
@@ -138,14 +142,14 @@ export function TaskCard({
 
   async function setDate(date: string, time?: string) {
     try {
-      await update.mutateAsync({
-        id: task.id,
+      const lines = await move.mutateAsync({
+        task,
         patch: time ? { due_date: date, due_time: time } : { due_date: date },
       });
       setPicking(false);
-      setCalendarSays(null);
+      setCalendarSays(lines.join(' ') || null);
     } catch {
-      // Shown below from `update.error`.
+      // Shown below from `move.error`.
     }
   }
 
@@ -287,7 +291,7 @@ export function TaskCard({
               raw={task.needs_clarification ? task.due_raw : null}
               date={task.due_date && !task.is_overdue ? task.due_date : undefined}
               time={task.due_time ?? undefined}
-              busy={update.isPending}
+              busy={move.isPending}
               onCancel={() => setPicking(false)}
               onConfirm={(date, time) => void setDate(date, time)}
             />
@@ -304,7 +308,11 @@ export function TaskCard({
                 <Action
                   icon="schedule"
                   label={task.due_date ? 'Change date' : 'Set a date'}
-                  onPress={() => setPicking(true)}
+                  // Its own page says what else is on then. A half-said time
+                  // is settled here, beside the words it came from.
+                  onPress={() =>
+                    task.needs_clarification ? setPicking(true) : router.push(`/plan-item?id=${task.id}`)
+                  }
                 />
               ) : null}
               {/* Wrong either way round is one tap to put right. */}

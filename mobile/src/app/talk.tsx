@@ -37,6 +37,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { dayLabel } from '@/actions/carryOut';
 import { useCarried } from '@/actions/waiting';
 import { useMicPreview } from '@/talk/micPreview';
 import type { Offer } from '@/talk/conversation';
@@ -303,7 +304,7 @@ export default function TalkScreen() {
           ))
         : null}
 
-      {!offer && !who && (talk.sources.length > 0 || talk.proposed) ? (
+      {!offer && !who && (talk.sources.length > 0 || talk.proposed || talk.day) ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -319,6 +320,17 @@ export default function TalkScreen() {
             >
               <Icon name="pending_actions" size={16} color={colors.onPastel} />
               <Text style={[type.dim, { color: colors.onPastel }]}>Waiting for your approval</Text>
+            </Tap>
+          ) : null}
+          {talk.day ? (
+            <Tap
+              accessibilityRole="button"
+              accessibilityLabel={`Open the plan for ${dayLabel(talk.day)}`}
+              onPress={() => router.push(`/tasks?view=plan&date=${talk.day}`)}
+              style={styles.chip}
+            >
+              <Icon name="calendar_today" size={16} color={colors.textDim} />
+              <Text style={type.dim}>{dayLabel(talk.day)}</Text>
             </Tap>
           ) : null}
           {talk.sources.slice(0, 6).map((source) => (

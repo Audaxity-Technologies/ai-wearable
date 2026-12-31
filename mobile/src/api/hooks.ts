@@ -14,6 +14,7 @@ import {
 import { useMemo } from 'react';
 
 // Aliased: this module already exports a useSession() for conversations.
+import { answerFromPlan } from '../plan/look';
 import { useSession as useAuthSession } from '../store/session';
 import { markTried, useSettings } from '../store/settings';
 import { AudaxityApi } from './client';
@@ -704,7 +705,7 @@ export function useAsk() {
   const api = useApi();
   const tz = useSettings((s) => s.tz);
   return useMutation({
-    mutationFn: (question: string) => api!.ask(question, tz),
+    mutationFn: async (question: string) => answerFromPlan(api!, await api!.ask(question, tz)),
     onSuccess: () => markTried('asked'),
   });
 }
@@ -713,7 +714,10 @@ export function useAskByVoice() {
   const api = useApi();
   const tz = useSettings((s) => s.tz);
   return useMutation({
-    mutationFn: (uri: string) => api!.askByVoice(uri, tz),
+    mutationFn: async (uri: string) => {
+      const heard = await api!.askByVoice(uri, tz);
+      return { ...heard, result: await answerFromPlan(api!, heard.result) };
+    },
     onSuccess: () => markTried('asked'),
   });
 }

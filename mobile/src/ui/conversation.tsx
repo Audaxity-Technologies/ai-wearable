@@ -324,6 +324,7 @@ export function AskAnswer({
 }) {
   const canSpeak = (result.speech_parts?.length ?? 0) > 0;
   const playing = speaking === 'speaking' || speaking === 'preparing';
+  const router = useRouter();
   const nothing = !result.grounded && result.retrieved_count === 0;
   return (
     <View style={styles.answer}>
@@ -359,6 +360,18 @@ export function AskAnswer({
         </View>
       ) : null}
 
+      {result.plan ? (
+        <Tap
+          accessibilityRole="link"
+          accessibilityLabel="Open the plan"
+          onPress={() => router.push(`/tasks?view=plan&date=${result.plan!.date}`)}
+          style={styles.openLink}
+        >
+          <Text style={styles.disclosureText}>Open the plan</Text>
+          <Icon name="arrow_forward" size={16} color={colors.accent} />
+        </Tap>
+      ) : null}
+
       <View style={styles.actions}>
         {canSpeak ? (
           <Tap
@@ -375,7 +388,7 @@ export function AskAnswer({
         ) : null}
         {speaking === 'unavailable' ? <Text style={type.tiny}>The voice is unavailable just now.</Text> : null}
       </View>
-      {nothing ? null : <FeedbackRow target="answer" />}
+      {nothing || result.plan ? null : <FeedbackRow target="answer" />}
     </View>
   );
 }

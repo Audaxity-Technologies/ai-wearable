@@ -4,6 +4,7 @@
  */
 
 import type { AskSource } from '@/api/types';
+import type { PlanAsk } from '@/plan/say';
 
 export interface Line {
   id: number;
@@ -25,6 +26,8 @@ export interface Talk {
   decided: Decided | null;
   /** A voice that is not the owner's asked for something private. */
   who: boolean;
+  /** The day they asked about, to open in the plan. */
+  day: string | null;
   /** Why it ended, when that needs saying. */
   note: string | null;
   /** The next words start a new bubble. */
@@ -47,6 +50,14 @@ export interface Decided {
   failed: string[];
 }
 
+/** The server asks what is on: only the phone can see the calendar. */
+export type PlanMessage = Omit<PlanAsk, 'language'> & {
+  type: 'plan';
+  id: string;
+  /** Something about to be set, so it is not found to be in its own way. */
+  title?: string;
+};
+
 export type Message =
   | { type: 'start' }
   | { type: 'ready' }
@@ -57,6 +68,7 @@ export type Message =
   | { type: 'turn_complete' }
   | (Omit<Offer, 'state'> & { type: 'offer'; state: 'ask' | 'tap' | 'gone' })
   | (Decided & { type: 'decided'; offer: string })
+  | PlanMessage
   | { type: 'who' }
   | { type: 'vouched' }
   | { type: 'ended'; reason: string }
@@ -64,7 +76,7 @@ export type Message =
 
 export const EMPTY: Talk = {
   phase: 'idle', lines: [], sources: [], proposed: false, note: null, fresh: true,
-  offer: null, decided: null, who: false,
+  offer: null, decided: null, who: false, day: null,
 };
 
 const ENDINGS: Record<string, string> = {
@@ -141,6 +153,9 @@ export function step(talk: Talk, message: Message): Talk {
         proposed: message.done.length > 0 ? false : talk.proposed,
         decided: { decision: message.decision, done: message.done, failed: message.failed },
       };
+    case 'plan':
+      // A look before setting something is not a question about a day.
+      return message.title ? talk : { ...talk, day: message.date };
     case 'who':
       return { ...talk, who: true };
     case 'vouched':
@@ -166,7 +181,7 @@ export function opening(token: string, unlock: string | null, about?: string): s
   return JSON.stringify({
     token,
     ...(unlock ? { unlock } : {}),
-    can: ['approvals'],
+    can: ['approvals', 'plan'],
     ...(about ? { about } : {}),
   });
 }

@@ -13,6 +13,8 @@ import { useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { liveVoice } from '../../modules/live-voice';
 import { useApi } from '@/api/hooks';
+import { lookAtPlan } from '@/plan/look';
+import { planAnswer } from '@/plan/say';
 import { captureSnapshot, nativeCapture } from '@/recording/nativeCapture';
 import { proveItsYou, useLock } from '@/store/lock';
 import { useSession } from '@/store/session';
@@ -67,6 +69,16 @@ export function useTalk() {
         return;
       }
       dispatch(message);
+      if (message.type === 'plan' && api) {
+        // Said aloud by way of the server, so calendar names stay out of it.
+        const { id, title } = message;
+        lookAtPlan(api, message)
+          .then((facts) => planAnswer(message, facts, { names: false, title }))
+          .then(
+            (said) => liveVoice?.send?.(JSON.stringify({ type: 'plan', id, ...said })),
+            () => liveVoice?.send?.(JSON.stringify({ type: 'plan', id, failed: true })),
+          );
+      }
       if (message.type === 'decided') {
         for (const key of ['actions', 'tasks', 'briefing', 'open-loops']) {
           void queries.invalidateQueries({ queryKey: [key] });
@@ -94,7 +106,7 @@ export function useTalk() {
       voice.remove();
       level.remove();
     };
-  }, [queries, resume, micLevel, voiceLevel]);
+  }, [api, queries, resume, micLevel, voiceLevel]);
 
   // Leaving the screen ends the talk. Its `closed` arrives after this
   // screen's listener is gone, so the recording is restarted from here.
