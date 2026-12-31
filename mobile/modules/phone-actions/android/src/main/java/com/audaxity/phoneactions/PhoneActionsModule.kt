@@ -66,6 +66,12 @@ class PhoneActionsModule : Module() {
       moveEvent(id.toLong(), begin.toLong(), end.toLong())
     }
 
+    /** The same rule: only an event this app wrote. */
+    AsyncFunction("removeCalendarEvent") { id: Double ->
+      val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id.toLong())
+      isOurs(uri) && context.contentResolver.delete(uri, null, null) > 0
+    }
+
     Function("openWhatsApp") { text: String ->
       listOf("com.whatsapp", "com.whatsapp.w4b").any {
         open(Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(it).putExtra(Intent.EXTRA_TEXT, text))
@@ -198,13 +204,16 @@ class PhoneActionsModule : Module() {
     return mapOf("id" to ContentUris.parseId(uri).toDouble(), "name" to name)
   }
 
-  private fun moveEvent(id: Long, begin: Long, end: Long): Boolean {
-    val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
+  private fun isOurs(uri: Uri): Boolean {
     val columns = arrayOf(CalendarContract.Events.DESCRIPTION, CalendarContract.Events.DELETED)
-    val ours = context.contentResolver.query(uri, columns, null, null, null)?.use {
+    return context.contentResolver.query(uri, columns, null, null, null)?.use {
       it.moveToFirst() && Calendars.wroteIt(it.getString(0)) && it.getInt(1) == 0
     } ?: false
-    if (!ours) return false
+  }
+
+  private fun moveEvent(id: Long, begin: Long, end: Long): Boolean {
+    val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, id)
+    if (!isOurs(uri)) return false
     return context.contentResolver.update(uri, ContentValues().apply {
       put(CalendarContract.Events.DTSTART, begin)
       put(CalendarContract.Events.DTEND, end)

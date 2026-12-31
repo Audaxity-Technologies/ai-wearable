@@ -38,6 +38,8 @@ interface PhoneActionsModule {
   calendarEvents?(begin: number, end: number): Promise<PhoneEvent[]>;
   /** False unless this app wrote it and it is still there. */
   moveCalendarEvent?(id: number, begin: number, end: number): Promise<boolean>;
+  /** The same. */
+  removeCalendarEvent?(id: number): Promise<boolean>;
   openWhatsApp(text: string): boolean;
   openEmail(subject: string, body: string): boolean;
   openAppSettings(): boolean;

@@ -111,6 +111,19 @@ async function moveEvent(event: PhoneEvent, begin: number, minutes?: number | nu
   return (await phone?.moveCalendarEvent?.(event.id, begin, begin + length)) ?? false;
 }
 
+/** The event made from a task that starts then, if there is one. */
+async function eventOf(task: { id: string; title: string }, at: Date): Promise<PhoneEvent | undefined> {
+  const { events, links } = await readCalendar(at.getTime(), at.getTime() + 60_000);
+  const named = (title: string) => title.trim().toLowerCase() === task.title.trim().toLowerCase();
+  return events.find((e) => e.ours && e.begin === at.getTime() && (links[e.id] === task.id || named(e.title)));
+}
+
+/** A removed task takes the event we made for it along. */
+export async function removeFromCalendar(task: { id: string; title: string }, at: Date): Promise<void> {
+  const event = await eventOf(task, at);
+  if (event) await phone?.removeCalendarEvent?.(event.id);
+}
+
 /**
  * The event made from a task goes where the task went. Null when there was
  * none, which is nothing to report.
@@ -122,11 +135,7 @@ export async function moveInCalendar(
   minutes?: number | null,
 ): Promise<string | null> {
   try {
-    const { events, links } = await readCalendar(from.getTime(), from.getTime() + 60_000);
-    const named = (title: string) => title.trim().toLowerCase() === task.title.trim().toLowerCase();
-    const event = events.find(
-      (e) => e.ours && e.begin === from.getTime() && (links[e.id] === task.id || named(e.title)),
-    );
+    const event = await eventOf(task, from);
     if (!event) return null;
     if (event.begin === to.getTime() && (!minutes || event.end - event.begin === minutes * 60_000)) return null;
     return (await moveEvent(event, to.getTime(), minutes))

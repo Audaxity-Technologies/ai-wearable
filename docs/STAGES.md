@@ -157,7 +157,8 @@ An Oppo on Android 16. What broke there and nowhere else, all fixed the same day
 - Live asked twice about one reminder and left a second copy waiting, which
   then asked "AM or PM?" about an hour already settled aloud;
 - asking to move a meeting left another message beside it saying "see you then";
-- a notice gave the day as "2027-01-01 at 11:15".
+- a notice gave the day as "2027-01-01 at 11:15";
+- removing a task left its reminder and calendar entry behind, to ring anyway.
 
 Not yet tried: a phone call's recording coming in, and the morning brief.
 

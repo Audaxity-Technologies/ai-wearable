@@ -12,14 +12,14 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 
 import { addTaskToCalendar, calendarSlot } from '@/actions/carryOut';
+import { alarmMayRing } from '@/actions/moveTask';
 import {
   useCompleteTask,
   useMarkImportant,
   useSetTaskOwner,
-  useUpdateTask,
 } from '@/api/hooks';
 import type { OwnerEvidence, TaskResponse } from '@/api/types';
-import { useMoveTask } from '@/plan/usePlan';
+import { useMoveTask, useRemoveTask } from '@/plan/usePlan';
 import { useIsMe } from '@/store/useIsMe';
 import { ConfirmDrop } from './actionCard';
 import { ActBadge, ErrorBanner, Quote } from './components';
@@ -100,7 +100,7 @@ export function TaskCard({
   const complete = useCompleteTask();
   const setOwner = useSetTaskOwner();
   const markImportant = useMarkImportant();
-  const update = useUpdateTask();
+  const remove = useRemoveTask();
   const move = useMoveTask();
   const router = useRouter();
   const [picking, setPicking] = useState(false);
@@ -128,7 +128,7 @@ export function TaskCard({
       ? colors.warning
       : colors.textDim;
   const slot = done ? null : calendarSlot(task);
-  const failed = complete.error ?? setOwner.error ?? markImportant.error ?? update.error ?? move.error;
+  const failed = complete.error ?? setOwner.error ?? markImportant.error ?? remove.error ?? move.error;
 
   async function addToCalendar() {
     if (!slot || adding) return;
@@ -280,10 +280,14 @@ export function TaskCard({
         <Animated.View entering={FadeIn.duration(220)} style={styles.more}>
           {dropping ? (
             <ConfirmDrop
-              question="Remove this? Any reminder waiting in Approvals goes too."
+              question={
+                alarmMayRing(task)
+                  ? 'Remove this? Its reminder and calendar entry go too. If you set an alarm, turn it off in your clock app.'
+                  : 'Remove this? Its reminder and calendar entry go too.'
+              }
               yes="Remove"
-              busy={update.isPending}
-              onYes={() => update.mutate({ id: task.id, patch: { status: 'cancelled' } })}
+              busy={remove.isPending}
+              onYes={() => remove.mutate(task)}
               onNo={() => setDropping(false)}
             />
           ) : picking ? (

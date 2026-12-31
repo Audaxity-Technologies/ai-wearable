@@ -585,22 +585,6 @@ export function useCompleteTask() {
   });
 }
 
-/** Move a task's date, or remove it (`status: 'cancelled'`). Removing also
- *  withdraws what was waiting in Approvals about it. */
-export function useUpdateTask() {
-  const api = useApi();
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) =>
-      api!.updateTask(id, patch),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ['tasks'] });
-      void qc.invalidateQueries({ queryKey: ['actions'] });
-      void qc.invalidateQueries({ queryKey: ['open-loops'] });
-    },
-  });
-}
-
 export function useMarkImportant() {
   const api = useApi();
   const qc = useQueryClient();

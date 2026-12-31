@@ -17,6 +17,8 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '@/ui/Text';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { silenceRemoved } from '@/actions/moveTask';
+import { ApiError } from '@/api/client';
 import { planEvening } from '@/notifications/evening';
 import { useApi, useBriefing, useHealth, useLifeline, useSessions, useStanding } from '@/api/hooks';
 import { obtainPushToken, registerDevice } from '@/notifications/push';
@@ -129,6 +131,17 @@ export default function RecordScreen() {
       cancelled = true;
     };
   }, [api, health.isSuccess, deviceId, welcomed]);
+
+  useEffect(() => {
+    if (!api || !health.isSuccess) return;
+    void silenceRemoved(async (id) => {
+      try {
+        return (await api.getTask(id)).status === 'cancelled';
+      } catch (error) {
+        return error instanceof ApiError && error.code === 'not_found';
+      }
+    });
+  }, [api, health.isSuccess]);
 
   // "Close the day", at nine, on days with something in them.
   const todayDate = today.data?.date;

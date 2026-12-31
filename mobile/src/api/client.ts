@@ -925,6 +925,8 @@ export class AudaxityApi {
       overdue: overdue || undefined,
     });
 
+  getTask = (id: string) => this.request<TaskResponse>(`/tasks/${id}`);
+
   createTask = (task: NewTask) =>
     this.request<TaskResponse>('/tasks', {
       method: 'POST',

@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
 import { readCalendar } from '@/actions/calendar';
-import { followMove } from '@/actions/moveTask';
+import { followMove, followRemoval } from '@/actions/moveTask';
 import { wallClock } from '@/actions/when';
 import { useApi, useTasks } from '@/api/hooks';
 import type { NewTask, TaskResponse } from '@/api/types';
@@ -76,6 +76,20 @@ export function useMoveTask() {
   return useMutation({
     mutationFn: async ({ task, patch }: { task: TaskResponse; patch: TaskPatch }) =>
       followMove(task, await api!.updateTask(task.id, patch as Record<string, unknown>)),
+    onSuccess: settled,
+  });
+}
+
+/** Removes a task, with its reminder, its calendar entry and what was waiting
+ *  in Approvals about it. Here and not on the card: the card goes with it. */
+export function useRemoveTask() {
+  const api = useApi();
+  const settled = useSettled();
+  return useMutation({
+    mutationFn: async (task: TaskResponse) => {
+      await api!.updateTask(task.id, { status: 'cancelled' });
+      await followRemoval(task);
+    },
     onSuccess: settled,
   });
 }
