@@ -9,6 +9,7 @@
 import { File, UploadType } from 'expo-file-system';
 import { Platform } from 'react-native';
 
+import { filePart } from './filePart';
 import { lockHeaders, proveItsYou, useLock, type Proof } from '@/store/lock';
 
 import type {
@@ -144,13 +145,12 @@ function placeParameters(
   return fields;
 }
 
-/** A recording as part of a form. React Native reads the file from its uri;
- *  a browser needs the bytes themselves. */
+/** A recording as part of a form. A browser has its own kind of file. */
 async function attach(form: FormData, field: string, uri: string, name: string, mime = 'audio/m4a') {
   if (Platform.OS === 'web') {
     form.append(field, await (await fetch(uri)).blob(), name);
   } else {
-    form.append(field, { uri, name, type: mime } as unknown as Blob);
+    form.append(field, filePart(await new File(uri).bytes(), name, mime) as unknown as Blob);
   }
 }
 
@@ -204,6 +204,9 @@ export class AudaxityApi {
    */
   private unreachable(error: unknown): NetworkError {
     const timedOut = error instanceof Error && error.name === 'AbortError';
+    // The person is told about the connection; the phone's log has the cause,
+    // which once was not the connection at all.
+    if (!timedOut) console.warn('request not sent:', error instanceof Error ? error.message : error);
     return new NetworkError(
       timedOut
         ? 'Audaxity took too long to answer. Please try again.'
@@ -1063,13 +1066,9 @@ export class AudaxityApi {
 
   /** Ask aloud. The clip is transcribed and answered on the server, then
    *  discarded there: a question is not a conversation to remember. */
-  askByVoice = (uri: string, tz: string, mimeType = 'audio/m4a') => {
+  askByVoice = async (uri: string, tz: string, mimeType = 'audio/m4a') => {
     const form = new FormData();
-    form.append('file', {
-      uri,
-      name: 'question.m4a',
-      type: mimeType,
-    } as unknown as Blob);
+    await attach(form, 'file', uri, 'question.m4a', mimeType);
     form.append('tz', tz);
     form.append('can', 'plan');
     return this.request<VoiceAskResult>('/ask/voice', {

@@ -25,8 +25,9 @@ worth handing over, judgement is not.
       on days with talks, so it needs no push service
 - [x] Feedback on every answer and draft, turned into preferences it follows
 - [ ] It knows whose words are whose: three lines read aloud in the welcome,
-      skippable. Built and tried in a browser with made-up voices 2026-12-31;
-      not yet on a real phone
+      skippable. Taught on a real phone 2026-12-31, after a fault that had kept
+      every phone's recordings from being sent. Marking a real talk by voice is
+      not yet seen
 - [ ] It learns the person: decisions and why, likes, dislikes, habits, wants,
       worries and moods, or they tell it themselves. What is kept and for how
       long is in `WHAT_TO_REMEMBER.md`. Built and tried on made-up talks
