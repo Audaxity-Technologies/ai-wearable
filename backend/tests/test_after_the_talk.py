@@ -52,9 +52,9 @@ def test_a_meeting_is_offered_the_person_and_the_decisions() -> None:
 
 
 def test_nothing_is_offered_that_the_conversation_cannot_answer() -> None:
-    got = suggest(_analysis(participants=[Participant(name="Riya", speaking=False)]))
+    got = suggest(_analysis(participants=[Participant(name="Pulkit", speaking=False)]))
     assert "What did we decide?" not in got
-    assert not any("Riya" in prompt for prompt in got)  # mentioned, not there
+    assert not any("Pulkit" in prompt for prompt in got)  # mentioned, not there
 
 
 def test_a_lecture_is_for_learning_and_a_failed_summary_gets_the_basics() -> None:

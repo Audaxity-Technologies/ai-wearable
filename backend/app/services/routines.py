@@ -1,6 +1,6 @@
 """Routines, mined from when, where and with whom conversations happen.
 
-No model is involved. A routine is a count: "Mondays around ten with Riya,
+No model is involved. A routine is a count: "Mondays around ten with Manan,
 12 times from January to August". Anyone can check it against the list of
 conversations it cites, and it can never be a model's mood.
 
@@ -13,10 +13,10 @@ day on varying weekdays is a routine without a weekday. Anything rarer than
 every `MAX_CADENCE_DAYS` is an occasion, not a routine.
 
 Routines describing the same conversations (a person and the place you meet
-them) are merged into one: "with Riya at V-Hub", not two lines.
+them) are merged into one: "with Manan at V-Hub", not two lines.
 
 A routine is *lapsed* once it has gone twice its usual interval unseen. It
-is kept: "you used to meet Riya on Mondays, and since September it has
+is kept: "you used to meet Manan on Mondays, and since September it has
 been Tuesdays" is the most useful thing the miner can say.
 """
 

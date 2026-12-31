@@ -349,7 +349,7 @@ Not yet done:
   - The rule: at least three meetings, in three different weeks, on the same weekday, within an hour of the same time.
   - A person and the place you meet them merge into one routine.
   - A routine with no fixed weekday must recur at least every two weeks. On the bench, "around four, varying days, every five weeks" was just afternoons at the office.
-  - A routine unseen for twice its usual gap is *lapsed*, and kept. One that moved says so: "Tuesdays around 10:00 with Riya ... before that, Mondays until August".
+  - A routine unseen for twice its usual gap is *lapsed*, and kept. One that moved says so: "Tuesdays around 10:00 with Pulkit ... before that, Mondays until August".
 - **Profile lines** (`services/profile.py`) are written by the model from labelled sources only: experiences, routines, the people talked with most, and lines where someone states a rule or preference. The code then checks every line:
   - it must cite a source it was shown;
   - a figure must be in its sources (small spoken numbers count: "a hundred percent" covers "100%");
@@ -376,8 +376,8 @@ Bench (`python -m evals.memory_bench.profile_eval`, fictional corpus, gpt-oss-12
 
 | check | first version (gpt-oss-20b) | sharpened |
 |---|---|---|
-| routines (Tuesdays with Riya now, Mondays until August) | 2/2 | 2/2 |
-| must say: milestones, trial before hiring, not underpricing, Riya, Maa | 5/5 | 5/5 |
+| routines (Tuesdays with Pulkit now, Mondays until August) | 2/2 | 2/2 |
+| must say: milestones, trial before hiring, not underpricing, Pulkit, Maa | 5/5 | 5/5 |
 | Ishaan's "I hate the follow-ups" put on Kabir | 0 | 0 |
 | lines supported by their evidence (judge) | 30/30 | 15/15 |
 | about Kabir / generic | 30/30 / 0 | 15/15 / 0 |

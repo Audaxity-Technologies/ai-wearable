@@ -16,7 +16,7 @@ carries one of each, and those patterns catch neither:
 
     Meera: Can you read me the OTP for the courier portal?
     Kabir: It's four eight two nine one three.
-    Riya:  The wifi password is lumen at twenty twenty six, I'll stick it...
+    Pulkit:  The wifi password is lumen at twenty twenty six, I'll stick it...
 
 The code is spelt out in words, and it is in the line *after* the cue. The
 password is a phrase, ended by a comma, not a token after a colon. So this

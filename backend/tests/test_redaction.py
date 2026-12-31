@@ -133,7 +133,7 @@ def test_ordinary_numbers_and_talk_about_secrets_are_kept(text: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "reply", ["No idea.", "I don't remember, ask Riya.", "Why do you need it?"]
+    "reply", ["No idea.", "I don't remember, ask Pulkit.", "Why do you need it?"]
 )
 def test_a_non_answer_to_a_password_question_is_kept(reply: str) -> None:
     assert redact(reply, context=("What's the password?",)).text == reply

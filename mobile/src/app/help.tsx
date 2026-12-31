@@ -78,7 +78,7 @@ const TOPICS: {
     tint: 'pink',
     title: 'Ask about anything you said',
     steps: [
-      'Ask as you would ask a friend: “What did I promise Riya?”',
+      'Ask as you would ask a friend: “What did I promise Manan?”',
       'Every answer shows the words it came from. Tap them to open that talk.',
       'Prefer to speak? Start talking has a real conversation with you.',
     ],

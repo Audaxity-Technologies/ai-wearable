@@ -45,7 +45,7 @@ const ACT: Record<string, { icon: IconName; label: string }> = {
   requirement: { icon: 'bolt', label: 'Needed' },
 };
 
-/** A stable pastel per person, so Riya is the same colour every day. */
+/** A stable pastel per person, so Manan is the same colour every day. */
 export function branchTint(branch: LifelineBranch, index: number): string {
   const tints = [colors.lilac, colors.mint, colors.pink, colors.sky, colors.butter, colors.peach];
   const key = branch.people[0] ?? branch.place ?? '';

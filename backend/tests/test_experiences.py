@@ -47,7 +47,7 @@ CONVERSATIONS = {
         "Kabir: Okay, I'll pay FrameWorks the full amount upfront today.",
     ]),
     "c2": ("Retro on the FrameWorks film", T0 + dt.timedelta(days=49), [
-        "Riya: FrameWorks delivered two weeks late and the total came to one point six lakh.",
+        "Pulkit: FrameWorks delivered two weeks late and the total came to one point six lakh.",
         "Kabir: Lesson for me: never pay an agency a hundred percent upfront. Milestones only.",
     ]),
 }
@@ -125,7 +125,7 @@ async def test_an_outcome_weeks_later_completes_its_decision(world: dict) -> Non
     prompt = llm.calls[1][1]
     assert prompt.index("EARLIER") < prompt.index("NEW")
     assert "L2: Kabir: Okay, I'll pay FrameWorks" in prompt
-    assert "L3: Riya: FrameWorks delivered" in prompt
+    assert "L3: Pulkit: FrameWorks delivered" in prompt
     assert "x1: decision: Paid FrameWorks the full amount upfront" in prompt
 
     [row] = await service.list(USER)

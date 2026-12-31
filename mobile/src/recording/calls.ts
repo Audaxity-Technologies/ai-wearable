@@ -81,7 +81,7 @@ export async function requestCallAccess(): Promise<boolean> {
 }
 
 /**
- * "Call with Riya" from "Riya_20261222_103012.m4a" or "Call recording Riya
+ * "Call with Pulkit" from "Pulkit_20261222_103012.m4a" or "Call recording Pulkit
  * 2026-12-22 10-30.mp3". The dialers put the contact name or number first;
  * the dates and words around it are dropped.
  */

@@ -21,7 +21,7 @@ EXPERIENCE = RetrievedItem(
     title="Paid FrameWorks the full amount upfront",
     content="Decision: Paid FrameWorks upfront. Outcome: two weeks late. "
             f"Lesson (their words): {LESSON}",
-    quotes=[LESSON, "Riya: FrameWorks delivered two weeks late."],
+    quotes=[LESSON, "Pulkit: FrameWorks delivered two weeks late."],
     occurred_at=dt.datetime(2026, 2, 2, tzinfo=dt.UTC),
 )
 CONVERSATION = RetrievedItem(
@@ -73,7 +73,7 @@ def test_advice_questions_are_recognised(question: str) -> None:
     "How much is the subscription per month?",
     "What did I say I should do about the supplier?",
     "Did we decide we should raise the price?",
-    "Can I see what Riya said about the deck?",
+    "Can I see what Pulkit said about the deck?",
     "What's my OTP habit?",
 ])
 def test_fact_questions_are_not_advice(question: str) -> None:

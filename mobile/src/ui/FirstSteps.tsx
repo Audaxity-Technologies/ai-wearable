@@ -21,7 +21,7 @@ import { alpha, colors, font, radius, space, themed, type } from './theme';
 
 /** Two promises with days in them, so there is always something to find. */
 export const PRACTICE =
-  'I need to call the dentist tomorrow at five in the evening, and I will send Riya the budget on Friday.';
+  'I need to call the dentist tomorrow at five in the evening, and I will send Pulkit the budget on Friday.';
 
 interface Step {
   title: string;

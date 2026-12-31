@@ -122,11 +122,11 @@ async def test_what_is_stored_is_sealed_with_the_owners_key() -> None:
     store = PostgresStore(DSN)
     await _wipe(store)
     repo = PostgresRepository(store, "sessions", Session, cipher=build_cipher(KEY))
-    await repo.put(_session(user_id="u1", title="Investor pitch with Riya"))
+    await repo.put(_session(user_id="u1", title="Investor pitch with Pulkit"))
     user_id, data = await store.run(
         lambda c: c.execute("SELECT user_id, data FROM records").fetchone())
     assert user_id == "u1"
-    assert b"Riya" not in bytes(data) and b"Investor" not in bytes(data)
+    assert b"Pulkit" not in bytes(data) and b"Investor" not in bytes(data)
     # Another user's key cannot open it.
     other = build_cipher(KEY).for_user("u2")
     with pytest.raises(Exception):  # noqa: B017 - any refusal will do

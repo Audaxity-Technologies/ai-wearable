@@ -199,10 +199,10 @@ function Example() {
     <View
       style={styles.example}
       accessible
-      accessibilityLabel="Example. You say: I will send Riya the budget by Friday. Audaxity suggests a reminder for Friday, and waits for your yes."
+      accessibilityLabel="Example. You say: I will send Manan the budget by Friday. Audaxity suggests a reminder for Friday, and waits for your yes."
     >
       <View style={styles.said}>
-        <Text style={styles.saidText}>“I’ll send Riya the budget by Friday.”</Text>
+        <Text style={styles.saidText}>“I’ll send Manan the budget by Friday.”</Text>
       </View>
       <Icon name="arrow_downward" size={22} color={colors.textFaint} />
       <View style={styles.found}>
@@ -210,7 +210,7 @@ function Example() {
           <Icon name="task_alt" size={20} color={colors.onPastel} />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.foundTitle}>Send Riya the budget</Text>
+          <Text style={styles.foundTitle}>Send Manan the budget</Text>
           <Text style={styles.foundDetail}>Friday · you promised</Text>
         </View>
       </View>

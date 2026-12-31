@@ -564,8 +564,8 @@ class RetrievalService:
         )
 
     def _routine(self, routine: Routine) -> _Candidate:
-        """A rhythm: "Tuesdays around ten with Riya". Answers "when do I
-        usually..." - and an advisor told "you meet Riya on Tuesdays" can
+        """A rhythm: "Tuesdays around ten with Pulkit". Answers "when do I
+        usually..." - and an advisor told "you meet Pulkit on Tuesdays" can
         say when to raise something."""
         state = "" if routine.status is RoutineStatus.ACTIVE else " (no longer happening)"
         return _Candidate(
