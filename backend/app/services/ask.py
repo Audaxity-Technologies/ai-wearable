@@ -48,7 +48,7 @@ from app.models.ask import (
     RetrievedItem,
 )
 from app.models.feedback import FeedbackTarget
-from app.services import intent
+from app.services import free_time, intent
 from app.services.feedback import FeedbackService
 from app.services.llm.ask_prompts import (
     ADVISE_SYSTEM_PROMPT,
@@ -143,7 +143,14 @@ class AskService:
         tz: str = "UTC",
         limit: int = 8,
         mode: AskMode = AskMode.AUTO,
+        sees_plan: bool = False,
     ) -> AskResult:
+        """`sees_plan`: the app can look in the phone's calendar, so a question
+        about their own time is handed back to it. No search and no model."""
+        if sees_plan and mode is not AskMode.ADVICE:
+            if plan := free_time.read(question, tz=tz):
+                log_event(logger, "ask.plan", user_id=user_id, days=plan.days)
+                return AskResult(question=question, answer="", grounded=True, plan=plan)
         reading = await self._reader.read(question, tz=tz)
         language = reading.language
         # The original decides first: the rewrite can turn "what did I say I

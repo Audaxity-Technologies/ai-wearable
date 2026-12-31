@@ -6,13 +6,15 @@ every access log on the way.
 
 Then, phone to server: binary 16 kHz mono PCM, and JSON - `done`, `tap` (Yes or
 No on the card), `unlock` (a new unlock token, after a voice that was not the
-owner's).
+owner's), `plan` (the answer to the server's own `plan`, by `id`: `text`,
+`overlaps`, `other`).
 Server to phone: binary 24 kHz mono PCM to play, and JSON - `ready`,
 `transcript`, `working`, `sources`, `interrupted`, `turn_complete`, `ended`,
-`offer` (what is being agreed to), `decided`, `who`, `vouched`, `error`.
+`offer` (what is being agreed to), `decided`, `who`, `vouched`, `plan` (what is
+on at this time? only the phone can see its calendar), `error`.
 
 `"can": ["approvals"]` in the first frame says the app can show and carry out a
-spoken approval; `"about": "approvals"` starts with what is waiting.
+spoken approval, and `"plan"` that it can answer a `plan`; `"about": "approvals"` starts with what is waiting.
 """
 
 from __future__ import annotations
@@ -77,10 +79,12 @@ async def live(socket: WebSocket) -> None:
         else:
             await socket.send_text(json.dumps(message, ensure_ascii=False))
 
+    can = opening.get("can") or []
     try:
         await service.converse(
             user, receive, send, still_open=still_open,
-            may_decide="approvals" in (opening.get("can") or []),
+            may_decide="approvals" in can,
+            sees_plan="plan" in can,
             go_through=opening.get("about") == "approvals",
         )
         await socket.close()

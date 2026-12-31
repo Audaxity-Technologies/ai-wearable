@@ -19,6 +19,10 @@ Read, propose, and, for an app that can carry it out, settle what is waiting in
 Approvals. That last part is not the model's to decide: `live_approvals.py`
 checks what the user really said before anything counts as a yes.
 
+It can also be asked "am I free on Thursday?". The calendar is on the phone and
+its contents stay there: this asks the phone, which answers with times and with
+the names of tasks only.
+
 ## What a session costs, and what stops it
 
 A forgotten open session is a meter running. One per person, a time limit,
@@ -38,6 +42,7 @@ from typing import Any
 
 from app.config import Settings
 from app.core.errors import ConfigurationError
+from app.core.ids import new_id
 from app.core.logging import get_logger, log_event
 from app.core.time_utils import utc_now, zone_of
 from app.models.actions import Action, ActionType
@@ -127,6 +132,17 @@ What is waiting for their yes ({waiting} now):
 - If they say a task is finished, call list_open_tasks, then task_is_done.
 - A message to another person is theirs to send, from Approvals. You cannot
   send messages or call anyone. Say so.
+"""
+
+PLAN = """\
+Their time:
+- For "am I free", "am I busy", "when am I free" or "what is on Thursday", call
+  check_plan. If an hour could be morning or evening, take the likelier one and
+  say it in full.
+- It knows only what is booked. Say "nothing is booked", never that they are
+  free for sure. Offer another time only if the result gives one.
+- When they want something set at an hour, do not call check_plan first:
+  propose_reminder and read_back look for a clash themselves.
 """
 
 MENTION = (
@@ -237,13 +253,40 @@ DECIDING = [
     },
 ]
 
+CHECK_PLAN = {
+    "name": "check_plan",
+    "description": (
+        "What is booked in the user's calendar and tasks at a time, on a day or over "
+        "several days, and where nothing is."
+    ),
+    "parameters": {
+        "type": "OBJECT",
+        "properties": {
+            "date": {"type": "STRING", "description": "YYYY-MM-DD, the first day."},
+            "days": {"type": "INTEGER", "description": "How many days, 1 to 14. Usually 1."},
+            "time": {"type": "STRING", "description": "HH:MM, 24-hour, only if they gave one."},
+            "minutes": {
+                "type": "INTEGER",
+                "description": "How long, only if they said. An afternoon is 12:00 for 300.",
+            },
+        },
+        "required": ["date"],
+    },
+}
+
 #: Shown to nobody while a voice that is not the owner's is asking.
-PRIVATE_TOOLS = frozenset({"search_memory", "list_open_tasks", "list_waiting"})
+PRIVATE_TOOLS = frozenset({"search_memory", "list_open_tasks", "list_waiting", "check_plan"})
+#: The phone looks in its own calendar, and asks this server for the tasks.
+PHONE_SECONDS = 6.0
 #: How long finished work gets to finish properly when a talk ends.
 LAST_WORDS_SECONDS = 5
 
 #: Sends one message to the phone: bytes are audio, a dict is everything else.
 Send = Callable[[bytes | dict[str, Any]], Awaitable[None]]
+
+
+#: Asks the phone what is on. None when it did not answer.
+LookAtPlan = Callable[[dict[str, Any]], Awaitable[dict[str, str] | None]]
 
 
 class AlreadyTalking(Exception):
@@ -262,7 +305,9 @@ class LiveTools:
         actions: Repository[Action],
         spoken: SpokenApprovals | None = None,
         shut_out: Callable[[], Awaitable[bool]] | None = None,
+        look: LookAtPlan | None = None,
     ) -> None:
+        self._look = look
         self._spoken = spoken
         self._shut_out = shut_out
         self._listed: list[Task] = []
@@ -293,6 +338,8 @@ class LiveTools:
                 return await self._open_tasks()
             if name == "propose_reminder":
                 return await self._remind(args), []
+            if name == "check_plan" and self._look is not None:
+                return await self._plan(args), []
             if self._spoken is not None:
                 if name == "list_waiting":
                     return await self._spoken.waiting(), []
@@ -346,6 +393,32 @@ class LiveTools:
         ]
         return {"total": len(rows), "result": "\n".join(lines)}, []
 
+    async def _plan(self, args: dict[str, Any]) -> dict[str, Any]:
+        assert self._look is not None
+        try:
+            day = dt.date.fromisoformat(str(args.get("date")))
+            at = dt.time.fromisoformat(str(args["time"])) if args.get("time") else None
+            days = min(max(int(args.get("days") or 1), 1), 14)
+            minutes = min(max(int(args["minutes"]), 5), 1440) if args.get("minutes") else None
+        except ValueError:
+            return {"error": "The date must be YYYY-MM-DD and the time HH:MM, 24-hour."}
+        if day < utc_now().astimezone(zone_of(self._user.tz)).date():
+            return {"error": "That day has passed. For what happened, call search_memory."}
+        found = await self._look(
+            {
+                "date": day.isoformat(),
+                "days": days,
+                "time": at.strftime("%H:%M") if at else None,
+                "minutes": minutes,
+            }
+        )
+        if found is None:
+            return {
+                "error": "Their phone did not answer, so you cannot see their calendar just now. "
+                "Say so, and that the Plan is under Tasks."
+            }
+        return {"result": found["text"]}
+
     async def _task_done(self, args: dict[str, Any]) -> dict[str, Any]:
         number = int(args.get("number") or 0)
         if not 1 <= number <= len(self._listed):
@@ -387,6 +460,17 @@ class LiveTools:
         if self._spoken is not None:
             return await self._spoken.offer_actions([action])
         return {"result": "Waiting in Approvals. It is not set until they approve it there."}
+
+
+def _what_the_phone_said(message: dict[str, Any]) -> dict[str, str] | None:
+    """Text only, and not much of it: it goes on to a model."""
+    if not isinstance(message.get("text"), str):
+        return None
+    return {
+        key: message[key][:most]
+        for key, most in (("text", 1500), ("overlaps", 200), ("other", 200))
+        if isinstance(message.get(key), str)
+    }
 
 
 class LiveService:
@@ -433,18 +517,24 @@ class LiveService:
             mention=MENTION if waiting else "Do not bring Approvals up yourself.",
         )
 
-    def setup(self, user: User, doing: str | None = None) -> dict[str, Any]:
+    def setup(
+        self, user: User, doing: str | None = None, *, sees_plan: bool = False
+    ) -> dict[str, Any]:
         """`doing` is what it may do, when that is more than proposing."""
-        tools = TOOLS
-        if doing is not None:
-            [offered] = TOOLS
-            tools = [{"functionDeclarations": offered["functionDeclarations"] + DECIDING}]
+        [offered] = TOOLS
+        tools = [
+            {
+                "functionDeclarations": offered["functionDeclarations"]
+                + (DECIDING if doing is not None else [])
+                + ([CHECK_PLAN] if sees_plan else [])
+            }
+        ]
         now = utc_now().astimezone(zone_of(user.tz))
         instruction = INSTRUCTION.format(
             name=user.display_name.strip() or "the user",
             now=now.strftime("%A %d %B %Y, %H:%M"),
             tz=user.tz,
-            doing=doing if doing is not None else PROPOSE_ONLY,
+            doing=(doing if doing is not None else PROPOSE_ONLY) + (PLAN if sees_plan else ""),
         )
         return {
             "setup": {
@@ -477,12 +567,14 @@ class LiveService:
         still_open: Callable[[], Awaitable[bool]] | None = None,
         may_decide: bool = False,
         go_through: bool = False,
+        sees_plan: bool = False,
     ) -> None:
         """Hold one conversation until either side ends it.
 
         `may_decide` is the app saying it knows how to show and carry out a
         spoken yes. An older one does not: it would approve a reminder that
-        no phone then set.
+        no phone then set. `sees_plan` is it saying that it can look in the
+        phone's calendar when asked to.
 
         `receive` gives microphone audio (bytes), a control message (str) or
         None when the phone is gone. `connect` is replaced in tests.
@@ -496,11 +588,11 @@ class LiveService:
         try:
             async with (connect or self._connect)() as model:
                 doing = await self._doing(user) if may_decide else None
-                await model.send(json.dumps(self.setup(user, doing)))
+                await model.send(json.dumps(self.setup(user, doing, sees_plan=sees_plan)))
                 await self._await_ready(model)
                 await send({"type": "ready", "max_seconds": MAX_SESSION_SECONDS})
                 reason = await self._pump(
-                    model, user, receive, send, still_open, may_decide, go_through
+                    model, user, receive, send, still_open, may_decide, go_through, sees_plan
                 )
             await send({"type": "ended", "reason": reason})
         finally:
@@ -537,6 +629,7 @@ class LiveService:
         still_open: Callable[[], Awaitable[bool]] | None,
         may_decide: bool,
         go_through: bool,
+        sees_plan: bool,
     ) -> str:
         loop = asyncio.get_running_loop()
         locked_app = await self._lock.enabled(user.id)
@@ -554,6 +647,29 @@ class LiveService:
             await model.send(
                 json.dumps({"clientContent": {"turns": [turn], "turnComplete": True}})
             )
+
+        #: What the phone has been asked and has not answered yet.
+        asked: dict[str, asyncio.Future[dict[str, str] | None]] = {}
+
+        async def look(question: dict[str, Any]) -> dict[str, str] | None:
+            key = new_id()
+            asked[key] = loop.create_future()
+            try:
+                await tell_phone({"type": "plan", "id": key, **question})
+                return await asyncio.wait_for(asked[key], PHONE_SECONDS)
+            except TimeoutError:
+                log_event(logger, "live.plan_no_answer")
+                return None
+            finally:
+                asked.pop(key, None)
+
+        async def look_for_a_clash(question: dict[str, Any]) -> dict[str, str] | None:
+            """A stranger may propose something, and learns nothing by it."""
+            if locked_app and not vouched and watch is not None:
+                await watch.settle()
+                if watch.stranger:
+                    return None
+            return await look(question)
 
         spoken: SpokenApprovals | None = None
         watch: VoiceWatch | None = None
@@ -574,6 +690,7 @@ class LiveService:
             watch=watch,
             send=tell_phone,
             clock=loop.time,
+            look=look_for_a_clash if sees_plan else None,
         )
 
         async def shut_out() -> bool:
@@ -591,6 +708,7 @@ class LiveService:
             actions=self._actions,
             spoken=spoken if may_decide else None,
             shut_out=shut_out,
+            look=look if sees_plan else None,
         )
         #: Tool calls and taps, run beside the conversation: the words that
         #: decide them are still arriving on it.
@@ -607,6 +725,10 @@ class LiveService:
                 said = await spoken.tapped(str(message.get("offer")), message.get("yes") is True)
                 if said is not None:
                     await tell_model(f"({said})")
+            elif message.get("type") == "plan":
+                waiting = asked.get(str(message.get("id")))
+                if waiting is not None and not waiting.done():
+                    waiting.set_result(_what_the_phone_said(message))
             elif message.get("type") == "unlock":
                 proof = await self._lock.check(user.id, str(message.get("token")))
                 if proof is not None and proof.fresh:

@@ -13,6 +13,8 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from app.models.plan import PlanQuestion
+
 
 class AskMode(StrEnum):
     AUTO = "auto"
@@ -132,6 +134,9 @@ class AskResult(BaseModel):
     #: The answer cut into parts small enough to speak one at a time
     #: (`POST /v1/speech`), at sentence boundaries.
     speech_parts: list[str] = Field(default_factory=list)
+    #: "Am I free Thursday at 4?" The answer is in a calendar only the phone
+    #: can see, so `answer` is empty and the app works it out from this.
+    plan: PlanQuestion | None = None
 
 
 class VoiceAskResult(BaseModel):

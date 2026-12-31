@@ -151,7 +151,10 @@ class SpokenApprovals:
         watch: VoiceWatch | None,
         send: Send,
         clock: Callable[[], float],
+        look: Callable[[dict[str, Any]], Awaitable[dict[str, str] | None]] | None = None,
     ) -> None:
+        #: Asks the phone what is on at a time, to say so before they agree.
+        self._look = look
         self._user = user
         self._approvals = approvals
         self._tasks = tasks
@@ -352,7 +355,44 @@ class SpokenApprovals:
             else:
                 # Removing is about which one it is, not about when.
                 items.append(Item(row.id, title, None, None, _print(row)))
-        return await self._put(decision, items, rows)
+        # Before it becomes the question: from then on a yes would count.
+        clash = await self._in_the_way(items) if decision == APPROVE else {}
+        return {**await self._put(decision, items, rows), **clash}
+
+    async def _in_the_way(self, items: list[Item]) -> dict[str, str]:
+        """What to say first when the hour is taken. Told, never enforced."""
+        out: dict[str, str] = {}
+        timed = [i for i in items if i.date and i.time]
+        if self._look is None or not timed:
+            return out
+        found = await asyncio.gather(
+            *(
+                self._look(
+                    {
+                        "date": i.date.isoformat(),
+                        "days": 1,
+                        "time": i.time.strftime("%H:%M"),
+                        "minutes": None,
+                        "title": i.title,
+                    }
+                )
+                for i in timed
+            )
+        )
+        taken = [
+            (item, answer) for item, answer in zip(timed, found, strict=True)
+            if answer and answer.get("overlaps")
+        ]
+        if not taken:
+            return out
+        # Without the hour in it: the question itself has to be what says that.
+        out["say_first"] = " ".join(
+            f"{f'{item.title} overlaps' if len(items) > 1 else 'That overlaps'} {answer['overlaps']}."
+            for item, answer in taken
+        )
+        if len(taken) == 1 and taken[0][1].get("other"):
+            out["if_they_want_another_time"] = taken[0][1]["other"]
+        return out
 
     def _passed(self, day: dt.date, time: dt.time | None) -> bool:
         zone = zone_of(self._user.tz)
@@ -378,7 +418,8 @@ class SpokenApprovals:
             "say_exactly": self.offer.question,
             "rules": (
                 "Say this now, the title, day and time in full. You may say it in the language "
-                "they are speaking, but keep the title's own words. Then stop and wait. When "
+                "they are speaking, but keep the title's own words. If there is a say_first, "
+                "say that before it, in the same breath. Then stop and wait. When "
                 "they answer, call their_answer. Nothing has been done yet."
             ),
         }

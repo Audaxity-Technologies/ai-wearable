@@ -37,6 +37,7 @@ async def ask(
         tz=body.tz,
         limit=body.limit,
         mode=body.mode,
+        sees_plan="plan" in body.can,
     )
     result.speech_parts = speech_parts(result.answer)
     return result
@@ -54,6 +55,7 @@ async def ask_by_voice(
     user_id: CurrentUserId,
     tz: Annotated[str, Form()] = "UTC",
     mode: Annotated[AskMode, Form()] = AskMode.AUTO,
+    can: Annotated[str, Form(description="Comma separated, as `can` in /ask")] = "",
 ) -> VoiceAskResult:
     """The question's audio is transcribed and discarded: it is a question
     to the assistant, not a conversation, so it is never stored or
@@ -77,7 +79,9 @@ async def ask_by_voice(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Didn't catch a question."
         )
-    result = await service.ask(question, user_id=user_id, tz=tz, mode=mode)
+    result = await service.ask(
+        question, user_id=user_id, tz=tz, mode=mode, sees_plan="plan" in can.split(",")
+    )
     result.speech_parts = speech_parts(result.answer)
     return VoiceAskResult(
         transcript=question, language=heard.language,
