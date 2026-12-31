@@ -40,6 +40,9 @@ class Evidence(BaseModel):
     utterance_id: str
     text: str
     said_at: dt.datetime
+    #: Typed to the assistant, not said aloud. `session_id` is then the chat
+    #: thread, which is not a conversation that can be opened.
+    typed: bool = False
 
 
 class Experience(StoredModel):

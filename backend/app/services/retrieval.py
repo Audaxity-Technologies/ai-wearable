@@ -601,7 +601,7 @@ class RetrievalService:
                 id=line.id,
                 session_id=line.source_session_ids[0] if line.source_session_ids else None,
                 title=f"Profile - {line.section.value}",
-                content=line.text,
+                content=f"{line.text} (it may have been someone else)" if line.unsure else line.text,
                 quotes=quotes[:4],
                 occurred_at=line.updated_at,
             ),

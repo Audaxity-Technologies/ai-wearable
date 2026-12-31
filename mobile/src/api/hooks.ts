@@ -28,6 +28,7 @@ import type {
   SessionStatus,
   TaskStatus,
   ProfileLine,
+  ProfileSection,
   ProfileReport,
 } from './types';
 
@@ -197,6 +198,25 @@ export function useProfileAction() {
         : args.kind === 'confirm'
           ? api!.confirmProfileLine(args.lineId!)
           : api!.removeProfileLine(args.lineId!),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profile'] }),
+  });
+}
+
+export function useTellProfile() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (said: { section: ProfileSection; text: string }) =>
+      api!.tellProfile(said.section, said.text),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profile'] }),
+  });
+}
+
+export function useKeepFeelings() {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (keep: boolean) => api!.keepFeelings(keep),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['profile'] }),
   });
 }

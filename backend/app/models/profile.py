@@ -36,7 +36,7 @@ class RoutineStatus(StrEnum):
     #: Seen within twice its usual interval.
     ACTIVE = "active"
     #: Not seen for longer than that. Kept, not deleted: "you used to meet
-    #: Riya on Mondays" is still true and still useful.
+    #: Manan on Mondays" is still true and still useful.
     LAPSED = "lapsed"
 
 
@@ -62,19 +62,41 @@ class Routine(StoredModel):
     last_seen: dt.datetime
     next_expected: dt.datetime | None = None
     status: RoutineStatus = RoutineStatus.ACTIVE
-    #: One sentence a person can read: "Mondays around 10:00 with Riya at
+    #: One sentence a person can read: "Mondays around 10:00 with Manan at
     #: V-Hub incubator, most weeks from January to August".
     description: str
     session_ids: list[str] = Field(default_factory=list)
 
 
 class ProfileSection(StrEnum):
+    """What is worth remembering about a person, in the order it is shown.
+
+    Chosen from how psychology describes someone (goals, values, habits and
+    the story they tell of their choices), leaving out what it takes a
+    professional, or a guess, to say: no traits, no types, no diagnoses.
+    See `docs/WHAT_TO_REMEMBER.md`.
+    """
+
+    DECISIONS = "decisions"
     DECIDING = "how you decide"
     VALUES = "what matters to you"
+    GOALS = "what you want"
+    LIKES = "what you like"
+    DISLIKES = "what you don't like"
+    HABITS = "habits"
     PREFERENCES = "preferences"
     PEOPLE = "people"
     WORK = "work"
     RHYTHMS = "rhythms"
+    FACTS = "good to know"
+    WORRIES = "on your mind"
+    MOOD = "how you have been"
+
+
+#: Feelings. Only ever what the person said they felt, and only for as long
+#: as it is likely to be true: a bad week in March is not who someone is in
+#: June. After this many days without hearing it again the line is deleted.
+FEELINGS_KEPT_DAYS = {ProfileSection.WORRIES: 45, ProfileSection.MOOD: 21}
 
 
 class ProfileLine(StoredModel):
@@ -97,6 +119,15 @@ class ProfileLine(StoredModel):
     #: line. Retired lines are kept so they are never written again.
     retired_reason: str | None = None
     superseded_by: str | None = None
+    #: Written by the person on their own page. Nothing overrules it.
+    told: bool = False
+    #: It rests on a talk where nobody else spoke, but the voice was not
+    #: recognised: probably theirs, and shown as a question.
+    unsure: bool = False
+
+    @property
+    def last_heard(self) -> dt.datetime:
+        return max((e.said_at for e in self.evidence), default=self.updated_at)
 
     @property
     def is_retired(self) -> bool:
@@ -116,4 +147,6 @@ class ProfileState(StoredModel):
     nothing new costs no model call."""
 
     fingerprint: str = ""
+    #: False: the person asked for feelings not to be kept.
+    feelings: bool = True
     last_run_at: dt.datetime | None = None

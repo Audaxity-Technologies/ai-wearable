@@ -45,6 +45,7 @@ from app.services.approval import ApprovalService
 from app.services.auth import AuthService
 from app.services.briefing import BriefingService
 from app.services.ask import AskService
+from app.services.attribution import only_one_spoke
 from app.services.llm.base import LLMDriver
 from app.services.live import LiveService
 from app.services.llm.factory import build_llm_driver, build_reader_driver
@@ -393,6 +394,12 @@ def build_container(
         llm=llm_driver,
         retrieval=retrieval_service,
     )
+    async def nobody_else_spoke(session: Session) -> bool:
+        return only_one_spoke(
+            await analyses_repo.get(session.id), session,
+            names=await person_service.self_names(session.user_id),
+        )
+
     profile_service = ProfileService(
         lines=profile_repo,
         routines=routines_repo,
@@ -401,6 +408,11 @@ def build_container(
         utterances=utterances_repo,
         experiences=experiences_repo,
         people=people_repo,
+        memories=memories_repo,
+        tasks=tasks_repo,
+        threads=chat_threads_repo,
+        names_of=person_service.self_names,
+        alone=nobody_else_spoke,
         llm=llm_driver,
     )
     auth_service = AuthService(

@@ -9,7 +9,10 @@ Two refreshes, run nightly after consolidation (and on demand):
    - `r` routines;
    - `p` the people they talk with most, with counts;
    - `L` lines where someone states a preference, value or relationship
-     ("I never...", "my cofounder...", "मुझे ... पसंद");
+     ("I never...", "my cofounder...", "मुझे ... पसंद"), and more of the
+     lines known to be the person's: by voice, or because they typed them,
+     the ones that tell most about someone first (`_TELLING`);
+   - `w` the subjects that keep coming up, with what they took on in each;
    - `P` the profile as it stands, so it updates rather than restarts;
    - and every line the person removed, which must never be written again.
 
@@ -23,6 +26,13 @@ Two refreshes, run nightly after consolidation (and on demand):
   facts never return). Too like a current line, it adds evidence to it.
 - `support` counts the distinct conversations behind a line. One is
   "tentative": a single remark is not yet who someone is.
+- What someone likes, wants, does or decides is only taken from their own
+  words. If nobody else spoke but the voice is not known, the line is kept
+  and marked `unsure`.
+- A feeling must have been said, by them, in a line that names a feeling,
+  and lately. Never read from tone or guessed from events.
+- A label for a kind of person ("introvert", "anxiety") is dropped unless
+  they used the word themselves.
 - At most `MAX_LINES` lines are kept, best supported first: Omi caps its
   profile, because a profile nobody can read is not one.
 
@@ -38,7 +48,8 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -47,31 +58,44 @@ from pydantic import ValidationError as PydanticValidationError
 
 from app.core.errors import LLMError
 from app.core.logging import get_logger, log_event
-from app.core.text import extract_json_object
+from app.core.text import extract_json_object, normalise
 from app.core.time_utils import utc_now
+from app.models.analysis import OWNER_SELF
+from app.models.chat import ChatThread, TurnRole
 from app.models.domain import ParticipationRole, Session
 from app.models.experiences import Evidence, Experience
-from app.models.memory import MemoryBasis
+from app.models.memory import Memory, MemoryBasis, MemoryKind, MemoryLayer
 from app.models.people import Person
 from app.models.profile import (
+    FEELINGS_KEPT_DAYS,
     ProfileLine,
     ProfileSection,
     ProfileState,
     Routine,
     RoutineStatus,
 )
+from app.models.tasks import Task
 from app.models.utterances import Utterance
 from app.repositories.base import Repository
 from app.services.experiences import numbers_check
 from app.services.llm.base import LLMDriver
 from app.services.routines import Occurrence, mine_routines
+from app.services.voice.speakers import SELF as SELF_VOICE
 
 logger = get_logger(__name__)
 
-MAX_LINES = 40
-MAX_CANDIDATE_LINES = 60
+MAX_LINES = 60
+MAX_CANDIDATE_LINES = 90
 TOP_PEOPLE = 8
 TITLES_PER_PERSON = 6
+TOP_SUBJECTS = 8
+#: A subject heard in one conversation is that conversation's, not theirs.
+SUBJECT_CONVERSATIONS = 2
+#: An own line shorter than this ("I will.") says nothing about anyone.
+OWN_LINE_WORDS = 5
+#: Raised when what the model is shown changes, so that people whose nights
+#: found nothing are read again instead of being "unchanged" for ever.
+SOURCES_VERSION = 3
 #: Word overlap at which a new line is the same as an old one.
 SAME_AS_REMOVED = 0.5
 SAME_AS_CURRENT = 0.6
@@ -103,6 +127,54 @@ _SAID_RULE = re.compile(
     r"|कभी नहीं|हमेशा|सबक",
     re.IGNORECASE,
 )
+#: Someone talking about themselves. Only used on lines KNOWN to be the
+#: person's: on anyone else's it would let every "I" in the room through.
+_FIRST_PERSON = re.compile(
+    r"\b(I|I'?m|I'?ve|I'?d|my|mine|we|we'?re|we'?ve|our|mera|meri|mere|mujhe|"
+    r"main|hum|humara|hamara)\b|मैं|मेर[ाीे]|मुझे|हम",
+    re.IGNORECASE,
+)
+#: Feelings, as people name them. Deliberately short of words that mean
+#: other things too ("low", "down", "fine").
+_FEELING = re.compile(
+    r"\b(feel(s|ing|ings)?|felt|mood|happy|happier|sad|tired|exhausted|drained|"
+    r"stress(ed|ful|ing)?|anxious|anxiety|nervous|worr(y|ied|ies|ying)|scared|afraid|"
+    r"angry|annoyed|upset|excited|proud|lonely|overwhelm(ed|ing)?|burn(t|ed)\s+out|"
+    r"burnout|frustrat(ed|ing)|grateful|relieved|calm|depress(ed|ing)|cried|crying|"
+    r"hurt|guilty|ashamed|miss\s+(him|her|them|my|home)|love(d)?\s+(it|this|today)|"
+    r"khush|udaa?s|pareshan|tension|thak\w*|gussa|dar\s+lag\w*|akela|akeli)\b"
+    r"|खुश|उदास|परेशान|थक|गुस्सा|डर लग|चिंता|टेंशन|तनाव|अकेल|मूड",
+    re.IGNORECASE,
+)
+#: The rest of what tells most about a person: what they want, chose, keep
+#: doing, cannot stand, and the few facts a friend would know. It only ranks
+#: lines that are already known to be theirs.
+_TELLING = re.compile(
+    r"\b(I|we)('ve|\s+have)?\s+(finally\s+|already\s+)?(decided|chose|picked|agreed)\b"
+    r"|\b(I|we)('ll|'?m\s+going\s+to|\s+will)\s+(go\s+with|stop|quit|start|switch)\b"
+    r"|\bI('d|\s+would)?\s+(really\s+)?(want|wish|hope|dream|plan|like|love|rather)\b"
+    r"|\bmy\s+(goal|dream|plan|birthday|favou?rite)\b|\bI'?m\s+(trying|planning)\s+to\b"
+    r"|\b(can'?t\s+stand|sick\s+of|fed\s+up|hate|dislike)\b"
+    r"|\bevery\s+(day|morning|evening|night|week|sunday|monday)\b|\bI\s+keep\s+\w+ing\b"
+    r"|\bI'?m\s+(allergic|vegetarian|vegan|diabetic|from)\b|\bI\s+(live|grew\s+up|was\s+born)\b"
+    r"|\b(chaht[aie]|decide\s+kiya|roz|nafrat|sapna)\b|चाहत|फैसला|रोज़|नफ़?रत|सपना",
+    re.IGNORECASE,
+)
+#: Words for a kind of person or a condition. Not ours to say.
+_LABEL = re.compile(
+    r"\b(introvert|extrovert|ambivert|narciss|bipolar|adhd|ocd|autis|depress|anxiety|"
+    r"neurotic|trauma|insecur|perfectionis|people[- ]pleas|workaholi|addict|disorder|"
+    r"attachment\s+style|type\s+a|toxic|burnout)",
+    re.IGNORECASE,
+)
+#: What people type to an assistant is mostly requests, and a request is not
+#: a statement about oneself.
+_REQUEST = re.compile(
+    r"^\s*(what|when|who|where|which|how|why|did|do|does|is|are|am|was|were|can|"
+    r"could|should|will|would|show|tell|find|list|draft|write|send|remind|set|add|"
+    r"kya|kab|kaun|kahan|kaise)\b",
+    re.IGNORECASE,
+)
 _SPEAKER = re.compile(r"^\s*([A-Z][\w.]*(?:\s[A-Z][\w.]*)?):\s")
 #: Small numbers said as words. "Never a hundred percent upfront" written
 #: as "never 100% upfront" is the same figure, and dropping the person's
@@ -122,14 +194,15 @@ _STOP = frozenset(
     "that this they them their as by from not no".split()
 )
 
-SYSTEM = """You keep a short PROFILE of one person: how they decide, what
-matters to them, their preferences, the people in their life, their work and
-their rhythms. It is what lets an assistant speak to them as someone who
-knows them.
+SYSTEM = """You keep a short PROFILE of one person: what they decided, how
+they decide, what matters to them, what they want, like, dislike and keep
+doing, the people in their life, their work, and how they have been. It is
+what lets an assistant speak to them as someone who knows them.
 
 You are shown numbered SOURCES: experiences (x1..), routines (r1..), the
-people they talk with most (p1..), lines from their conversations (L1..),
-the profile as it stands (P1..), and lines the person REMOVED.
+people they talk with most (p1..), subjects that keep coming up (w1..),
+lines from their conversations (L1..), the profile as it stands (P1..), and
+lines the person REMOVED.
 
 Rules:
 - Every line must cite the sources it rests on, by label. Nothing else.
@@ -138,22 +211,46 @@ Rules:
   or the same kind of choice in at least two experiences - the code drops
   any resting on one decision alone. Look for the pattern ACROSS
   experiences: "twice you tested in-house before paying an outsider".
-- A line is something that holds over time: a rule they keep, a lesson
-  they drew, a preference, a rhythm, who someone is to them. NOT a single
-  event: "you booked tickets for the final", "you moved the launch to
-  August", "you offered Meera a job" are news, not who someone is. An
-  experience belongs here only through the lesson or the pattern it shows.
+- Outside "decisions", "on your mind" and "how you have been", a line is
+  something that holds over time: a rule they keep, a lesson they drew, a
+  taste, a habit, who someone is to them. NOT a single event: "you booked
+  tickets for the final", "you offered Meera a job" are news, not who
+  someone is. An experience belongs there only through the lesson or the
+  pattern it shows.
 - Use every section the sources support:
+  - "decisions": a real choice they made between options, with the reason
+    if they gave one: "You decided to launch in March, because the exams
+    end then". Not errands, not to-dos, not plans to meet;
   - "how you decide": their rules and lessons (from x and L);
   - "people": who the people they talk with most are TO THEM - cofounder,
     mother, friend, investor - as their conversations show it (the titles
     in p, the experiences naming them), with how often. Never guess a role
     from a count alone: "indicating a supportive role" is a guess;
   - "rhythms": from the routines (r), saying if one stopped or moved;
-  - "work", "what matters to you", "preferences": only when shown.
-- Only what the sources show. No flattery, no psychology, no guessing at
-  feelings. "You pay agencies in milestones since FrameWorks was late" - yes.
-  "You are cautious by nature" - no.
+  - "work": what they are working on, from w and L. Call a subject THEIR
+    work only if w says they took things on in it, or a line of theirs says
+    so. Otherwise write only that it keeps coming up in their conversations;
+  - "what matters to you": what they stand by, in their own reasons;
+  - "what you want": goals and hopes they stated, near or far;
+  - "what you like", "what you don't like": tastes and things that bother
+    them - food, places, ways of working, ways of being treated. One thing
+    said clearly is enough. Liking one meal once is not a taste;
+  - "habits": what they say they do again and again, or are trying to
+    start or stop;
+  - "good to know": the few facts a friend would remember - an allergy,
+    what they do not eat, a birthday, where they live or come from;
+  - "on your mind": a worry they said they have, and what it is about;
+  - "how you have been": a feeling they said they had, and what it was
+    about: "You said you were worn out after the investor calls".
+- Those last eight are only from lines marked "(the person)" or "(probably
+  the person)". Nobody else's taste, wish or feeling is theirs.
+- Feelings: only a feeling they put into words, in a line marked "(the
+  person)". Never from how something sounds, never from what happened to
+  them. Say "you said you were", never "you are".
+- Only what the sources show. No flattery, no diagnosis, no kind of person.
+  "You pay agencies in milestones since FrameWorks was late" - yes. "You are
+  cautious by nature", "you are an introvert" - no.
+- Nothing about another person's health or feelings.
 - L lines come from conversations the person was in; someone else may be
   speaking. A line marked with another person's name is THEIR view, never
   the person's. Use a line as the person's own only if it is marked as
@@ -171,8 +268,10 @@ Rules:
 - Return {"lines": []} if nothing new is shown. That is fine.
 
 JSON only:
-{"lines": [{"section": "how you decide" | "what matters to you" |
-"preferences" | "people" | "work" | "rhythms", "text": str,
+{"lines": [{"section": "decisions" | "how you decide" |
+"what matters to you" | "what you want" | "what you like" |
+"what you don't like" | "habits" | "people" | "work" | "rhythms" |
+"good to know" | "on your mind" | "how you have been", "text": str,
 "cites": [str], "quote_from": str | null, "replaces": str | null}]}"""
 
 
@@ -192,6 +291,15 @@ class ProfileReport(BaseModel):
     routines: int = 0
     routines_active: int = 0
     called_model: bool = False
+    #: What it had to go on, as counts. `own_lines` is how many are known to
+    #: be the person's; zero is why a profile stays empty.
+    lines_shown: int = 0
+    own_lines: int = 0
+    subjects: int = 0
+    #: Old feelings let go of: see `FEELINGS_KEPT_DAYS`.
+    faded: int = 0
+    #: Nothing new since the last refresh, so the model was not asked.
+    unchanged: bool = False
     #: Which model wrote the lines, "provider:model".
     model: str | None = None
     added: int = 0
@@ -246,6 +354,63 @@ def is_statement(text: str) -> bool:
     return bool(_STATEMENT.search(text) or _STATEMENT_DEVANAGARI.search(text))
 
 
+@dataclass(frozen=True)
+class SaidLine:
+    """One line shown to the model, and whose it is."""
+
+    id: str
+    #: The conversation it was said in, or the chat thread it was typed in.
+    session_id: str
+    text: str
+    started_at: dt.datetime
+    #: True: the person's. False: somebody else's. None: could not be told.
+    own: bool | None
+    typed: bool = False
+    #: Voice not known, but nobody else spoke: probably the person's.
+    alone: bool = False
+
+    def evidence(self) -> Evidence:
+        return Evidence(session_id=self.session_id, utterance_id=self.id,
+                        text=self.text, said_at=self.started_at, typed=self.typed)
+
+
+def whose(utterance: Utterance, self_names: set[str]) -> bool | None:
+    """Is this line the person's? The voice says; failing that, a name does."""
+    if utterance.speaker_person_id is not None:
+        return utterance.speaker_person_id == SELF_VOICE
+    speaker = _SPEAKER.match(utterance.text)
+    if speaker and self_names:
+        return speaker.group(1).lower() in self_names
+    return None
+
+
+def says_something_of_oneself(text: str) -> bool:
+    return (
+        bool(_FIRST_PERSON.search(text))
+        and len(text.split()) >= OWN_LINE_WORDS
+        and not text.rstrip().endswith("?")
+    )
+
+
+#: Only ever from the person's own words: somebody else's taste is not theirs.
+_PERSONAL = frozenset({
+    ProfileSection.DECISIONS, ProfileSection.GOALS, ProfileSection.LIKES,
+    ProfileSection.DISLIKES, ProfileSection.HABITS, ProfileSection.FACTS,
+    ProfileSection.WORRIES, ProfileSection.MOOD,
+})
+_TASTES = frozenset({ProfileSection.LIKES, ProfileSection.DISLIKES})
+
+
+def comparable(a: ProfileSection, b: ProfileSection) -> bool:
+    """May two lines be the same line? "You like coffee" and "you don't like
+    coffee" share every word that counts and say the opposite."""
+    return a is b or not ({a, b} & _TASTES)
+
+
+def tells_much(text: str) -> bool:
+    return is_statement(text) or bool(_TELLING.search(text) or _FEELING.search(text))
+
+
 class ProfileService:
     def __init__(
         self,
@@ -258,6 +423,11 @@ class ProfileService:
         experiences: Repository[Experience],
         llm: LLMDriver,
         people: Repository[Person] | None = None,
+        memories: Repository[Memory] | None = None,
+        tasks: Repository[Task] | None = None,
+        threads: Repository[ChatThread] | None = None,
+        names_of: Callable[[str], Awaitable[Sequence[str]]] | None = None,
+        alone: Callable[[Session], Awaitable[bool]] | None = None,
         clock: Any = utc_now,
     ) -> None:
         self._lines = lines
@@ -267,6 +437,14 @@ class ProfileService:
         self._utterances = utterances
         self._experiences = experiences
         self._people = people
+        self._memories = memories
+        self._tasks = tasks
+        self._threads = threads
+        #: Reads the person's own names, also when they never tapped "this
+        #: is me": see `PersonService.self_person`.
+        self._names_of = names_of
+        #: Did nobody else speak in this talk?
+        self._alone = alone
         self._llm = llm
         self._clock = clock
 
@@ -306,6 +484,49 @@ class ProfileService:
         row.touch()
         return await self._lines.put(row)
 
+    async def tell(self, user_id: str, section: ProfileSection, text: str) -> ProfileLine:
+        """The person says it themselves. Kept as they wrote it: no model
+        reads it first, and nothing the model writes later replaces it."""
+        section, text = ProfileSection(section), " ".join(text.split())
+        for row in await self.profile(user_id):
+            if row.section is section and normalise(row.text) == normalise(text):
+                row.basis, row.told = MemoryBasis.DECIDED, True
+                row.touch()
+                return await self._lines.put(row)
+        return await self._lines.put(ProfileLine(
+            user_id=user_id, section=section, text=text,
+            basis=MemoryBasis.DECIDED, told=True,
+        ))
+
+    async def keeps_feelings(self, user_id: str) -> bool:
+        state = await self._state.get(user_id)
+        return state is None or state.feelings
+
+    async def keep_feelings(self, user_id: str, keep: bool) -> int:
+        """Off means gone, not hidden. Returns how many lines were deleted."""
+        state = await self._state.get(user_id) or ProfileState(id=user_id)
+        state.feelings = keep
+        state.touch()
+        await self._state.put(state)
+        if keep:
+            return 0
+        rows = [r for r in await self._lines.list(user_id=user_id) if r.section in FEELINGS_KEPT_DAYS]
+        for row in rows:
+            await self._lines.delete(row.id)
+        return len(rows)
+
+    async def _let_go(self, user_id: str) -> int:
+        """Feelings not heard again for a while are deleted."""
+        gone = 0
+        for row in await self._lines.list(user_id=user_id):
+            if row.section in FEELINGS_KEPT_DAYS and self._is_old(row.section, row.last_heard):
+                await self._lines.delete(row.id)
+                gone += 1
+        return gone
+
+    def _is_old(self, section: ProfileSection, heard: dt.datetime) -> bool:
+        return self._clock() - heard > dt.timedelta(days=FEELINGS_KEPT_DAYS[section])
+
     async def forget_session(self, session_id: str) -> int:
         """A deleted conversation leaves every line and routine. A line with
         nothing left to rest on goes. Returns lines deleted."""
@@ -336,40 +557,53 @@ class ProfileService:
             s for s in await self._sessions.list(user_id=user_id) if s.started_at is not None
         ]
         self_names = await self._self_names(user_id)
+        report.faded = await self._let_go(user_id)
+        feelings = await self.keeps_feelings(user_id)
         routines = await self._remine(user_id, sessions, self_names)
         report.routines = len(routines)
         report.routines_active = sum(r.status is RoutineStatus.ACTIVE for r in routines)
 
         experiences = [e for e in await self._experiences.list(user_id=user_id) if not e.is_retired]
-        candidates = await self._candidate_lines(sessions, self_names)
+        candidates = await self._candidate_lines(user_id, sessions, self_names)
         people = self._people_summary(sessions, self_names)
+        subjects = await self._subjects(user_id, self_names)
+        report.lines_shown = len(candidates)
+        report.own_lines = sum(line.own is True for line in candidates)
+        report.subjects = len(subjects)
         current = await self.profile(user_id)
         removed = [r for r in await self._lines.list(user_id=user_id) if r.retired_reason == "removed by you"]
 
         fingerprint = hashlib.sha256(json.dumps([
+            SOURCES_VERSION, feelings,
+            sorted((w["name"], len(w["session_ids"]), w["taken_on"]) for w in subjects),
             sorted((e.id, e.updated_at.isoformat()) for e in experiences),
             sorted((r.key, r.status.value, r.occurrences) for r in routines),
-            sorted(u.id for u in candidates),
+            sorted((u.id, u.own is True, u.alone) for u in candidates),
             sorted(r.id for r in removed),
         ]).encode()).hexdigest()
         state = await self._state.get(user_id) or ProfileState(id=user_id)
         if not force and state.fingerprint == fingerprint:
+            report.unchanged = True
             log_event(logger, "profile.unchanged", user_id=user_id)
             return report
-        if not (experiences or routines or candidates or people):
+        if not (experiences or routines or candidates or people or subjects):
             return report
 
         try:
             await self._write(
                 user_id, report, experiences=experiences, routines=routines,
-                people=people, candidates=candidates, current=current,
+                people=people, subjects=subjects, candidates=candidates, current=current,
                 removed=removed, sessions={s.id: s for s in sessions},
-                self_names=self_names,
+                self_names=self_names, feelings=feelings,
             )
         except Exception as exc:  # noqa: BLE001 - routines still stand
             report.error = f"{type(exc).__name__}: {str(exc)[:200]}"
             log_event(logger, "profile.write_failed", error=report.error)
             return report
+        # Read again: the switch may have been turned while the model wrote.
+        state = await self._state.get(user_id) or state
+        if feelings and not state.feelings:
+            await self.keep_feelings(user_id, False)
         state.fingerprint = fingerprint
         state.last_run_at = self._clock()
         await self._state.put(state)
@@ -379,9 +613,11 @@ class ProfileService:
         return report
 
     async def _self_names(self, user_id: str) -> set[str]:
-        if self._people is None:
-            return set()
         names: set[str] = set()
+        if self._names_of is not None:
+            names |= set(await self._names_of(user_id))
+        if self._people is None:
+            return {n.strip().lower() for n in names if n.strip()}
         for person in await self._people.list(user_id=user_id):
             if person.is_self:
                 names |= {person.canonical_name, *person.aliases}
@@ -421,15 +657,71 @@ class ProfileService:
         return mined
 
     async def _candidate_lines(
-        self, sessions: list[Session], self_names: set[str]
-    ) -> list[Utterance]:
-        found: list[Utterance] = []
+        self, user_id: str, sessions: list[Session], self_names: set[str]
+    ) -> list[SaidLine]:
+        """The lines worth showing, the person's own first.
+
+        A line known to be theirs is worth more than a stranger's, so it needs
+        less to be shown and is never crowded out by them.
+        """
+        found: list[SaidLine] = []
         for session in sessions:
-            for utterance in await self._utterances.list(session_id=session.id):
-                if is_statement(utterance.text):
-                    found.append(utterance)
-        found.sort(key=lambda u: u.started_at, reverse=True)
+            alone = self._alone is not None and await self._alone(session)
+            for u in await self._utterances.list(session_id=session.id):
+                own = whose(u, self_names)
+                theirs = own is True or (own is None and alone)
+                if is_statement(u.text) or (theirs and says_something_of_oneself(u.text)):
+                    found.append(SaidLine(u.id, u.session_id, u.text, u.started_at, own,
+                                          alone=own is None and alone))
+        if self._threads is not None:
+            for thread in await self._threads.list(user_id=user_id):
+                for turn in thread.turns:
+                    text = " ".join(turn.text.split())
+                    if (
+                        turn.role is TurnRole.USER
+                        and tells_much(text)
+                        and not text.endswith("?")
+                        and not _REQUEST.match(text)
+                    ):
+                        found.append(SaidLine(
+                            turn.id, thread.id, text, turn.created_at, True, typed=True
+                        ))
+        found.sort(
+            key=lambda u: (u.own is True, u.alone, tells_much(u.text), u.started_at),
+            reverse=True,
+        )
         return found[:MAX_CANDIDATE_LINES]
+
+    async def _subjects(self, user_id: str, self_names: set[str]) -> list[dict]:
+        """What keeps coming up, and how much of it they took on.
+
+        Counted, not judged: a subject in two conversations or more, with the
+        number of things in it that are the person's to do. A talk they only
+        listened to brings subjects too, and that number is what tells them
+        apart.
+        """
+        if self._memories is None:
+            return []
+        mine = {OWNER_SELF, *(normalise(n) for n in self_names)}
+        taken_on: Counter[str] = Counter()
+        if self._tasks is not None:
+            for task in await self._tasks.list(user_id=user_id):
+                if task.project and normalise(task.owner) in mine:
+                    taken_on[normalise(task.project)] += 1
+        rows = [
+            {
+                "name": m.name,
+                "session_ids": list(dict.fromkeys(m.source_session_ids)),
+                "taken_on": taken_on[normalise(m.name)],
+            }
+            for m in await self._memories.list(user_id=user_id)
+            if m.kind is MemoryKind.PROJECT
+            and m.layer is not MemoryLayer.ARCHIVE
+            and not m.retired_reason
+        ]
+        rows = [r for r in rows if len(r["session_ids"]) >= SUBJECT_CONVERSATIONS]
+        rows.sort(key=lambda r: (-r["taken_on"], -len(r["session_ids"]), r["name"]))
+        return rows[:TOP_SUBJECTS]
 
     @staticmethod
     def _people_summary(sessions: list[Session], self_names: set[str]) -> list[dict]:
@@ -467,11 +759,13 @@ class ProfileService:
         experiences: list[Experience],
         routines: list[Routine],
         people: list[dict],
-        candidates: list[Utterance],
+        subjects: list[dict],
+        candidates: list[SaidLine],
         current: list[ProfileLine],
         removed: list[ProfileLine],
         sessions: dict[str, Session],
         self_names: set[str],
+        feelings: bool = True,
     ) -> None:
         sources: dict[str, dict] = {}
         blocks: list[str] = []
@@ -497,12 +791,15 @@ class ProfileService:
             about = f"; talked about: {', '.join(p['about'])}" if p["about"] else ""
             add(f"p{i}", f"{p['name']}: {p['count']} conversations, "
                 f"{p['first']:%B %Y} to {p['last']:%B %Y}{about}", person=p)
+        blocks.append("\nSUBJECTS THAT KEEP COMING UP")
+        for i, w in enumerate(subjects, 1):
+            add(f"w{i}", f"{w['name']}: {len(w['session_ids'])} conversations; "
+                f"things they took on in it: {w['taken_on']}", person=w)
         blocks.append("\nLINES FROM THEIR CONVERSATIONS")
         for i, u in enumerate(sorted(candidates, key=lambda u: u.started_at), 1):
-            speaker = _SPEAKER.match(u.text)
-            mark = ""
-            if speaker and self_names:
-                mark = " (the person)" if speaker.group(1).lower() in self_names else " (someone else)"
+            mark = {True: " (the person)", False: " (someone else)", None: ""}[u.own]
+            if u.alone:
+                mark = " (probably the person)"
             add(f"L{i}", f"[{u.started_at:%Y-%m-%d}]{mark} {u.text}", utterance=u)
         if current:
             blocks.append("\nCURRENT PROFILE")
@@ -511,6 +808,9 @@ class ProfileService:
         if removed:
             blocks.append("\nREMOVED BY THE PERSON - never write these again")
             blocks += [f"- {line.text}" for line in removed[-20:]]
+        if not feelings:
+            blocks.append('\nThey asked for no feelings: write nothing in "on your mind" '
+                          'or "how you have been".')
         if self_names:
             blocks.insert(0, f"The person is: {', '.join(sorted(self_names))}.\n")
 
@@ -547,8 +847,14 @@ class ProfileService:
                 section = ProfileSection(proposed.section.strip().lower())
             except ValueError:
                 section = ProfileSection.VALUES
-            if any(similarity(text, r.text) >= SAME_AS_REMOVED for r in removed):
+            if any(
+                comparable(section, r.section) and similarity(text, r.text) >= SAME_AS_REMOVED
+                for r in removed
+            ):
                 reject("like a line you removed", text)
+                continue
+            if section in FEELINGS_KEPT_DAYS and not feelings:
+                reject("feelings are switched off", text)
                 continue
 
             evidence: list[Evidence] = []
@@ -558,10 +864,9 @@ class ProfileService:
             session_ids: set[str] = set()
             for label in cites:
                 source = sources[label]
-                backing_text.append(with_spoken_figures(source["text"]))
+                backing_text.append(source["text"])
                 if (u := source.get("utterance")) is not None:
-                    evidence.append(Evidence(session_id=u.session_id, utterance_id=u.id,
-                                             text=u.text, said_at=u.started_at))
+                    evidence.append(u.evidence())
                     session_ids.add(u.session_id)
                 elif (e := source.get("experience")) is not None:
                     experience_ids.append(e.id)
@@ -572,12 +877,24 @@ class ProfileService:
                     session_ids |= set(r.session_ids)
                 elif (p := source.get("person")) is not None:
                     session_ids |= set(p["session_ids"])
-            if not self._lasting(cites, sources):
+            backing = [with_spoken_figures(t) for t in backing_text]
+            if (label := _LABEL.search(text)) and not any(
+                label.group(1).lower() in t.lower() for t in backing
+            ):
+                reject("a label they did not use", text)
+                continue
+            unsure = False
+            if section in _PERSONAL:
+                problem, unsure = self._own_words(section, [sources[c] for c in cites])
+                if problem:
+                    reject(problem, text)
+                    continue
+            if section is not ProfileSection.DECISIONS and not self._lasting(cites, sources):
                 reject("one event, not a pattern", text)
                 continue
             if not numbers_check(text, [Evidence(session_id="", utterance_id="", text=t,
                                                   said_at=dt.datetime.now(dt.UTC))
-                                         for t in backing_text]):
+                                         for t in backing]):
                 reject("figure not in its sources", text)
                 continue
 
@@ -598,11 +915,15 @@ class ProfileService:
                 user_id=user_id, section=section, text=text, quote=quote,
                 evidence=list({e.utterance_id: e for e in evidence}.values()),
                 experience_ids=experience_ids, routine_ids=routine_ids,
-                support=len(session_ids),
+                support=len(session_ids), unsure=unsure,
             )
             replaced = current_by_label.get((proposed.replaces or "").strip())
+            if replaced is not None and replaced.told:
+                reject("they wrote that line themselves", text)
+                continue
             same = replaced or next(
-                (c for c in current if similarity(text, c.text) >= SAME_AS_CURRENT), None
+                (c for c in current if comparable(section, c.section)
+                 and similarity(text, c.text) >= SAME_AS_CURRENT), None
             )
             if same is not None and replaced is None:
                 # The same thing again: more evidence for the line it is.
@@ -611,6 +932,7 @@ class ProfileService:
                 same.experience_ids = list(dict.fromkeys(same.experience_ids + experience_ids))
                 same.routine_ids = list(dict.fromkeys(same.routine_ids + routine_ids))
                 same.support = max(same.support, line.support)
+                same.unsure = same.unsure and unsure
                 same.touch()
                 await self._lines.put(same)
                 report.updated += 1
@@ -624,7 +946,7 @@ class ProfileService:
                 await self._lines.put(replaced)
                 report.superseded += 1
 
-        await self._keep_said_rules(user_id, report, sources, removed, self_names)
+        await self._keep_said_rules(user_id, report, sources, removed)
 
         # The cap: best supported first; confirmed lines always stay.
         live = await self.profile(user_id)
@@ -634,6 +956,30 @@ class ProfileService:
                 row.retired_reason = "over the profile's length"
                 row.touch()
                 await self._lines.put(row)
+
+    def _own_words(
+        self, section: ProfileSection, cited: list[dict]
+    ) -> tuple[str | None, bool]:
+        """Is this theirs to have on their page? Why not, and is it a guess?"""
+        said: list[SaidLine] = [s["utterance"] for s in cited if "utterance" in s]
+        sure = [u for u in said if u.own is True]
+        if section in FEELINGS_KEPT_DAYS:
+            named = [u for u in sure if _FEELING.search(u.text)]
+            if not named:
+                return "a feeling they did not say", False
+            if self._is_old(section, max(u.started_at for u in named)):
+                return "a feeling from too long ago", False
+            return None, False
+        if sure:
+            return None, False
+        # An experience was already checked line by line, and a rhythm counted.
+        if section is ProfileSection.DECISIONS and any("experience" in s for s in cited):
+            return None, False
+        if section is ProfileSection.HABITS and any("routine" in s for s in cited):
+            return None, False
+        if any(u.alone for u in said):
+            return None, True
+        return "not known to be theirs", False
 
     @staticmethod
     def _lasting(cites: list[str], sources: dict[str, dict]) -> bool:
@@ -657,7 +1003,6 @@ class ProfileService:
         report: ProfileReport,
         sources: dict[str, dict],
         removed: list[ProfileLine],
-        self_names: set[str],
     ) -> None:
         """A rule the person stated is kept even when the model leaves it out.
 
@@ -665,28 +1010,23 @@ class ProfileService:
         agency a hundred percent upfront" - the lesson the whole advisor is
         built to remember - while keeping "you booked tickets for the final".
         So the code guarantees it, in their own words. Only lines we know
-        they said: with no self in the people index, nobody's words are
-        assumed to be theirs.
+        they said, by voice, by name or because they typed them: nobody
+        else's words are assumed to be theirs.
         """
-        if not self_names:
-            return
         live = await self.profile(user_id)
         quoted = {line.quote for line in live if line.quote}
         evidenced = {e.utterance_id for line in live for e in line.evidence}
         for source in sources.values():
-            u = source.get("utterance")
-            if u is None or u.text in quoted:
+            u: SaidLine | None = source.get("utterance")
+            if u is None or not u.own or u.text in quoted:
                 continue
-            speaker = _SPEAKER.match(u.text)
-            if not speaker or speaker.group(1).lower() not in self_names:
-                continue
-            words = u.text[speaker.end():].strip()
-            if not _SAID_RULE.search(words):
+            words = _SPEAKER.sub("", u.text).strip()
+            # "It always crashes" has the word and is not a rule of theirs.
+            if not _SAID_RULE.search(words) or not is_statement(words):
                 continue
             if any(similarity(words, r.text) >= SAME_AS_REMOVED for r in removed):
                 continue
-            ev = Evidence(session_id=u.session_id, utterance_id=u.id, text=u.text,
-                          said_at=u.started_at)
+            ev = u.evidence()
             # A line covers the rule only if it says something like it: a
             # line about the launch video carries the agency lesson in its
             # evidence (through the experience) without saying it.

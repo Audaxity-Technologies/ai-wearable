@@ -1016,17 +1016,29 @@ export interface ProfileEvidence {
   utterance_id: string;
   text: string;
   said_at: string;
+  /** Typed to the assistant: `session_id` is a chat, not a conversation. */
+  typed?: boolean;
 }
+
+export type ProfileSection =
+  | 'decisions'
+  | 'how you decide'
+  | 'what matters to you'
+  | 'what you want'
+  | 'what you like'
+  | "what you don't like"
+  | 'habits'
+  | 'preferences'
+  | 'people'
+  | 'work'
+  | 'rhythms'
+  | 'good to know'
+  | 'on your mind'
+  | 'how you have been';
 
 export interface ProfileLine {
   id: string;
-  section:
-    | 'how you decide'
-    | 'what matters to you'
-    | 'preferences'
-    | 'people'
-    | 'work'
-    | 'rhythms';
+  section: ProfileSection;
   text: string;
   /** Their own words, from the transcript, when the line is something they said. */
   quote: string | null;
@@ -1037,6 +1049,10 @@ export interface ProfileLine {
   support: number;
   basis: 'decided' | 'proposed' | string;
   retired_reason: string | null;
+  /** Written by the person on their own page. */
+  told?: boolean;
+  /** Nobody else spoke, but the voice was not known: probably theirs. */
+  unsure?: boolean;
 }
 
 export interface Routine {
@@ -1057,6 +1073,8 @@ export interface Routine {
 export interface ProfileView {
   lines: ProfileLine[];
   routines: Routine[];
+  /** Are worries and moods kept? Absent from an older server. */
+  feelings?: boolean;
 }
 
 export interface ProfileReport {
@@ -1065,6 +1083,9 @@ export interface ProfileReport {
   called_model: boolean;
   added: number;
   updated: number;
+  /** Lines known to be the user's. Absent from a server before 2027. */
+  own_lines?: number;
+  unchanged?: boolean;
   error: string | null;
 }
 

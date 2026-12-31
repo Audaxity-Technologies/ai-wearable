@@ -61,6 +61,7 @@ import type {
   UtteranceList,
   VoiceStatus,
   ProfileLine,
+  ProfileSection,
   ProfileReport,
   ProfileView,
 } from './types';
@@ -838,6 +839,22 @@ export class AudaxityApi {
   refreshProfile = () =>
     this.request<ProfileReport>('/profile/refresh', { method: 'POST' });
 
+  /** Something they say about themselves, kept word for word. */
+  tellProfile = (section: ProfileSection, text: string) =>
+    this.request<ProfileLine>('/profile/lines', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ section, text }),
+    });
+
+  /** Off deletes the worries and moods already kept. */
+  keepFeelings = (keep: boolean) =>
+    this.request<{ keep: boolean }>('/profile/feelings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keep }),
+    });
+
   confirmProfileLine = (lineId: string) =>
     this.request<ProfileLine>(`/profile/lines/${lineId}/confirm`, {
       method: 'POST',
@@ -885,7 +902,7 @@ export class AudaxityApi {
   };
 
   /** One more recording added to the voice already set up. */
-  voiceSample = (clip: { uri: string; durationS: number }) => {
+  voiceSample = async (clip: { uri: string; durationS: number }) => {
     const form = new FormData();
     await attach(form, 'file', clip.uri, 'sample.m4a');
     form.append('duration', String(clip.durationS));

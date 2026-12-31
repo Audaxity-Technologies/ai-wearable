@@ -24,6 +24,13 @@ worth handing over, judgement is not.
 - [x] "Close the day", in the evening. Set by the phone itself at 21:00, only
       on days with talks, so it needs no push service
 - [x] Feedback on every answer and draft, turned into preferences it follows
+- [ ] It knows whose words are whose: three lines read aloud in the welcome,
+      skippable. Built and tried in a browser with made-up voices 2026-12-31;
+      not yet on a real phone
+- [ ] It learns the person: decisions and why, likes, dislikes, habits, wants,
+      worries and moods, or they tell it themselves. What is kept and for how
+      long is in `WHAT_TO_REMEMBER.md`. Built and tried on made-up talks
+      2026-12-31; not yet on real ones
 
 ## Stage 2: it does the boring half
 

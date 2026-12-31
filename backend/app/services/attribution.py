@@ -181,6 +181,20 @@ def other_speakers(
     return found
 
 
+def only_one_spoke(
+    analysis: ConversationAnalysis | None, session: Session, *, names: Iterable[str]
+) -> bool:
+    """Nobody but one speaker, in a talk recorded before their voice was
+    known. Probably the account holder; it may also be a lecture."""
+    if analysis is None or session.owner_voice_known:
+        return False
+    mine = {normalise(name) for name in names}
+    return not any(
+        normalise(name) not in mine
+        for name in other_speakers(analysis, session, user_name=None)
+    )
+
+
 def _names_heard(voices: Iterable[str], others: list[str]) -> list[str]:
     """The people a question can offer: names first, then "Someone else"."""
     found = list(others)
