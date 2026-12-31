@@ -100,6 +100,28 @@ async def test_tools_search_only_this_person_and_refuse_nonsense(container):
     assert await container.actions_repo.list(user_id="u1") == []
 
 
+async def test_the_same_reminder_twice_in_a_talk_is_one(container):
+    """It asked "shall I set it?", they answered, and it proposed it again."""
+    tools = container.live_service.tools_for(USER)
+    day = (dt.datetime.now(dt.UTC) + dt.timedelta(days=2)).date().isoformat()
+    ask = {"title": "Call Rahul", "date": day, "time": "11:30"}
+    await tools.call("propose_reminder", ask)
+    await tools.call("propose_reminder", {**ask, "title": "call Rahul"})
+    [action] = await container.actions_repo.list(user_id="u1")
+    # Once decided, not again either.
+    action.status = ActionStatus.EXECUTED
+    await container.actions_repo.put(action)
+    assert "already decided" in (await tools.call("propose_reminder", ask))[0]["result"]
+    assert len(await container.actions_repo.list(user_id="u1")) == 1
+    # Another hour is another reminder, and a no can become a yes.
+    await tools.call("propose_reminder", {**ask, "time": "17:00"})
+    assert len(await container.actions_repo.list(user_id="u1")) == 2
+    action.status = ActionStatus.REJECTED
+    await container.actions_repo.put(action)
+    await tools.call("propose_reminder", ask)
+    assert len(await container.actions_repo.list(user_id="u1")) == 3
+
+
 async def test_one_conversation_at_a_time_and_the_claim_is_released(container):
     container.live_service._open.add("u1")  # noqa: SLF001
     with pytest.raises(AlreadyTalking):

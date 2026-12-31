@@ -44,8 +44,9 @@ from app.config import Settings
 from app.core.errors import ConfigurationError
 from app.core.ids import new_id
 from app.core.logging import get_logger, log_event
+from app.core.text import normalise
 from app.core.time_utils import utc_now, zone_of
-from app.models.actions import Action, ActionType
+from app.models.actions import Action, ActionStatus, ActionType
 from app.models.ask import AnswerSource, RetrievalResult
 from app.models.tasks import Task, TaskStatus
 from app.models.users import User
@@ -316,6 +317,8 @@ class LiveTools:
         self._tasks = tasks
         self._actions = actions
         self._proposed = 0
+        #: What this talk asked for, so the same thing twice is one reminder.
+        self._reminders: dict[tuple[str, str, str], str] = {}
 
     async def call(
         self, name: str, args: dict[str, Any]
@@ -443,6 +446,18 @@ class LiveTools:
         payload = {"date": day.isoformat(), "tz": self._user.tz, "via": "live"}
         if at is not None:
             payload["time"] = at.strftime("%H:%M")
+        same = (normalise(title), payload["date"], payload.get("time", ""))
+        if (earlier := self._reminders.get(same)) and (
+            action := await self._actions.get(earlier)
+        ) and action.status is not ActionStatus.REJECTED:  # They may change their mind.
+            if action.status is not ActionStatus.PROPOSED:
+                return {
+                    "result": "That exact reminder was already decided in this talk, so no "
+                    "second one was added. Tell them."
+                }
+            if self._spoken is not None:
+                return await self._spoken.offer_actions([action])
+            return {"result": "Already waiting in Approvals. It is not set until they approve it."}
         action = await self._actions.put(
             Action(
                 user_id=self._user.id,
@@ -453,10 +468,11 @@ class LiveTools:
                 # A live conversation is not recorded, so there is none to open.
                 source_session_id="",
                 source_quote="",
-                # Deliberately no dedupe key: asking twice means it twice.
+                # Deliberately no dedupe key: asked for in two talks, it is two.
             )
         )
         self._proposed += 1
+        self._reminders[same] = action.id
         if self._spoken is not None:
             return await self._spoken.offer_actions([action])
         return {"result": "Waiting in Approvals. It is not set until they approve it there."}

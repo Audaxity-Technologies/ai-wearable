@@ -113,7 +113,8 @@ export function ReminderCard({
   // A later conversation moved an existing task; approving takes the date.
   const moved = action.payload.kind === 'reschedule';
   const clock = alarmTimeFrom(action.payload);
-  const guesses = action.edited ? [] : readings(raw, time);
+  // Asked for in Live, the hour was settled there, aloud.
+  const guesses = action.edited || action.payload.via === 'live' ? [] : readings(raw, time);
   const unsettled = guesses.length > 0;
   // An alarm for this morning cannot ring. Say so, rather than approve it
   // into nothing.
