@@ -825,5 +825,25 @@ async def test_only_one_spoke_is_about_voices_not_names_in_the_words() -> None:
     assert only_one_spoke(talk(("Kabir", True)), session, names=["Kabir"])
     assert not only_one_spoke(talk(("self", True), ("Maa", True)), session, names=[])
     assert not only_one_spoke(None, session, names=[])
-    session.owner_voice_known = True
-    assert not only_one_spoke(talk(("self", True)), session, names=[])
+
+async def test_a_voice_not_placed_is_a_question_unless_another_was_heard(world: dict) -> None:
+    """Their voice is known, and this short line fell just under the bar."""
+    async def alone(session: Session) -> bool:
+        return True
+
+    lines = [("what you like", "You love walking by the lake.", "by the lake")]
+    said = (None, "I love walking by the lake.")
+    service, _ = await _about(world, said, ("self", "Anyway, that is all for today."),
+                              lines=lines, _alone=alone)
+    [line] = await service.profile(USER)
+    assert line.unsure
+
+
+async def test_a_voice_not_placed_is_nobody_s_when_another_was_heard(world: dict) -> None:
+    async def alone(session: Session) -> bool:
+        return True
+
+    service, report = await _about(
+        world, (None, "I love walking by the lake."), ("voice:1", "I never go there myself."),
+        lines=[("what you like", "You love walking by the lake.", "never go there")], _alone=alone)
+    assert await _kept(service) == {} and report.rejected == {"not known to be theirs": 1}

@@ -184,9 +184,10 @@ def other_speakers(
 def only_one_spoke(
     analysis: ConversationAnalysis | None, session: Session, *, names: Iterable[str]
 ) -> bool:
-    """Nobody but one speaker, in a talk recorded before their voice was
-    known. Probably the account holder; it may also be a lecture."""
-    if analysis is None or session.owner_voice_known:
+    """Nobody but one speaker. Probably the account holder; it may also be a
+    lecture. Says nothing of voices: a line heard as somebody else's settles
+    it the other way, and the caller has the lines."""
+    if analysis is None:
         return False
     mine = {normalise(name) for name in names}
     return not any(

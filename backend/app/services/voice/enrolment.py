@@ -238,9 +238,11 @@ class VoiceService:
         owner_at, other_below = (
             owner.thresholds(self.default_thresholds) if owner else self.default_thresholds
         )
-        labelled = 0
+        labelled = short = 0
+        unsure: list[float] = []
         for span, embedding in zip(spans, embeddings, strict=True):
             if embedding is None:
+                short += 1
                 continue
             scores: list[tuple[float, str]] = []
             if owner is not None:
@@ -265,8 +267,14 @@ class VoiceService:
                 span.speaker = unnamed or OTHER_SPEAKER
                 span.speaker_score = round(best, 3)
                 labelled += 1
-        # Counts only: who said what is the user's, not the log's.
-        log_event(logger, "voice.labelled", spans=len(spans), labelled=labelled)
+            else:
+                unsure.append(round(best, 2))
+        # Counts only: who said what is the user's, not the log's. How near
+        # the undecided ones came is what the thresholds are tuned by.
+        log_event(
+            logger, "voice.labelled", spans=len(spans), labelled=labelled,
+            too_short=short, unsure=sorted(unsure)[-10:],
+        )
         return spans
 
     def _unnamed_voice(

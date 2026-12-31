@@ -666,8 +666,15 @@ class ProfileService:
         """
         found: list[SaidLine] = []
         for session in sessions:
-            alone = self._alone is not None and await self._alone(session)
-            for u in await self._utterances.list(session_id=session.id):
+            lines = await self._utterances.list(session_id=session.id)
+            # A voice that was heard but not placed is still probably theirs
+            # when no other was: short lines often fall just under the bar.
+            alone = (
+                self._alone is not None
+                and all(u.speaker_person_id in (None, SELF_VOICE) for u in lines)
+                and await self._alone(session)
+            )
+            for u in lines:
                 own = whose(u, self_names)
                 theirs = own is True or (own is None and alone)
                 if is_statement(u.text) or (theirs and says_something_of_oneself(u.text)):
