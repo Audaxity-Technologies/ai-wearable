@@ -25,7 +25,7 @@ async def list_notices(
     if await container.lock_service.enabled(user_id):
         # Also those written before the lock was turned on.
         found.notices = [
-            n if n.kind == "wake_request" else n.model_copy(update=dict(HIDDEN_NOTICE))
+            n if n.kind == "wake_request" else n.model_copy(update={**HIDDEN_NOTICE, "times": []})
             for n in found.notices
         ]
     return found

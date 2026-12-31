@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from app.core.time_utils import utc_now
 from app.models.domain import Session, StoredModel
 from app.repositories.base import Repository
+from app.services.overlaps import Span
 
 KEEP = dt.timedelta(days=2)
 #: "Start recording now?" two hours late is worse than never.
@@ -33,6 +34,8 @@ class Notice(StoredModel):
     body: str
     route: str = "/"
     session_id: str | None = None
+    #: When the new things are, for the phone to hold against its calendar.
+    times: list[Span] = Field(default_factory=list)
 
 
 class NoticeList(BaseModel):

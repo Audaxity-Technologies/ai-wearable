@@ -30,13 +30,16 @@ from app.models.analysis import ConversationAnalysis, SpeechAct
 from app.models.domain import Session
 from app.models.tasks import Task, TaskStatus
 from app.models.users import User
+from app.services import overlaps
 from app.services.auth import AuthService
+from app.services.loops import LoopSide
 from app.services.notices import Notice
 from app.services.notifications import (
     NotificationKind,
     PushMessage,
     PushResult,
 )
+from app.services.overlaps import Span
 from app.services.tasks import TaskService
 
 logger = get_logger(__name__)
@@ -278,6 +281,9 @@ class BriefingService:
         if count <= 0:
             return PushResult()
         title, body = self._describe(count, actions or [])
+        times = [span for action in actions or [] if (span := overlaps.of_action(action))]
+        if times and (taken := await self._taken(user_id, actions or [])):
+            body = f"{body} {taken}"
         return await self._deliver(
             user_id,
             PushMessage(
@@ -289,8 +295,19 @@ class BriefingService:
                     "route": "/approvals",
                 },
             ),
-            session_id=actions[0].source_session_id if actions else None,
+            session_id=(actions[0].source_session_id or None) if actions else None,
+            times=times,
         )
+
+    async def _taken(self, user_id: str, actions: Sequence[Action]) -> str | None:
+        """Said once, and calmly: nothing has been set yet."""
+        tasks = await self._tasks.list_tasks(user_id=user_id, status=TaskStatus.PENDING)
+        sides = await self._tasks.sides(user_id, tasks)
+        mine = [t for t in tasks if sides[t.id] is not LoopSide.THEIRS]
+        found = overlaps.clash(actions, mine)
+        if found is None:
+            return None
+        return f"“{found[0].title}” overlaps “{found[1].title}”."
 
     async def notify_notes_ready(
         self, session: Session, analysis: ConversationAnalysis
@@ -334,7 +351,8 @@ class BriefingService:
         )
 
     async def _deliver(
-        self, user_id: str, message: PushMessage, *, session_id: str | None = None
+        self, user_id: str, message: PushMessage, *, session_id: str | None = None,
+        times: Sequence[Span] = (),
     ) -> PushResult:
         """Push it, or leave it for the phone to collect. Never both.
 
@@ -347,6 +365,7 @@ class BriefingService:
             and await self._lock.enabled(user_id)
         ):
             message = message.model_copy(update=dict(HIDDEN_NOTICE))
+            times = ()
         result = PushResult()
         if tokens := await self._auth.push_tokens_for(user_id):
             result = await self._push.send(message.model_copy(update={"to": tokens}))
@@ -360,6 +379,7 @@ class BriefingService:
                     body=message.body,
                     route=message.data["route"],
                     session_id=session_id,
+                    times=list(times),
                 )
             )
         return result
