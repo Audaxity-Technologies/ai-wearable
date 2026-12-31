@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, status
 
 from app.api.deps import (
     ApprovalServiceDep,
@@ -15,6 +15,7 @@ from app.api.deps import (
     TaskServiceDep,
 )
 from app.models.dto import (
+    CreateTaskRequest,
     ReviewAnswerRequest,
     TaskList,
     TaskResponse,
@@ -26,6 +27,30 @@ from app.models.tasks import TaskStatus
 from app.services.loops import OpenLoopLedger
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
+
+
+@router.post(
+    "",
+    response_model=TaskResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a task by hand",
+)
+async def create_task(
+    body: CreateTaskRequest, service: TaskServiceDep, user_id: CurrentUserId
+) -> TaskResponse:
+    task = await service.create_by_hand(
+        user_id=user_id,
+        title=body.title,
+        tz=body.tz,
+        due_date=body.due_date,
+        due_time=body.due_time,
+        duration_min=body.duration_min,
+        task_id=str(body.id) if body.id else None,
+    )
+    side = (await service.sides(user_id, [task]))[task.id]
+    return TaskResponse.from_domain(
+        task, overdue=service.is_overdue(task), side=side
+    )
 
 
 @router.get("", response_model=TaskList, summary="List tasks")
@@ -204,6 +229,7 @@ async def update_task(
         status=body.status,
         due_date=body.due_date,
         due_time=body.due_time,
+        duration_min=body.duration_min,
         project=body.project,
         clear_due=body.clear_due,
         important=body.important,

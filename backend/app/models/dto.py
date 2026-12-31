@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import datetime as dt
 from datetime import date, datetime, time
+from typing import Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -383,6 +385,9 @@ class TaskResponse(BaseModel):
     side: str = "unattributed"
     #: The voice that said it: "You", a name, "Speaker 2", or None.
     said_by: str | None = None
+    #: Minutes, when the user said how long. None is not known.
+    duration_min: int | None = None
+    by_hand: bool = False
 
     @classmethod
     def from_domain(
@@ -411,6 +416,8 @@ class TaskResponse(BaseModel):
             edited=task.edited,
             completed_at=task.completed_at,
             important=task.important,
+            duration_min=task.duration_min,
+            by_hand=task.by_hand,
         )
 
 
@@ -419,12 +426,29 @@ class TaskList(BaseModel):
     total: int
 
 
+#: A task is a piece of a day: five minutes at least, a day at most.
+TaskMinutes = Annotated[int, Field(ge=5, le=24 * 60)]
+
+
+class CreateTaskRequest(BaseModel):
+    """Something the user typed in themselves."""
+
+    #: Made by the app, so pressing Add again after a lost reply adds one task.
+    id: UUID | None = None
+    title: str = Field(min_length=1, max_length=300)
+    tz: str = Field(description="IANA timezone, e.g. Asia/Kolkata")
+    due_date: date | None = None
+    due_time: time | None = None
+    duration_min: TaskMinutes | None = None
+
+
 class UpdateTaskRequest(BaseModel):
     title: str | None = None
     owner: str | None = None
     status: TaskStatus | None = None
     due_date: date | None = None
     due_time: time | None = None
+    duration_min: TaskMinutes | None = None
     project: str | None = None
     clear_due: bool = False
     important: bool | None = None
@@ -507,6 +531,9 @@ class AskRequest(BaseModel):
     #: auto: advice when the question asks what to do ("should I ...?",
     #: "kya karna chahiye"), an answer otherwise.
     mode: AskMode = AskMode.AUTO
+    #: What this app knows how to do with an answer. "plan": it can look in
+    #: the phone's calendar, so "am I free?" is handed back to it.
+    can: list[str] = Field(default_factory=list, max_length=10)
 
 
 class HealthResponse(BaseModel):

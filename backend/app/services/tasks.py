@@ -13,10 +13,10 @@ from collections.abc import Collection, Sequence
 from zoneinfo import ZoneInfo
 
 from app.core.identity import canonical_description
-from app.core.errors import NotFoundError, ValidationError
+from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.core.logging import get_logger, log_event
 from app.core.text import normalise
-from app.core.time_utils import utc_now
+from app.core.time_utils import utc_now, validate_timezone
 from app.models.analysis import (
     OWNER_GROUP,
     OWNER_SELF,
@@ -25,6 +25,7 @@ from app.models.analysis import (
     AnalysisItem,
     ConversationAnalysis,
     DateResolution,
+    SpeechAct,
 )
 from app.models.domain import Session
 from app.models.people import AttributionQuality, LabelMeans
@@ -266,6 +267,55 @@ class TaskService:
         except Exception:  # pragma: no cover - a count is not worth a failure
             pass
         return person.id
+
+    async def create_by_hand(
+        self,
+        *,
+        user_id: str,
+        title: str,
+        tz: str,
+        due_date: dt.date | None = None,
+        due_time: dt.time | None = None,
+        duration_min: int | None = None,
+        task_id: str | None = None,
+    ) -> Task:
+        """A task the user typed in: theirs, and certain, because they said so.
+
+        Nothing is guessed. A time without a day is refused rather than put
+        on today.
+        """
+        validate_timezone(tz)
+        title = title.strip()
+        if not title:
+            raise ValidationError("title must not be blank")
+        if due_time is not None and due_date is None:
+            raise ValidationError("a time needs a day")
+        if task_id is not None and (already := await self._tasks.get(task_id)):
+            if already.user_id != user_id:
+                raise ConflictError("That id is taken.")
+            return already
+
+        task = Task(
+            **({"id": task_id} if task_id else {}),
+            user_id=user_id,
+            title=title,
+            owner=OWNER_SELF,
+            owner_evidence=OwnerEvidence.USER_ASSIGNED.value,
+            act=SpeechAct.COMMITMENT,
+            tz=tz,
+            due_date=due_date,
+            due_time=due_time,
+            due_resolution=(
+                DateResolution.CONFIDENT if due_date else DateResolution.NONE
+            ),
+            duration_min=duration_min,
+            dedupe_key=task_dedupe_key(title, OWNER_SELF, None),
+            edited=True,
+            by_hand=True,
+        )
+        await self._tasks.put(task)
+        log_event(logger, "task.added_by_hand", task_id=task.id, dated=bool(due_date))
+        return task
 
     async def _resolve_person_named(
         self, user_id: str, name: str
@@ -602,6 +652,7 @@ class TaskService:
         status: TaskStatus | None = None,
         due_date: dt.date | None = None,
         due_time: dt.time | None = None,
+        duration_min: int | None = None,
         project: str | None = None,
         owner_person_id: str | None = None,
         clear_due: bool = False,
@@ -692,6 +743,9 @@ class TaskService:
             task.due_resolution = DateResolution.CONFIDENT
             task.due_raw = None
 
+        if duration_min is not None:
+            task.duration_min = duration_min
+
         if status is not None and status is not task.status:
             task.status = status
             task.completed_at = (
@@ -709,13 +763,14 @@ class TaskService:
         """Remove this session's contribution to tasks.
 
         Mirrors memory: a task only this conversation produced is deleted; one
-        several conversations support survives with this session detached.
+        several conversations support survives with this session detached. So
+        does one the user typed in, whatever mentioned it later.
         """
         removed = 0
         for task in await self._tasks.list():
             if session_id not in task.source_session_ids:
                 continue
-            if len(task.source_session_ids) == 1:
+            if len(task.source_session_ids) == 1 and not task.by_hand:
                 await self._tasks.delete(task.id)
                 removed += 1
                 continue

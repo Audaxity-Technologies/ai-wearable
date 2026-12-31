@@ -109,7 +109,11 @@ class LocalTaskExecutor:
             if task is not None:
                 # Carry across any date the user added while editing, which
                 # would otherwise be silently discarded.
-                if due_date and task.due_date != due_date:
+                if due_date and (
+                    task.due_date != due_date
+                    # "Make it five instead", the same day.
+                    or (due_time is not None and task.due_time != due_time)
+                ):
                     task.due_date = due_date
                     task.due_time = due_time
                     task.due_resolution = DateResolution.CONFIDENT

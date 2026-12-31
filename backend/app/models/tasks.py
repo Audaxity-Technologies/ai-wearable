@@ -62,6 +62,9 @@ class Task(StoredModel):
     due_time: dt.time | None = None
     due_raw: str | None = None
     due_resolution: DateResolution = DateResolution.NONE
+    #: How long it takes, when the user said so. None is "nobody knows": the
+    #: app then assumes an hour in the plan and says that it is a guess.
+    duration_min: int | None = None
 
     # --- provenance ---
     source_session_ids: list[str] = Field(default_factory=list)
@@ -78,6 +81,9 @@ class Task(StoredModel):
 
     completed_at: dt.datetime | None = None
     edited: bool = False
+    #: Typed in by the user. It belongs to no conversation, even once one
+    #: mentions it, so deleting that conversation must not take it along.
+    by_hand: bool = False
 
     @property
     def needs_clarification(self) -> bool:
