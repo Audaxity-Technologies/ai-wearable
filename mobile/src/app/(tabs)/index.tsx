@@ -134,9 +134,11 @@ export default function RecordScreen() {
 
   useEffect(() => {
     if (!api || !health.isSuccess) return;
-    void silenceRemoved(async (id) => {
+    void silenceRemoved(async (id, kind) => {
       try {
-        return (await api.getTask(id)).status === 'cancelled';
+        return kind === 'task'
+          ? (await api.getTask(id)).status === 'cancelled'
+          : (await api.getAction(id)).status === 'rejected';
       } catch (error) {
         return error instanceof ApiError && error.code === 'not_found';
       }

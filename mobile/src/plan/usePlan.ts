@@ -7,10 +7,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
 import { readCalendar } from '@/actions/calendar';
-import { followMove, followRemoval } from '@/actions/moveTask';
+import { followMove, followRemoval, timed } from '@/actions/moveTask';
 import { wallClock } from '@/actions/when';
 import { useApi, useTasks } from '@/api/hooks';
-import type { NewTask, TaskResponse } from '@/api/types';
+import type { ActionResponse, NewTask, TaskResponse } from '@/api/types';
 import { nextDay, planEntries, whenSaid, type PlanEntry } from './plan';
 
 const midnight = (date: string) => {
@@ -89,6 +89,19 @@ export function useRemoveTask() {
     mutationFn: async (task: TaskResponse) => {
       await api!.updateTask(task.id, { status: 'cancelled' });
       await followRemoval(task);
+    },
+    onSuccess: settled,
+  });
+}
+
+/** The same for a reminder asked for in Live, which has no task. */
+export function useRemoveReminder() {
+  const api = useApi();
+  const settled = useSettled();
+  return useMutation({
+    mutationFn: async (action: ActionResponse) => {
+      await api!.removeAction(action.id);
+      await followRemoval(timed(action));
     },
     onSuccess: settled,
   });

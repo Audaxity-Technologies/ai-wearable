@@ -126,7 +126,7 @@ function Thing({ entry, clashes, onOpen }: { entry: PlanEntry; clashes: PlanEntr
     </>
   );
   return onOpen ? (
-    <Tap accessibilityRole="button" accessibilityHint="Change the time or length" onPress={onOpen} style={styles.thing}>
+    <Tap accessibilityRole="button" accessibilityHint={entry.task ? 'Change or remove it' : 'Remove it'} onPress={onOpen} style={styles.thing}>
       {body}
     </Tap>
   ) : (
@@ -154,7 +154,10 @@ export function PlanView({ day }: { day?: string }) {
     ...things.map((entry) => ({ at: entry.start, entry })),
     ...gaps.map((gap) => ({ at: gap.start, gap })),
   ].sort((a, b) => a.at - b.at);
-  const open = (task: { id: string }) => () => router.push(`/plan-item?id=${task.id}`);
+  const open = ({ task, action }: Pick<PlanEntry, 'task' | 'action'>) =>
+    task || action
+      ? () => router.push(task ? `/plan-item?id=${task.id}` : `/plan-item?reminder=${action!.id}`)
+      : undefined;
 
   return (
     <ScrollView
@@ -219,7 +222,7 @@ export function PlanView({ day }: { day?: string }) {
                   key={task.id}
                   accessibilityRole="button"
                   accessibilityLabel={`${task.title}. Give it a time`}
-                  onPress={open(task)}
+                  onPress={open({ task })}
                   style={styles.loose}
                 >
                   <Icon name="add_alarm" size={16} color={colors.textDim} />
@@ -237,7 +240,7 @@ export function PlanView({ day }: { day?: string }) {
               key={row.entry.key}
               entry={row.entry}
               clashes={clashesWith(row.entry, entries)}
-              onOpen={row.entry.task ? open(row.entry.task) : undefined}
+              onOpen={open(row.entry)}
             />
           ) : (
             <Tap

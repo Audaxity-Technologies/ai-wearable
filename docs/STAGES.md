@@ -41,8 +41,9 @@ worth handing over, judgement is not.
       old one is said right after the talk, and it can draft the message asking
       the other person to move. The calendar is read on the phone: only free or
       taken hours are sent, to answer aloud, never what an entry is called.
-      Built and tried on a real phone 2026-12-31. Still missing: Remove on its
-      edit page, and any way to change or remove a reminder set in Live
+      Built and tried on a real phone 2026-12-31. Its edit page can remove a
+      thing, and a reminder set in Live opens and can be removed too. Still
+      missing: changing the time of one set in Live
 - [ ] WhatsApp or the mail app opened with the message written. Tried
       2026-12-31: WhatsApp opens on its list of people and the phone offers its
       mail apps; the words arriving in either were not checked. The user still

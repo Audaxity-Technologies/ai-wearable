@@ -250,3 +250,55 @@ test('after a talk, the first new thing that lands on an old one', () => {
     assert.equal(plan.firstClash([quiet], entries), null);
   }
 });
+
+test('a reminder asked for in Live can be opened, so it can be removed', () => {
+  const action = {
+    id: 'a1', type: 'calendar_event', status: 'executed', task_id: null, title: 'Call Rahul',
+    payload: { date: '2030-01-14', time: '11:30', via: 'live' },
+  };
+  const [entry] = plan.planEntries({ tasks: [], actions: [action] });
+  assert.equal(entry.action.id, 'a1');
+  assert.equal(entry.task, undefined);
+  // Removed is rejected, on the server, and off the plan.
+  assert.equal(plan.planEntries({ tasks: [], actions: [{ ...action, status: 'rejected' }] }).length, 0);
+});
+
+test('removing takes only its own reminder and calendar entry along', async () => {
+  const cancelled = [];
+  const gone = [];
+  const move = load('../src/actions/moveTask.ts', {
+    'expo-notifications': {
+      getAllScheduledNotificationsAsync: async () => [
+        { identifier: 'action-a1', content: { data: { kind: 'task_due', route: '/tasks' } } },
+        { identifier: 'action-a2', content: { data: { kind: 'task_due' } } },
+        { identifier: 'action-a3', content: { data: { taskId: 't1' } } },
+        { identifier: 'moved-t1', content: { data: { taskId: 't1' } } },
+        { identifier: 'evening', content: { data: {} } },
+      ],
+      cancelScheduledNotificationAsync: async (id) => void cancelled.push(id),
+    },
+    'react-native': { Platform: { OS: 'android' } },
+    './alarm': { alarmTimeFrom: () => null },
+    './alarmDate': { clockCanRepresent: () => false },
+    './calendar': { removeFromCalendar: async (it, at) => void gone.push([it.title, at.getTime()]) },
+    './carryOut': { MORNING: { hour: 9, minute: 0 } },
+    './when': load('../src/actions/when.ts'),
+  });
+  await move.followRemoval(move.timed({ id: 'a1', title: 'Call Rahul', payload: { date: '2030-01-14', time: '11:30' } }));
+  assert.deepEqual(cancelled.splice(0), ['action-a1']);
+  assert.deepEqual(gone, [['Call Rahul', at(11, 30)]]);
+
+  // A task takes every reminder about it, whatever they are called.
+  await move.followRemoval({ id: 't1', title: 'Gym', due_date: null, due_time: null });
+  assert.deepEqual(cancelled.splice(0), ['action-a3', 'moved-t1']);
+
+  // Removed elsewhere: asked about as what it is, and only what is gone goes.
+  const asked = [];
+  await move.silenceRemoved(async (id, kind) => {
+    asked.push(`${kind} ${id}`);
+    if (id === 't1') throw new Error('offline');
+    return id === 'a2';
+  });
+  assert.deepEqual(asked, ['action a1', 'action a2', 'task t1', 'task t1']);
+  assert.deepEqual(cancelled, ['action-a2']);
+});

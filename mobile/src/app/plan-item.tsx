@@ -4,6 +4,9 @@
  * With `id`, an existing task; otherwise a new one, started from the gap that
  * was tapped (`date`, `time`). The clash is worked out as the time is picked,
  * so it is seen before anything is saved rather than after.
+ *
+ * With `reminder`, one asked for in Live. It has no task to change, so it can
+ * only be taken away.
  */
 
 import { useQueryClient } from '@tanstack/react-query';
@@ -14,11 +17,23 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View
 
 import { phone } from '@/../modules/phone-actions';
 import { alarmLabel, carryOut, dayLabel } from '@/actions/carryOut';
+import { alarmTimeFrom } from '@/actions/alarm';
+import { removalQuestion, timed } from '@/actions/moveTask';
 import { addDays, asSaid, instantOf, wallClock } from '@/actions/when';
-import type { TaskResponse } from '@/api/types';
+import type { ActionResponse, TaskResponse } from '@/api/types';
 import { ClashNote } from '@/plan/ClashNote';
 import { clashesWith, endOf, GUESS_MIN, lengthSaid } from '@/plan/plan';
-import { useAskAnotherTime, useCreateTask, useMoveOther, useMoveTask, usePlan, type TaskPatch } from '@/plan/usePlan';
+import {
+  useAskAnotherTime,
+  useCreateTask,
+  useMoveOther,
+  useMoveTask,
+  usePlan,
+  useRemoveReminder,
+  useRemoveTask,
+  type TaskPatch,
+} from '@/plan/usePlan';
+import { ConfirmDrop } from '@/ui/actionCard';
 import { Button, Card, EmptyState, ErrorBanner, Loading, Row, Screen } from '@/ui/components';
 import { DatePrompt } from '@/ui/DatePrompt';
 import { Icon } from '@/ui/Icon';
@@ -44,16 +59,81 @@ function Pick({ label, on, role, onPress }: { label: string; on: boolean; role: 
 }
 
 export default function PlanItemScreen() {
-  const { id, date, time } = useLocalSearchParams<{ id?: string; date?: string; time?: string }>();
-  const { tasks } = usePlan(addDays(0), 1, false);
+  const { id, reminder, date, time } = useLocalSearchParams<{
+    id?: string;
+    reminder?: string;
+    date?: string;
+    time?: string;
+  }>();
+  const { tasks, spoken } = usePlan(addDays(0), 1, !!reminder);
+  if (reminder) {
+    const action = spoken.data?.find((a) => a.id === reminder);
+    if (spoken.isLoading) return <Loading />;
+    return action ? <Reminder action={action} /> : <Gone />;
+  }
   if (!id) return <Form date={date} time={time} />;
   const task = tasks.data?.find((t) => t.id === id);
   if (tasks.isLoading) return <Loading />;
   return task ? (
     <Form key={task.id} task={task} />
   ) : (
+    <Gone />
+  );
+}
+
+const Gone = () => (
+  <Screen>
+    <EmptyState icon="task_alt" title="This one is no longer open" detail="It was finished or removed." />
+  </Screen>
+);
+
+function useLeave() {
+  const router = useRouter();
+  return () => (router.canGoBack() ? router.back() : router.replace('/tasks'));
+}
+
+/** Remove, asked twice, with what goes along said the second time. */
+function Remove({ question, busy, disabled, onYes }: {
+  question: string;
+  busy: boolean;
+  disabled?: boolean;
+  onYes: () => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  return asking ? (
+    <ConfirmDrop question={question} yes="Remove" busy={busy} onYes={onYes} onNo={() => setAsking(false)} />
+  ) : (
+    <Button title="Remove" variant="danger" disabled={disabled} onPress={() => setAsking(true)} />
+  );
+}
+
+function Reminder({ action }: { action: ActionResponse }) {
+  const leave = useLeave();
+  const remove = useRemoveReminder();
+  const { date } = action.payload;
+  const clock = alarmTimeFrom(action.payload);
+  return (
     <Screen>
-      <EmptyState icon="task_alt" title="This one is no longer open" detail="It was finished or removed." />
+      <ScrollView contentContainerStyle={styles.container}>
+        <View style={styles.column}>
+          <Card style={styles.card}>
+            <Text style={type.heading}>{action.title}</Text>
+            <Text style={[type.body, { marginTop: space.xs }]}>
+              {dayLabel(date)}
+              {clock ? `, ${asSaid(clock)}` : ''}
+            </Text>
+            <Text style={[type.dim, { marginTop: space.sm }]}>
+              A reminder you said yes to. To change the time, remove it and add it again.
+            </Text>
+          </Card>
+          {remove.error ? <ErrorBanner message={String(remove.error)} /> : null}
+          <Remove
+            question={removalQuestion(timed(action))}
+            busy={remove.isPending}
+            onYes={() => remove.mutate(action, { onSuccess: leave })}
+          />
+        </View>
+      </ScrollView>
     </Screen>
   );
 }
@@ -63,6 +143,7 @@ function Form({ task, date: startDate, time: startTime }: { task?: TaskResponse;
   const queries = useQueryClient();
   const create = useCreateTask();
   const move = useMoveTask();
+  const remove = useRemoveTask();
   const other = useMoveOther();
   const message = useAskAnotherTime();
   // Kept for the life of the form, so trying again cannot add it twice.
@@ -95,10 +176,10 @@ function Form({ task, date: startDate, time: startTime }: { task?: TaskResponse;
 
   const [hour, minute] = (time ?? '').split(':').map(Number);
   const clock = time ? asSaid({ hour, minute }) : null;
-  const failed = create.error ?? move.error ?? other.error ?? message.error;
+  const failed = create.error ?? move.error ?? remove.error ?? other.error ?? message.error;
   const canCalendar = Platform.OS === 'android' && !!phone;
 
-  const leave = () => (router.canGoBack() ? router.back() : router.replace('/tasks'));
+  const leave = useLeave();
 
   function setStart(next: number) {
     const to = wallClock(next, tz);
@@ -282,8 +363,16 @@ function Form({ task, date: startDate, time: startTime }: { task?: TaskResponse;
               title={clashes.length > 0 ? 'Save, keep both' : 'Save'}
               onPress={() => void save()}
               loading={saving}
-              disabled={!title.trim() || picking || (past && date !== task?.due_date) || other.busy}
+              disabled={!title.trim() || picking || (past && date !== task?.due_date) || other.busy || remove.isPending}
             />
+            {task ? (
+              <Remove
+                question={removalQuestion(task)}
+                busy={remove.isPending}
+                disabled={saving}
+                onYes={() => remove.mutate(task, { onSuccess: leave })}
+              />
+            ) : null}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

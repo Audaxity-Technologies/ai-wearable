@@ -8,7 +8,7 @@ from httpx import AsyncClient
 
 from app.container import Container
 from app.core.time_utils import utc_now
-from app.models.actions import ActionStatus
+from app.models.actions import Action, ActionStatus, ActionType, CarryState
 from app.models.status import SessionStatus
 
 
@@ -391,3 +391,55 @@ async def test_a_person_reports_how_their_labels_were_earned(
     for person in response.json()["people"]:
         assert "label_evidence" in person
         assert "human_share" in person
+
+
+# --- taking back a reminder that was set ---------------------------------------
+
+
+async def _set_in_live(container: Container, **changes) -> Action:
+    """A reminder said yes to in Live: executed, with no task behind it."""
+    return await container.actions_repo.put(Action(**{
+        "user_id": "dev-user", "type": ActionType.CALENDAR_EVENT, "title": "Call Rahul",
+        "reason": "x", "source_session_id": "", "source_quote": "",
+        "payload": {"date": "2030-01-14", "time": "11:30", "tz": "Asia/Kolkata", "via": "live"},
+        "status": ActionStatus.EXECUTED, "carry": CarryState.WAITING, **changes,
+    }))
+
+
+async def test_a_reminder_from_live_can_be_removed(
+    client: AsyncClient, container: Container
+) -> None:
+    action = await _set_in_live(container)
+    assert (await client.get("/v1/actions?status=executed")).json()["total"] == 1
+
+    for _ in range(2):  # a double tap is harmless
+        response = await client.post(f"/v1/actions/{action.id}/remove")
+        assert response.status_code == 200
+        assert response.json()["status"] == ActionStatus.REJECTED
+    assert [e["event"] for e in response.json()["history"]].count("removed") == 1
+
+    assert (await client.get("/v1/actions?status=executed")).json()["total"] == 0
+    # A phone that had not set it yet must not set it now.
+    assert (await client.get("/v1/actions/to-carry-out")).json()["total"] == 0
+    claimed = await client.post(f"/v1/actions/{action.id}/claim", json={})
+    assert claimed.json()["yours"] is False
+
+
+async def test_only_a_set_reminder_with_no_task_can_be_removed(
+    client: AsyncClient, container: Container
+) -> None:
+    for changes in (
+        {"type": ActionType.MESSAGE},  # sent is sent
+        {"task_id": "t-1"},  # the task is what is removed
+        {"status": ActionStatus.PROPOSED},  # that is a no, not a removal
+    ):
+        action = await _set_in_live(container, **changes)
+        response = await client.post(f"/v1/actions/{action.id}/remove")
+        assert response.status_code == 409, changes
+        assert (await container.actions_repo.get(action.id)).status is action.status
+
+
+async def test_nobody_else_can_remove_it(client: AsyncClient, container: Container) -> None:
+    action = await _set_in_live(container, user_id="somebody-else")
+    assert (await client.post(f"/v1/actions/{action.id}/remove")).status_code == 404
+    assert (await container.actions_repo.get(action.id)).status is ActionStatus.EXECUTED

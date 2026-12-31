@@ -987,6 +987,12 @@ export class AudaxityApi {
   approveAction = (id: string) =>
     this.request<ActionResponse>(`/actions/${id}/approve`, { method: 'POST' });
 
+  getAction = (id: string) => this.request<ActionResponse>(`/actions/${id}`);
+
+  /** A reminder that was set and has no task behind it, as Live makes. */
+  removeAction = (id: string) =>
+    this.request<ActionResponse>(`/actions/${id}/remove`, { method: 'POST' });
+
   rejectAction = (id: string, reason?: string) =>
     this.request<ActionResponse>(`/actions/${id}/reject`, {
       method: 'POST',

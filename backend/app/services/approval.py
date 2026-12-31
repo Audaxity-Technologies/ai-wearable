@@ -9,6 +9,8 @@ The guarantees this module is responsible for:
   minted at approval. Approving an already-executed action returns the
   original result instead of running it again, so a double-tap or a retried
   HTTP request is harmless.
+- **A set reminder can be taken back.** `remove()` is the one way out of
+  "executed", for the user only, and only for what sits on their own phone.
 - **Rejections stick.** A rejected action is terminal, and the action engine
   will not re-propose it from a later conversation.
 - **Edits are only possible before a decision**, and an edited action records
@@ -210,6 +212,41 @@ class ApprovalService:
             await self._actions.put(action)
 
         log_event(logger, "action.rejected", action_id=action_id)
+        return action
+
+    async def remove(self, action_id: str, *, user_id: str) -> Action:
+        """Take back a reminder or calendar entry that was already set.
+
+        Only for one with no task behind it, as those asked for in Live are:
+        with a task, the task is what is removed and the rest follows. A sent
+        message cannot be unsent, so nothing else may leave "executed", which
+        is why this is a method of its own and not a wider state machine.
+
+        Entries on the phone are the phone's to delete, once this has answered.
+        One written to a connected Google calendar is not deleted; nobody can
+        connect one yet, and this is where it belongs when they can.
+
+        It ends as rejected: every reader already leaves those out, and the
+        same thing asked for again is then offered again.
+        """
+        async with self._locks[action_id]:
+            action = await self.get(action_id, user_id=user_id)
+            if action.status is ActionStatus.REJECTED:
+                return action  # idempotent
+            if (
+                action.status is not ActionStatus.EXECUTED
+                or action.type not in (ActionType.REMINDER, ActionType.CALENDAR_EVENT)
+                or action.task_id
+            ):
+                raise ConflictError("Only a reminder that was set can be removed.")
+            now = utc_now()
+            action.status = ActionStatus.REJECTED
+            action.rejection_reason = "Removed by you"
+            action.record("removed", None, at=now)
+            action.touch()
+            await self._actions.put(action)
+
+        log_event(logger, "action.removed", action_id=action_id)
         return action
 
     async def withdraw_for_task(self, task_id: str, *, user_id: str) -> int:

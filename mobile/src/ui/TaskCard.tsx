@@ -12,7 +12,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 
 import { addTaskToCalendar, calendarSlot } from '@/actions/carryOut';
-import { alarmMayRing } from '@/actions/moveTask';
+import { removalQuestion } from '@/actions/moveTask';
 import {
   useCompleteTask,
   useMarkImportant,
@@ -280,11 +280,7 @@ export function TaskCard({
         <Animated.View entering={FadeIn.duration(220)} style={styles.more}>
           {dropping ? (
             <ConfirmDrop
-              question={
-                alarmMayRing(task)
-                  ? 'Remove this? Its reminder and calendar entry go too. If you set an alarm, turn it off in your clock app.'
-                  : 'Remove this? Its reminder and calendar entry go too.'
-              }
+              question={removalQuestion(task)}
               yes="Remove"
               busy={remove.isPending}
               onYes={() => remove.mutate(task)}

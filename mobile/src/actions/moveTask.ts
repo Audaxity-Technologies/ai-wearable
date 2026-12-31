@@ -11,19 +11,27 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
-import type { TaskResponse } from '@/api/types';
+import type { ActionResponse, TaskResponse } from '@/api/types';
 import { alarmTimeFrom } from './alarm';
 import { clockCanRepresent } from './alarmDate';
 import { moveInCalendar, removeFromCalendar } from './calendar';
 import { MORNING, ring } from './carryOut';
 import { asSaid, asStored, instantOf } from './when';
 
-function startOf(task: TaskResponse): Date | null {
+/** What is known about something set on this phone: a task, or a reminder
+ *  asked for in Live that has none. */
+export type Timed = Pick<TaskResponse, 'id' | 'title' | 'due_date' | 'due_time' | 'tz'>;
+
+export const timed = ({ id, title, payload }: ActionResponse): Timed => ({
+  id, title, due_date: payload.date ?? null, due_time: payload.time ?? null, tz: payload.tz,
+});
+
+function startOf(task: Timed): Date | null {
   return task.due_date ? instantOf(task.due_date, task.due_time ?? asStored(MORNING), task.tz) : null;
 }
 
 /** The clock app may hold an alarm for it, which only the user can turn off. */
-export function alarmMayRing(task: TaskResponse, now = new Date()): boolean {
+export function alarmMayRing(task: Timed, now = new Date()): boolean {
   const clock = alarmTimeFrom({ time: task.due_time ?? '' });
   const at = startOf(task);
   return (
@@ -32,11 +40,21 @@ export function alarmMayRing(task: TaskResponse, now = new Date()): boolean {
   );
 }
 
-async function silence(gone: (taskId: string) => boolean | Promise<boolean>): Promise<number> {
+/** Asked before anything set on this phone is removed. */
+export const removalQuestion = (it: Timed) =>
+  `Remove this? Its reminder and calendar entry go too.${
+    alarmMayRing(it) ? ' If you set an alarm, turn it off in your clock app.' : ''
+  }`;
+
+/** Whose reminder it is: a task's, or an approved action's own. */
+type Gone = (id: string, kind: 'task' | 'action') => boolean | Promise<boolean>;
+
+async function silence(gone: Gone): Promise<number> {
   let off = 0;
   for (const { identifier, content } of await Notifications.getAllScheduledNotificationsAsync()) {
-    const id = content.data?.taskId;
-    if (typeof id !== 'string' || !(await gone(id))) continue;
+    const task = content.data?.taskId;
+    const action = /^action-(.+)$/.exec(identifier)?.[1];
+    if (typeof task === 'string' ? !(await gone(task, 'task')) : !action || !(await gone(action, 'action'))) continue;
     await Notifications.cancelScheduledNotificationAsync(identifier);
     off += 1;
   }
@@ -45,18 +63,20 @@ async function silence(gone: (taskId: string) => boolean | Promise<boolean>): Pr
 
 /** A removed task must not ring. The task is already gone, so a failure here
  *  is left for `silenceRemoved` rather than shown. */
-export async function followRemoval(task: TaskResponse): Promise<void> {
+export async function followRemoval(task: Timed): Promise<void> {
   if (Platform.OS === 'web') return;
   await silence((id) => id === task.id).catch(() => 0);
   const at = startOf(task);
   if (at) await removeFromCalendar(task, at).catch(() => undefined);
 }
 
-/** Reminders for tasks removed on another device, or by an older version of
+/** Reminders for things removed on another device, or by an older version of
  *  the app. Unless the server says it is gone, a reminder stays. */
-export async function silenceRemoved(removed: (taskId: string) => Promise<boolean>): Promise<void> {
+export async function silenceRemoved(
+  removed: (id: string, kind: 'task' | 'action') => Promise<boolean>,
+): Promise<void> {
   if (Platform.OS === 'web') return;
-  await silence((id) => removed(id).catch(() => false)).catch(() => 0);
+  await silence((id, kind) => removed(id, kind).catch(() => false)).catch(() => 0);
 }
 
 /** One line per thing that followed, or could not. */

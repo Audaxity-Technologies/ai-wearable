@@ -34,6 +34,8 @@ export interface PlanEntry {
   /** In the calendar, but marked as not taking up time. */
   free: boolean;
   task?: TaskResponse;
+  /** Asked for in Live, with no task behind it. */
+  action?: ActionResponse;
   inCalendar: boolean;
 }
 
@@ -88,7 +90,7 @@ export function planEntries({
     const start = at.getTime();
     mine.push({
       key: `action-${action.id}`, title: action.title, start, ...endOf(start),
-      kind: 'reminder', free: false, inCalendar: false,
+      kind: 'reminder', free: false, action, inCalendar: false,
     });
   }
 

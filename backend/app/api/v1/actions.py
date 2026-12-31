@@ -195,3 +195,14 @@ async def reject_action(
     return ActionResponse.from_domain(
         await service.reject(action_id, reason=body.reason, user_id=user_id)
     )
+
+
+@router.post(
+    "/{action_id}/remove",
+    response_model=ActionResponse,
+    summary="Take back a reminder that was set. Only one with no task behind it.",
+)
+async def remove_action(
+    action_id: str, user_id: CurrentUserId, service: ApprovalServiceDep
+) -> ActionResponse:
+    return ActionResponse.from_domain(await service.remove(action_id, user_id=user_id))
