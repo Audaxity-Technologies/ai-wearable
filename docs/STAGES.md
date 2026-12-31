@@ -31,9 +31,9 @@ worth handing over, judgement is not.
       phone's share sheet once approved
 - [x] Chasing: "Priya said she'd send the invoice, 5 days ago. Nudge her?" One
       draft per late promise, once ever, at most two a day, before the brief
-- [ ] Approving does it: an alarm in the clock app, an entry in the phone's
-      calendar. Built 2026-12-17, not yet tried on a real phone
-- [ ] The plan: a day-by-day page in Tasks with the phone's calendar, timed tasks
+- [x] Approving does it: an alarm in the clock app, an entry in the phone's
+      calendar. Tried on a real phone 2026-12-31: the alarm rang on the minute
+- [x] The plan: a day-by-day page in Tasks with the phone's calendar, timed tasks
       and the gaps between them. Tasks can be added by hand, with a length, and a
       reminder that overlaps something says so before it is approved and offers
       other times for either one. It warns and never refuses. "Am I free
@@ -41,9 +41,12 @@ worth handing over, judgement is not.
       old one is said right after the talk, and it can draft the message asking
       the other person to move. The calendar is read on the phone: only free or
       taken hours are sent, to answer aloud, never what an entry is called.
-      Built 2026-12-31, not yet tried on a real phone
-- [ ] WhatsApp or the mail app opened with the message written. Built the same
-      day, same caveat. The user still picks the person and presses send:
+      Built and tried on a real phone 2026-12-31. Still missing: Remove on its
+      edit page, and any way to change or remove a reminder set in Live
+- [ ] WhatsApp or the mail app opened with the message written. Tried
+      2026-12-31: WhatsApp opens on its list of people and the phone offers its
+      mail apps; the words arriving in either were not checked. The user still
+      picks the person and presses send:
       sending for them needs the WhatsApp Business API, or a decision not to
 
 **Measured by:** actions approved per person per week. That number is "half
@@ -52,9 +55,10 @@ the work done for you".
 ## Stage 3: it speaks at the right moment
 
 - [ ] Before a meeting, in the ear: what is open with this person
-- [ ] A live spoken conversation with your own memory (Ask, then Start talking).
-      Built 2026-12-17 on Gemini Live, not yet tried on a real phone. It
-      searches, reads tasks and can only put a reminder in Approvals. The
+- [x] A live spoken conversation with your own memory (Ask, then Start talking).
+      Built 2026-12-17 on Gemini Live; tried on a real phone 2026-12-31, when a
+      reminder agreed aloud set its alarm and calendar entry. It searches, reads
+      tasks, and sets nothing without a yes. The
       always-on recording pauses meanwhile, so its voice is never remembered
 - [ ] The morning brief spoken, and the day closed by talking it through
 
@@ -89,7 +93,8 @@ to build for, not guesses.
       (Settings → Phone calls). Built 2026-12-22, not yet tried on a phone.
       Google's Phone app may keep recordings inside itself; check with a test
       call
-- [ ] Approvals tried on a real phone: alarm, calendar entry, WhatsApp opened
+- [x] Approvals tried on a real phone: alarm, calendar entry, WhatsApp opened
+      (2026-12-31; what it found is below)
 - [x] Review the speech gate: about a quarter of one long lecture was skipped.
       The server's minimum went from 10 s to 3 s of sound; the phone only drops
       pieces quieter than -33 dBFS, which a lecture never was (2026-12-22)
@@ -105,8 +110,7 @@ to build for, not guesses.
       reminders can be ticked, starred, dated, removed or put in the phone's
       calendar in place; the suggested questions fit the talk (a person, a
       decision, a lecture); drafts open in WhatsApp or email; a talk with notes
-      but nothing to approve says when it is ready. The calendar and the
-      WhatsApp and email buttons are not yet tried on a phone
+      but nothing to approve says when it is ready
 - [x] Keep the free server awake: it sleeps after 15 idle minutes and takes
       about a minute to wake. Since 2026-12-24 the Supabase database itself
       asks `/v1/health` every 10 minutes (pg_cron job `keep-api-awake`; stop it
@@ -143,6 +147,19 @@ tasks. Fixed with prompt rules 17 and 18, a code check that holds whichever
 model answers (`services/meant.py`), two more Gemini models ahead of Groq, and
 recovery of summaries that a server restart cut off. Four eval cases keep it
 fixed: `showing_the_app`, `idle_chat`, `could_and_should`, `alarm_request`.
+
+### On a real phone, 31 December 2026
+
+An Oppo on Android 16. What broke there and nowhere else, all fixed the same day:
+
+- its battery saver could hold a reminder back for up to an hour, so reminders
+  are now set the way alarms are. One set before that keeps the loose timing;
+- Live asked twice about one reminder and left a second copy waiting, which
+  then asked "AM or PM?" about an hour already settled aloud;
+- asking to move a meeting left another message beside it saying "see you then";
+- a notice gave the day as "2027-01-01 at 11:15".
+
+Not yet tried: a phone call's recording coming in, and the morning brief.
 
 ## What we measure
 
