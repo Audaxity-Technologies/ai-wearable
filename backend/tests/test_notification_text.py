@@ -43,8 +43,7 @@ def test_a_timed_action_leads_with_what_and_when() -> None:
         1, [make_action("Interview", date="2026-11-27", time="17:00")]
     )
     assert title == "Interview"
-    assert "2026-11-27" in body
-    assert "17:00" in body
+    assert body.startswith("Fri 27 Nov, 5:00 pm.")
     assert "alarm" in body.lower()
 
 

@@ -131,7 +131,8 @@ object Notices {
             // Already in the calendar: the same thing, not another.
             !(from == begin && (it["title"] as String).trim().equals(title, ignoreCase = true))
         }
-        if (taken) return " “$title” is at the same time as something in your calendar."
+        val which = if (times.length() == 1) "It" else "“$title”"
+        if (taken) return " $which is at the same time as something in your calendar."
       }
     } catch (_: Throwable) {
       // The notice matters more than this line on it.

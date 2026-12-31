@@ -28,7 +28,7 @@ from app.core.time_utils import utc_now
 from app.models.actions import Action
 from app.models.analysis import ConversationAnalysis, SpeechAct
 from app.models.domain import Session
-from app.models.tasks import Task, TaskStatus
+from app.models.tasks import TaskStatus
 from app.models.users import User
 from app.services import overlaps
 from app.services.auth import AuthService
@@ -125,6 +125,15 @@ class Briefing(BaseModel):
 
 #: What a notification says while the lock is on.
 HIDDEN_NOTICE = {"title": "Audaxity", "body": "Something is ready for you."}
+
+
+def _spelt(day: str, time: str) -> str:
+    """ "Fri 1 Jan, 11:15 am": read at a glance, unlike what is stored."""
+    try:
+        at = dt.datetime.fromisoformat(f"{day}T{time}")
+    except ValueError:
+        return f"{day} at {time}"
+    return f"{at:%a} {at.day} {at:%b}, {at.hour % 12 or 12}:{at:%M} {'am' if at.hour < 12 else 'pm'}"
 
 
 class BriefingService:
@@ -400,7 +409,7 @@ class BriefingService:
                 key=lambda a: (a.payload.get("date"), a.payload.get("time"))
             )
             soonest = timed[0]
-            when = f"{soonest.payload['date']} at {soonest.payload['time']}"
+            when = _spelt(soonest.payload["date"], soonest.payload["time"])
             unsure = (
                 " Morning or evening was not clear."
                 if soonest.needs_clarification
